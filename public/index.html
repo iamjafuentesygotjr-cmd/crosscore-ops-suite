@@ -3319,7 +3319,7 @@ EMPLOYEES.forEach(e=>{ e.clients = CLIENTS.filter(c=>(c.team||[]).includes(e.id)
 const LEADERS = {
   paul:{name:'Pau', sub:'Chief Executive Officer', role:'ceo', level:'Super Administrator', email:'pauline.vicente14@gmail.com', color:'#141414'},
   ja:{name:'JA', sub:'Chief Operating Officer', role:'coo', level:'Executive Administrator', email:'ja.crosscore@gmail.com', color:'#2D63C8'},
-  norman:{name:'Norman', sub:'Co-Founder, Creative Studio', role:'creative', level:'Creative Director', email:'norman.crosscorestudios@gmail.com', color:'#6C3BC9'},
+  norman:{name:'Norman', sub:'Co-Founder, Creative Studio · Resigned', resigned:true, status:'Resigned', role:'creative', level:'Creative Director', email:'norman.crosscorestudios@gmail.com', color:'#6C3BC9'},
   tricia:{name:'Tricia S. Caber', sub:'Senior Project Manager', role:'manager', level:'Manager', email:'tricia.crosscore@gmail.com', color:'#E39312',
     clients:ROSTER.filter(r=>r.pm==='tricia').map(r=>r.id).concat('cci')},
   yam:{name:'Yamille Dominguez', sub:'Project Manager', role:'manager', level:'Manager', email:'yamille.crosscore@gmail.com', color:'#188A4E',
@@ -3438,7 +3438,7 @@ let ANNOUNCEMENTS = [
 /* ================= v8 DATA MODEL =================
    Every list below is a "collection". Collections sync to the live database
    (one row per record) and update in real time for everyone who can see them. */
-const HEADS = ['paul','ja','norman'];
+const HEADS = ['paul','ja'];   /* Norman resigned Nov 30, 2026 */
 const CONTENT_TYPES = ['Research','Theme / idea','Brief','Caption','Design','Video / reel','Campaign','Task'];
 const SERVICE_TAGS = ['Content planning','Lead generation','Graphics','Video editing','Marketing','Social media management','Captions & copywriting','Community engagement','Creator / influencer research','ICP research','Paid ads','Email marketing','Website','Reporting'];
 const CLIENT_CATEGORIES = ['Personal brand','E-commerce','Coaching & courses','B2B / SaaS','Healthcare','Real estate','F&B','Beauty & wellness','Sports & fitness','Consulting','Agency — internal','Other'];
@@ -3462,7 +3462,7 @@ let ANNREADS = [], ATTLOG = [], NOTIFS2 = [], CHATS = [], MESSAGES = [], HRDOCS 
     FINCLIENTS = [], PAYPROFILES = [], PAYRUNS = [], PAYSLIPS = [], SOPS = [], EXTMETA = [], LGBATCH = [];
 
 const DEFAULT_SETTINGS = {id:'global', lateAfter:'9:15 AM', notInBy:'10:00 AM', breakLimit:60, attWatch:[],
-  coreTeam:['kiara','norman'], targets:{opened:30, request:20, accepted:8, reply:3, followup:10, meeting:1},
+  coreTeam:['kiara'], targets:{opened:30, request:20, accepted:8, reply:3, followup:10, meeting:1},
   leadSource:{name:'', url:'', note:''}};
 const S = () => SETTINGS.find(x=>x.id==='global') || DEFAULT_SETTINGS;
 
@@ -3653,7 +3653,7 @@ function clientIdsFor(k){
   if(p.role==='manager') return CL.filter(c=>(c.pms||[]).includes(k) || c.mgr===k).map(c=>c.id);
   return CL.filter(c=>(c.team||[]).includes(k)).map(c=>c.id);
 }
-const activePeople = () => Object.keys(PEOPLE).filter(k=>{ const p=PEOPLE[k]; if(p.role==='client' || p.teamOnly) return false; return !p.empId || !empLeft(p.status); });
+const activePeople = () => Object.keys(PEOPLE).filter(k=>{ const p=PEOPLE[k]; if(p.role==='client' || p.teamOnly || p.resigned) return false; return !p.empId || !empLeft(p.status); });
 function personByEmail(mail){ mail=(mail||'').trim().toLowerCase(); return Object.keys(PEOPLE).find(k=>PEOPLE[k].email&&PEOPLE[k].email.toLowerCase()===mail); }
 let isExec = () => ['ceo','coo','creative'].includes(ROLE);
 let isHead = k => HEADS.includes(k);
@@ -5488,7 +5488,7 @@ RENDER.schedules = () => {
 };
 
 /* ---- Core Studio: Kiara (research, themes, captions, briefs) ↔ Norman (visuals, graphics, reels) ---- */
-const coreVisualOwner = () => (S().coreTeam||[]).find(k=>k==='norman') || (S().coreTeam||[])[1] || 'norman';
+const coreVisualOwner = () => S().visualOwner || 'kiara';
 const coreBriefOwner = () => (S().coreTeam||[]).find(k=>k!=='norman') || 'kiara';
 function coreHandoff(id){
   saveTaskEdits(id, true);
@@ -5537,10 +5537,10 @@ let cliF = {type:'all', q:''};
 const canEditOrg = cid => canCreateOrgs() || (ROLE==='manager' && pmsOf(cid).includes(PERSON));
 /* keep group chats in step with assignments: client team + PMs + Pau, JA, Norman; plus the All-VA group */
 const TEAM_CHATS = [
-  {id:'chat-core', name:'Core Team', members:['paul','norman','ja','charisse','luane','yam','kiara','tricia']},
+  {id:'chat-core', name:'Core Team', members:['paul','ja','charisse','luane','yam','kiara','tricia']},
   {id:'chat-marketing', name:'Marketing Team', members:['kiara','alexis','kristia']},
-  {id:'chat-execs', name:'Company Executive Heads', members:['paul','ja','norman']},
-  {id:'chat-finance', name:'Finance', members:['charisse','paul','ja','norman']},
+  {id:'chat-execs', name:'Company Executive Heads', members:['paul','ja']},
+  {id:'chat-finance', name:'Finance', members:['charisse','paul','ja']},
 ];
 function ensureChats(){
   const live = BACKEND?.mode==='live';
@@ -17558,7 +17558,7 @@ const mkIsMkClient = cid => (mkD().clients||[]).includes(cid);
 const mkCanView = () => mkCanManage() || mkKeys().includes(PERSON) || ROLE==='hr' || mkClientIds().some(id=>pmsOf(id).includes(PERSON));
 const mkFlow = cid => ({topic:false, clientReview:false, perWeek:3, plats:[], formats:['Reel','Carousel','Static post'], ...(mkD().flow||{})[cid]});
 const mkLead = () => mkD().head;
-const mkCreative = () => (mkD().members||[]).find(m=>/graphic|design|editor/i.test(m.title||''))?.k || 'norman';
+const mkCreative = () => (mkD().members||[]).find(m=>/graphic|design|editor/i.test(m.title||'') && m.k!=='norman')?.k || S().visualOwner || 'kiara';
 const mkTargetsHTML = null;
 
 /* ---------- Kiara's portal: PM-level for her department ---------- */
@@ -17599,7 +17599,7 @@ function mkSetup(){
       CLIENTS.push(c); audit('Added NorCal SCI (Arash) — PM Kiara, Graphic Designer Norman');
     } else if(c && r){
       c.pms = uniq([...(c.pms||[]), 'kiara']); if(!c.mgr) c.mgr = 'kiara';
-      c.team = uniq([...(c.team||[]), 'norman']); c.resp = {...(r.resp||{}), ...(c.resp||{})};
+      c.team = uniq([...(c.team||[]), S().visualOwner || 'kiara']); c.resp = {...(r.resp||{}), ...(c.resp||{})};
       (r.links||[]).forEach(l=>{ c.links = c.links||[]; if(!c.links.some(x=>String(x.url).replace(/\/$/,'')===l.url.replace(/\/$/,''))) c.links.push({...l}); });
     }
     if(c && r && !SOPS.some(s=>s.client===c.id)){
@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-11-24 · 4';
+const BUILD_ID = '2026-12-01 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -36163,7 +36163,7 @@ const IDM_LABEL = {Released:'Approved and Released'};
 const IDM_OPEN = [IDM_ST.PEND, IDM_ST.DEPT, IDM_ST.HR, IDM_ST.FIN, IDM_ST.RET];
 const IDM_BADGE = {'Pending Requirements':'b-draft', 'For Department Review':'b-review', 'For HR Approval':'b-scheduled', 'For Final Approval':'b-forapproval', Returned:'b-missed', Rejected:'b-missed', Released:'b-approved', Revoked:'b-missed', Superseded:'b-draft', Expired:'b-missed'};
 const IDM_EMP = 'Employee', IDM_IC = 'Independent Contractor', IDM_TBC = 'To confirm';
-const IDM_DEPT_HEADS = {'Operations':['ja'], 'Creative Studio':['norman'], 'Content':['norman'], 'Growth':['tricia','yam'], 'Executive Office':[]};
+const IDM_DEPT_HEADS = {'Operations':['ja'], 'Creative Studio':['kiara'], 'Content':['kiara'], 'Growth':['tricia','yam'], 'Executive Office':[]};
 const IDM_LEADER_DEPT = {paul:'Executive Office', ja:'Executive Office', norman:'Creative Studio', tricia:'Operations', yam:'Operations'};
 const IDM_ALIASES = {paul:['pauline vicente','pauline','pau'], ja:['jose andres ygot jr','jose andres ygot','jose andres','ja'], norman:['norman']};
 const IDM_SINCE = '2026-10-28T00:00:00+08:00';   /* personnel added after this get a pending ID automatically; older records come from the registry or HR's bulk action */
@@ -48587,6 +48587,21 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-11-24 · 4', 
 window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {boardnav:{steps:[
   {id:'bn-bar', as:'kiara', run:"closeModal(); go('tasks'); setTimeout(bnScan, 50)", wait:1200, focus:'.view.active .bn-bar', title:'Jump to any column', say:'Click a column name — like Approved — and the board slides straight to it.'},
   {id:'bn-moved', run:"(()=>{ const b=document.querySelector('.view.active .kanban'); const i=bnCols(b).findIndex(c=>/Approved/.test(c.label) && !/Pending/.test(c.label)); const bar=b.__bnBar; if(bar){ bar.__want=i; bar.__wantAt=Date.now(); } bnGo(b, i<0?99:i); setTimeout(()=>bar&&bnSync(bar), 500); })()", wait:1100, focus:'.view.active .bn-bar', title:'There it is', say:'Use the arrows, the scrollbar or your mouse wheel on this bar to move across.'}]}});
+/* ===== t58_norman.js ===== */
+/* v1.0.20 · build 2026-12-01 · 1 — Norman has resigned (Nov 30, 2026)
+   • Norman is no longer a company head (HEADS = Paul, JA), not in the Core Team, the group chats or the people pickers;
+     his name still shows on everything he did (history is kept).
+   • Work that used to go to Norman by default — Core Team visuals, marketing graphics, Creative Studio / Content
+     department head — now goes to the "visual owner": settings.visualOwner (default: Kiara). Change it any time.
+   • His sign-in is switched off by supabase/deactivate-norman-2026-11-30.sql. */
+(function nmSettings(){ try{ const g = SETTINGS.find(x=>x.id==='global'); if(!g) return;
+    const can = !!PEOPLE[PERSON] && (typeof isHead==='function' && isHead(PERSON));
+    if((g.coreTeam||[]).includes('norman') && can){ g.coreTeam = g.coreTeam.filter(k=>k!=='norman'); if(!g.visualOwner) g.visualOwner = 'kiara'; recordChange(); } }catch(e){} })();
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); setTimeout(()=>{ try{ const g = SETTINGS.find(x=>x.id==='global'); if(g && (g.coreTeam||[]).includes('norman') && isHead(PERSON)){ g.coreTeam = g.coreTeam.filter(k=>k!=='norman'); if(!g.visualOwner) g.visualOwner = 'kiara'; recordChange(); } }catch(e){} }, 2500); return r; }; }
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-01 · 1', id:'norman-resigned', type:'improvement', modules:['t58_norman.js'],
+  title:'Norman’s account is closed', audience:{groups:['hr','deptheads','execs']},
+  text:'Norman has resigned: his sign-in is off and he is no longer a company head, in the Core Team or in the group chats. Visuals and graphics that went to him by default now go to Kiara. His past work and messages are kept.',
+  portals:['HR portal','Company heads'], depts:['HR']}]);
 /* <<< OCT24 MODULES <<< */
 </script>
 </body>

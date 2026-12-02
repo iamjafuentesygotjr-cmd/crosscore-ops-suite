@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-01 · 1';
+const BUILD_ID = '2026-12-02 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -44300,7 +44300,7 @@ function zibaVoiceUpgrade(){
      or that both are clients. The Studio shows who the post is by, and lets you draft the same post for another client
      you manage in one click. */
 const MX_MAX_WORDS = 28;
-const mxLimit = cid => MX_MAX_WORDS;   /* the same ceiling for every client; shorter profiles keep their own typical length */
+let mxLimit = cid => MX_MAX_WORDS;   /* the same ceiling for every client; shorter profiles keep their own typical length */
 
 /* 1. the rule in the voice block Marcus and the voice check read */
 { const _vp = vcPrompt; vcPrompt = function(cid){ const t = _vp.apply(this, arguments); if(!t) return t; const n = mxLimit(cid);
@@ -48602,6 +48602,386 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-01 · 1', 
   title:'Norman’s account is closed', audience:{groups:['hr','deptheads','execs']},
   text:'Norman has resigned: his sign-in is off and he is no longer a company head, in the Core Team or in the group chats. Visuals and graphics that went to him by default now go to Kiara. His past work and messages are kept.',
   portals:['HR portal','Company heads'], depts:['HR']}]);
+/* ===== t59_sigvoice.js — Marcus: Signature thought leaders (Dan, Kylee, Chad, Jay) write like the Signature voice guide (Dec 2 2026) =====
+   Source: "signature-engagement-comments" (SKILL.md, comment-craft.md, signature-knowledge-base.md, voices/dan, kylee, chad, jay)
+   and dan-voice.md. What changes for Dan Soviero (dan), Kylee Renouf (kyl), Chad Henry (cha) and Jay Greyson (jay):
+   • Voice profiles rebuilt from the guide: Dan is blunt executive shorthand (no more 2–3 sentence / 25–60 word comments),
+     Kylee is warm and enthusiastic, Chad is loose ("I mean", "right?") and never says "Signature". Saved profiles are
+     upgraded once: the old wording goes to the profile history, team-approved examples and "not aligned" notes stay,
+     the old Dan SOP sample comments (long, 2–3 sentences) are moved out of the examples.
+   • The Signature rules go with every draft: 10–15 words (1–5 is a complete comment, 20 is the hard ceiling), one idea,
+     casual, never ends on a question, no em dashes / banned phrases / universal claims, approved figures only, no pitch,
+     no disagreement. The alignment check and the stop list run first: a post that fails returns the "Not one to comment
+     on" flag for the Signature marketing coordinator, never a draft.
+   • The Studio shows 2–3 options labelled by what each does; the first is in the editor, the others are one click away.
+   • Jay's voice is not built yet: Marcus does not write as Jay and offers Dan, Kylee or Chad instead (it unlocks once the
+     team has approved 5 real Jay comments in his voice profile).
+   • Local checks catch the house rules before the AI voice check; short reactions like "Spot on." are allowed here.
+   Marcus still only drafts: every comment is reviewed and posted by a person. */
+const SIG_IDS = ['dan','kyl','cha','jay'];
+const SIG_VOICE_REV = 'sig-2026-12-02';
+const sigIs = cid => SIG_IDS.includes(cid);
+const sigCidByName = name => { const n = String(name||'').trim().toLowerCase(); if(!n) return null;
+  return SIG_IDS.find(id=>{ const c = typeof client==='function' ? client(id) : null; return c && String(c.name||'').trim().toLowerCase()===n; }) || null; };
+
+/* ---------- the house rules (from SKILL.md + comment-craft.md) ---------- */
+const SIG_KB = `APPROVED FIGURES (the only numbers allowed; if a comment needs any other number, write it without the number):
+- youth sports market about $40 billion · about 150,000 programs, mostly small businesses · about 99% of programs juggle 12 to 15 separate vendors
+- industry uniform order error rate about 10% · a program director may spend 40 to 60 hours a week on fields, then runs a small business on top
+- about 70% of kids drop out of sports by 13 (an industry figure, never a Signature finding)
+- Locker: uniforms in 11 days on average · 99.8% order success rate
+- Media: about 1 million newsletter subscribers across five newsletters · above 50% open rate
+- Charlotte program: 500 to 1,000 to 2,000 kids, about 80% first, second or third year players
+- Jinja, Uganda: around 400 kids playing lacrosse year-round; 100% graduation vs about 50% locally
+- England research: about $4 of social impact per $1, up to about 16:1 in minority communities (never US numbers)
+OFF LIMITS: revenue, valuation, raise, deals, acquisitions, EBITDA, headcount, the AI project. Mission: get more kids into sports and lower the cost of playing.`;
+const SIG_RULES = `=== SIGNATURE THOUGHT-LEADER RULES (Signature voice guide, Dec 2026) ===
+These override every older SOP, note, length or example above wherever they differ. Comments post from the person's own LinkedIn account and usually publish unedited.
+LENGTH: 10 to 15 words is the usual shape. 1 to 5 words ("Congrats!", "Love to see this", "Agreed.", "Spot on.", "This is huge!") is a complete comment and often the right one. Two short sentences maximum. Never over 20 words.
+- Go minimal on milestones, celebrations, launches, wins, or when the author's point is complete. Never invent something to say so the comment feels substantial.
+- One idea, max. Never a reaction plus an insight. Never a second sentence explaining why the first one matters.
+- Casual: contractions, plain words, exclamation points on reactions. A little loose is good; perfect parallel grammar is a tell.
+- Never end on a question. No rhetorical questions.
+- It has to land cold: a stranger gets it instantly. No analogies to unpack, no callbacks.
+- Stay concrete: name something specific from the post. No zooming out to the industry, market, ecosystem or future. A general truth about youth sports is a post, not a comment; react instead.
+- Personal story posts (a kid, a teammate, a career change, a milestone): react, maybe name one detail, stop.
+- No hook, CTA, link, sign-off, hashtag or emoji.
+- Simple contrast is fine ("develop people and not just players"); balanced mirror pairs are banned ("not only better players, but better individuals").
+FOUR COMMENT TYPES: 1) reaction (warm, brief) 2) echo (warm opener + the author's point in one line) 3) specific detail (one approved figure) 4) field observation (only what traces to a real call or event).
+CUT ON SIGHT: ecosystem, diversified platform, "that kind of", "the value is no longer just in", "You never know which", "both on and off the field", "It's a great reminder of why" (say "Great reminder…"), "opportunities well beyond", "creates opportunities", "the reality is", sentences starting "This is why" or "That's what makes".
+BANNED: em dashes (ever) · "not X, it's Y" / "not just X, but Y" · "here's what", "this is exactly why" · quietly, unlock, noise, full stop, worth sitting with · synergies, connective tissue, compounding effect, category dominance · a sentence starting "Because" · universal claims (most, nobody, everyone, always, never; say "sometimes" or drop it).
+NEVER: name or hint at a competitor or take sides between companies · frame youth sports as a money grab or imply sponsorship or facilities reduce access · pitch (most comments mention no Signature product) · a statistic not in the approved figures · an opinion the person has not actually expressed · disagree, correct or question the author (if it needs pushback, it gets no comment).
+ALIGNMENT CHECK (first): skip a post whose premise works against getting more kids into sports, lower cost, supporting operators and program directors, a strong rec level: money-grab framing, kids or programs as assets or ROI, elite-only pathways, pay-to-play as natural, parents / volunteers / directors mocked or blamed, capital or consolidation celebrated with no operators or kids, anything implying sponsors or facilities reduce access, private equity in youth sports. Pro, college and elite sports are fine when there is a transferable takeaway (development, pressure, leadership, coaching, preparation); comment on that, never on technique or a named athlete's ability, character or future. Skip when there is nothing to pull (a result, transfer news, fan reaction).
+STOP LIST (never comment): injury, illness, death, grief, a child hurt · layoffs, closures, bankruptcy, a crisis, job loss · lawsuits, investigations, misconduct or abuse, safety incidents, referee or coach conduct disputes · politics, legislation, activism · religion · race, gender, identity, eligibility, Title IX · personal hardship (divorce, mental health, burnout, family difficulty) · criticism of a named company, league or person · contested topics: private equity in youth sports, pay-to-play, early specialization, NIL · a comment section that is already an argument · bad news about a partner, competitor or customer. Celebrating something good is always fine.
+The same checks apply to replies on the person's own post: a misaligned commenter gets no reply, it is flagged.
+IF IT FAILS EITHER CHECK, write no comment at all, only this flag (nothing else, no draft):
+**Not one to comment on.**
+Flagging to the Signature marketing coordinator for a response decision.
+Why:
+- **[category]**: [one line naming the specific trigger in this post]
+[One line on where a response would belong: Dan's own post, a DM, or nothing.]
+REPLIES (to a comment on the person's own post): shorter than the comment being replied to, use the commenter's first name, answer and stop.
+${SIG_KB}`;
+const SIG_RULES_LITE = `=== SIGNATURE THOUGHT-LEADER RULES (override older SOP, notes and examples) ===
+10–15 words usual; 1–5 word reactions are complete; max two short sentences; never over 20. One idea. Casual. Never ends on a question. Lands cold. Concrete, specific to the post. No hashtags, links, emoji, em dashes, hooks or CTAs. No "not X, it's Y" / "not just X, but Y", no mirror pairs, no fluff (ecosystem, "the reality is", "This is why", "creates opportunities"), no universal claims (most, nobody, everyone, always, never), no sentence starting "Because". No pitch, no competitor, no disagreement, no number outside the approved Signature figures, no opinion the person hasn't expressed. Posts failing the alignment check or the stop list get the "Not one to comment on" flag, never a draft. Replies are shorter than the comment and use the first name.`;
+const SIG_VOICE_NOTE = {
+  dan:`DAN: says "sports", never "sport". Avoids "infrastructure" and "swag". Lane: platform and industry level (access, cost, capital alignment, how youth sports is designed, director workload, what sports do for kids); not Locker operational detail (Chad's lane) or day-to-day director tactics. Blames the design, never the people. Never pitchy, never money-hungry, no revenue/valuation/deal talk.`,
+  kyl:`KYLEE: warm, generous, enthusiastic; "kind of" is her hedge; closers like "Heck yeah", "So good", "That's awesome", "It's a blast". Credits people by name. Never "ecosystem" in a comment: write the access. Lane: marketing, brand trust, community, partnership philosophy, media; on director topics she observes, never tells a director how to run their program (that's Chad's). Her anchor story (cut from basketball, nowhere else to go) fits posts on kids quitting, tryouts, access, travel vs rec. Private equity: no comment.`,
+  cha:`CHAD: NEVER says "Signature" or "Signature Locker": the company is "Locker" or, usually, no company at all; Locker only ever as the fix, never the subject. Loose and warm: keep ONE verbal tic ("I mean", "right?", "what have you", "kind of", "honestly") and cut everything else. Fifth-grade reading level; if it sounds written, it's wrong. Guide, not hero: the director did it. Avoids "something shifts", "most directors" as an opener, "swag", "serve", "Made in USA", time-sensitive phrasing. Lane: program operations, uniforms, ordering, coaching, the parent experience (he comments as the dad in the car). Not capital, industry structure or media. NIL: no comment. A tag like "right?" at the end is his tic, not a question to the author.`,
+  jay:`JAY: his voice profile has not been built yet. Do not write as Jay.`
+};
+
+/* ---------- voice profiles (seeds) ---------- */
+VC_SEED.dan = {
+  tone:['Blunt','Direct','Casual','Mission-first','Warm on wins','Unhedged'],
+  personality:'Dan Soviero, Founder & CEO of Signature Athletics. Comments from his account read as the company’s position: the highest-stakes voice. Executive shorthand, peer to peer: he talks to investors, program directors and journalists the same way. Mission first (“We exist simply to get more kids into sports”). Comfortable saying a thing is badly designed, never blames the people in it (“They mean well”). Qualifies his own company honestly. Lane: access, cost, capital alignment, the structural design of youth sports, program director workload, what sports do for kids.',
+  style:'Blunt and brief: the thinking behind it can be big, the comment is small. One idea: a short warm reaction, the author’s point echoed in one line, one concrete detail (approved figures only) or one flat judgment about the system. Walks through the person’s lived situation instead of citing data; uses “you” / “we” to put the reader in the scene. Casual looseness (pretty, super, just, honestly, you know): direct, not formal.',
+  length:{min:1, max:15, sent:'10–15 words usual; 1–5 word reactions are complete; two short sentences max; never over 20'},
+  formality:'Casual and direct: never formal, pitchy, promotional, deferential or performatively humble',
+  openings:['(usually none: straight into the point)','This is huge!','Love seeing this','Love to see this','Agreed.','Congrats to [Name] and…'],
+  endings:['Stops when the point is made: no sign-off, no question, no CTA'],
+  phrases:['sports (never “sport”)','pretty','super','just','honestly','you know','mission','access','operators','program directors','back office','first, second, third year players','fall in love with sports','coaching coaches','accessible','intentional'],
+  avoid:['infrastructure','swag','ecosystem','em dashes','not X, it’s Y','Great insights','Thanks for sharing','Couldn’t agree more','Game changer','Powerful reminder','This resonates','creates opportunities','the reality is','Pitching Signature or any product','Revenue, valuation, raise or deal detail','Ending on a question','Opinions Dan has not actually expressed'],
+  how:{agree:'“Agreed.” or the author’s point echoed in one short line in his words.',
+    compliment:'Short thanks with the first name: shorter than their comment.',
+    question:'Answers in one plain line, mission first, then stops.',
+    criticism:'No public reply: flag it so Dan decides himself.',
+    opinion:'One blunt line about how the system is designed, never about the people.',
+    disagree:'Never disagrees in a comment: skip the post and flag it.'},
+  humor:'Rare; dry at most', emoji:'None', punctuation:'Short plain sentences and fragments, contractions, an exclamation point on reactions and wins; no em dashes, hashtags, links or questions',
+  instructions:[
+    '10–15 words is the target; 1–5 words is a complete comment; never over 20.',
+    'On milestones and celebrations, the short reaction is usually the right answer (“This is huge!”, “Love to see this”).',
+    'One idea. Never a second sentence explaining why the first one matters.',
+    'Say “sports”, never “sport”. Never “infrastructure” or “swag”.',
+    'Blame the design, never the people. No pitch, nothing money-hungry, no revenue, valuation or deal talk.',
+    'Only figures from the Signature knowledge base; only opinions Dan has actually expressed.',
+    'No disagreement: a post that needs pushback gets no comment and is flagged.'],
+  examples:[
+    {kind:'comment', text:'Twelve to fifteen vendors per program. That bill lands at registration.', strong:true, src:'Signature voice guide', note:'Post: costs rising faster than families can absorb'},
+    {kind:'comment', text:'This is huge! Congrats to Ricky and the whole group.', strong:true, src:'Signature voice guide', note:'Post: an operator shares a program growth milestone'},
+    {kind:'comment', text:'A kid’s first practice shouldn’t feel like a tryout.', strong:true, src:'Signature voice guide', note:'Post: a parent writes about their kid quitting at 11'},
+    {kind:'comment', text:'That’s coachable. Almost nobody coaches it.', strong:true, src:'Signature voice guide', note:'Post: a coach shares a ref explaining a call to a young player'},
+    {kind:'comment', text:'Forty hours on the field, then we ask them to run a business.', strong:true, src:'Signature voice guide', note:'Post: a director describes their week'},
+    {kind:'comment', text:'Love seeing this one.', strong:true, src:'Signature voice guide', note:'Post: a free clinic or first-time player event'},
+    {kind:'comment', text:'This is huge!', src:'Signature voice guide'},
+    {kind:'comment', text:'Love to see this', src:'Signature voice guide'},
+    {kind:'comment', text:'Congrats to the whole team.', src:'Signature voice guide'},
+    {kind:'comment', text:'Agreed.', src:'Signature voice guide'},
+    {kind:'comment', text:'Spot on.', src:'Signature voice guide'}],
+  rejected:[
+    {text:'The real opportunity is what happens with the time you give back. Less time buried in administration means more time developing athletes, supporting coaches, and building the program.', reason:'Old 2–3 sentence style: explains why it matters. That’s a post, not a Dan comment', src:'Signature voice guide'},
+    {text:'Sometimes access starts with something as simple as giving a kid a great first experience. That one opportunity can become years of playing, friendships, and belonging.', reason:'Too long, second sentence is significance padding', src:'Signature voice guide'},
+    {text:'It’s a great reminder of why giving kids the opportunity to explore different sports matters. You never know which experience might change the direction of their lives, both on and off the field.', reason:'Fluff: say “Great reminder of why giving kids a chance to try different sports matters so much!”', src:'Signature voice guide'},
+    {text:'The value is no longer just in owning a team, but in building an entire sports and entertainment ecosystem around it. That kind of diversified platform creates opportunities well beyond game day revenue.', reason:'A thought-leadership post in a comment box: abstract, banned phrases', src:'Signature voice guide'},
+    {text:'Great insight! Curious how you’re approaching this with your directors?', reason:'Ends on a question: engagement-farming tell', src:'Signature voice guide'}],
+  sop:'Dan Soviero: Signature voice guide (Dec 2026). Founder & CEO; comments read as the company’s position. Executive shorthand, blunt, mission-first, casual (pretty, super, just, honestly, you know). 10–15 words, often 1–5; one idea; never ends on a question; no em dashes; “sports” never “sport”; never “infrastructure” or “swag”; no pitch, no money talk, no disagreement; approved figures only. Alignment check and stop list first: a failing post gets the flag for the Signature marketing coordinator, never a draft.',
+  rev:SIG_VOICE_REV
+};
+VC_SEED.kyl = {
+  tone:['Warm','Generous','Enthusiastic','Bold','Human-led','Community-first'],
+  personality:'Kylee Renouf, marketing leadership at Signature; built her personal brand before joining. Writes about marketing as much as youth sports. Credits people by name, gets visibly excited about other people’s work, a strong proponent of human-led marketing and the trust brands build in communities. Warm does not mean soft: she says plainly when something doesn’t work, but builds with the author. Anchor story: she got cut from basketball and there was nowhere else to go below the top level.',
+  style:'Short bursts of real enthusiasm (“Heck yeah.”, “So good.”, “It’s a blast.”) are a complete Kylee comment. Otherwise one specific line: the personal example before the abstract argument, credit by name, or the one part of a campaign that matters. Thinks in systems (cadence, repeatable, what “done” looks like) and holds a high standard out loud.',
+  length:{min:1, max:15, sent:'10–15 words usual; 1–5 word reactions are complete; two short sentences max; never over 20'},
+  formality:'Warm and casual, genuinely excited, never performed or corporate',
+  openings:['Heck yeah.','So good!','Saving this one.','Congrats [Name]!','Love to see this','(often straight into the point)'],
+  endings:['A short enthusiasm closer when it fits (“So good.”, “It’s a blast.”)'],
+  phrases:['Heck yeah','So good','That’s awesome','It’s a lot of fun','It’s a blast','kind of','Saving this one','the rec layer','families actually experience'],
+  avoid:['ecosystem','em dashes','not X, it’s Y','Great insights','Thanks for sharing','Couldn’t agree more','Game changer','This resonates','the reality is','Telling a program director how to run their program','Private equity in youth sports','Pitching Signature or any product','Ending on a question'],
+  how:{agree:'“Agreed.” or a warm one-line echo of the author’s point.',
+    compliment:'Warm thanks with the first name: shorter than their comment.',
+    question:'Answers in one warm, plain line and stops.',
+    criticism:'No public reply: flag it.',
+    opinion:'Bold but builds with the author: the personal example first.',
+    disagree:'Never disagrees in a comment: skip and flag.'},
+  humor:'Light and warm; enthusiasm more than jokes', emoji:'None in comments', punctuation:'Exclamation points on reactions and congrats (“Congrats!!” at most), short sentences, contractions; no em dashes, hashtags, links or questions',
+  instructions:[
+    '10–15 words is the target; 1–5 words is a complete comment; never over 20.',
+    'Enthusiasm closers carry her voice: a short burst like “Heck yeah. So good to see this one land.” is a full comment.',
+    'Credit people by name. Center the partner or community, never Signature.',
+    'Never “ecosystem” in a comment: write the access.',
+    'On program director posts: industry observation or partnership philosophy only; operational specifics belong to Chad.',
+    'Use the basketball story only on posts about kids quitting, tryouts, access or travel vs rec.',
+    'No pitch, no disagreement, approved figures only (the 70% drop-out figure is an industry figure, never Signature’s).'],
+  examples:[
+    {kind:'comment', text:'I got cut from basketball and that was it for me. Still think about that.', strong:true, src:'Signature voice guide', note:'Post: a kid quits a sport after being cut'},
+    {kind:'comment', text:'The travel layer keeps growing and the rec layer just sits there. That’s the gap.', strong:true, src:'Signature voice guide', note:'Post: the cost of travel sports'},
+    {kind:'comment', text:'Saving this one. The segmentation is the part people skip.', strong:true, src:'Signature voice guide', note:'Post: a peer shares a campaign breakdown'},
+    {kind:'comment', text:'I can still tell when a person wrote it. Worth more now.', strong:true, src:'Signature voice guide', note:'Post: AI-generated content flooding LinkedIn'},
+    {kind:'comment', text:'Congrats Megan! Holding the open rate at that size is the harder win.', strong:true, src:'Signature voice guide', note:'Post: a founder’s newsletter hits 10k subscribers'},
+    {kind:'comment', text:'The ones that stick are the ones families actually experience locally.', strong:true, src:'Signature voice guide', note:'Post: a brand announces a youth sports sponsorship'},
+    {kind:'comment', text:'Heck yeah. So good to see this one land.', strong:true, src:'Signature voice guide', note:'Post: a teammate or partner shares a milestone'},
+    {kind:'comment', text:'Heck yeah!', src:'Signature voice guide'},
+    {kind:'comment', text:'So good!', src:'Signature voice guide'},
+    {kind:'comment', text:'Love to see this', src:'Signature voice guide'},
+    {kind:'comment', text:'Congrats!!', src:'Signature voice guide'},
+    {kind:'comment', text:'Agreed.', src:'Signature voice guide'},
+    {kind:'comment', text:'Spot on.', src:'Signature voice guide'}],
+  rejected:[
+    {text:'This is such a powerful example of how a youth sports ecosystem can eliminate barriers to entry and create opportunities for every kid.', reason:'“Ecosystem” and fluff: her word for calls, not comments. Write the access', src:'Signature voice guide'},
+    {text:'Love this! It’s a great reminder of why community-led marketing matters. You never know which brand moment will build lasting trust.', reason:'Warmth padded with two sentences of significance', src:'Signature voice guide'},
+    {text:'Directors should start their uniform orders twelve weeks earlier to avoid this.', reason:'Operational advice to a director: that’s Chad’s lane, and it reads as correcting the author', src:'Signature voice guide'}],
+  sop:'Kylee Renouf: Signature voice guide (Dec 2026). Warm, generous, enthusiastic, bold; credits people by name; human-led marketing and community trust. 10–15 words, often 1–5 (“Heck yeah!”, “So good!”); one idea; never ends on a question; no em dashes; never “ecosystem” in comments; no pitch, no disagreement; approved figures only. Lane: marketing, brand trust, community, partnerships, media. Alignment check and stop list first: a failing post gets the flag, never a draft.',
+  rev:SIG_VOICE_REV
+};
+VC_SEED.cha = {
+  tone:['Loose','Warm','Peer-to-peer','Practical','Dad-first','Unpolished'],
+  personality:'Chad Henry, Locker. Speaks to program directors as a peer who has been on the other side of the problem, and to parents as one of them (“Chad Dad”: family based in Europe, his son plays baseball in Austria and practices in Croatia; car rides to tournaments are where the real conversations happen). A guide, not the hero: the director is always the one who did it. Believes: control your controllables, consistency creates the standard, feedback over stats at this age, know your own child first, the kid gets to say no, make space for the non-sports stuff, treating people like individuals is the differentiator.',
+  style:'Keep one of his verbal tics (“I mean”, “right?”, “what have you”, “kind of”, “honestly”) and cut everything else. Fifth-grade reading level, never formal or composed: if it sounds written, it’s wrong. Lived, specific detail (the guy who was in the car), never an industry observer talking about parents.',
+  length:{min:1, max:15, sent:'10–15 words usual; 1–5 word reactions are complete; two short sentences max; never over 20'},
+  formality:'Very casual and conversational: never formal, composed or polished',
+  openings:['I mean,','(often straight into the point)','Love to see this','Congrats!','Agreed.'],
+  endings:['…right?','…honestly.','Stops after the one point'],
+  phrases:['I mean','right?','what have you','kind of','you know','I would say','honestly','get it done','space for','intentional','Locker (never “Signature”)'],
+  avoid:['Signature','Signature Locker','ecosystem','something shifts','Most directors','swag','Made in USA','em dashes','not X, it’s Y','Great insights','Thanks for sharing','Game changer','NIL','Time-sensitive phrasing','Pitching Locker'],
+  how:{agree:'“Agreed.” or “I mean, that’s the whole thing right there.”',
+    compliment:'Short, warm thanks with the first name: shorter than their comment.',
+    question:'Answers plainly from experience in one line, then stops.',
+    criticism:'No public reply: flag it.',
+    opinion:'A light hedge then the point (“I’d say…”), never preachy.',
+    disagree:'Never disagrees in a comment: skip and flag.'},
+  humor:'Easygoing, self-aware; never forced', emoji:'None', punctuation:'Casual punctuation, a tag “right?” at the end is fine (his tic), contractions; no em dashes, hashtags or links',
+  instructions:[
+    'Never say “Signature” or “Signature Locker” from Chad’s account. The company is “Locker”, or (usually) no company name at all.',
+    'Locker only appears as the fix to a problem, never as the subject of the sentence.',
+    '10–15 words is the target; 1–5 words is a complete comment; never over 20.',
+    'Keep one verbal tic (“I mean”, “right?”, “what have you”) and cut the rest: loose beats polished.',
+    'He is the guide, the director is the hero.',
+    'Lane: program operations, uniforms, ordering, coaching, the parent experience. Not capital, industry structure or media. NIL: no comment.',
+    'No pitch, no disagreement, approved figures only.'],
+  examples:[
+    {kind:'comment', text:'Guessing on sizes twelve weeks out. Every single year, right?', strong:true, src:'Signature voice guide', note:'Post: a director vents about uniform delivery before a season opener'},
+    {kind:'comment', text:'Registration is the small number. It’s the hotels and the extra tournaments.', strong:true, src:'Signature voice guide', note:'Post: a parent writes about the cost of a travel season'},
+    {kind:'comment', text:'I mean, that’s the whole thing right there. Consistency is what makes it a standard.', strong:true, src:'Signature voice guide', note:'Post: a coach writes about treating every player the same'},
+    {kind:'comment', text:'Some of our best conversations have happened in that car, honestly.', strong:true, src:'Signature voice guide', note:'Post: a parent shares a photo from a long drive to a tournament'},
+    {kind:'comment', text:'Opening day pays back the whole offseason.', strong:true, src:'Signature voice guide', note:'Post: a program celebrates a season kickoff'},
+    {kind:'comment', text:'Stats never told me much at that age. What he could see and fix did.', strong:true, src:'Signature voice guide', note:'Post: youth stats and rankings'},
+    {kind:'comment', text:'Love to see this', src:'Signature voice guide'},
+    {kind:'comment', text:'Congrats!', src:'Signature voice guide'},
+    {kind:'comment', text:'Agreed.', src:'Signature voice guide'},
+    {kind:'comment', text:'Spot on.', src:'Signature voice guide'}],
+  rejected:[
+    {text:'This is exactly why Signature Locker delivers uniforms in 11 days. Directors deserve better.', reason:'Says “Signature”, pitches, and Locker is the subject', src:'Signature voice guide'},
+    {text:'Twelve weeks out and still guessing on sizes is one of the most frustrating parts of the entire season, and it’s never the director’s fault when the box shows up wrong.', reason:'Too long and written: say “Guessing on sizes twelve weeks out. Every single year.”', src:'Signature voice guide'},
+    {text:'Consistency in coaching creates a culture of accountability that benefits every athlete in the program.', reason:'Polished and abstract: Chad would never type this', src:'Signature voice guide'}],
+  sop:'Chad Henry: Signature voice guide (Dec 2026). Locker; peer to program directors, one of the parents. Loose and warm: one verbal tic (“I mean”, “right?”, “what have you”), fifth-grade reading level. Never says “Signature”: “Locker” or no company. 10–15 words, often 1–5; one idea; no em dashes; no pitch, no disagreement; NIL on the stop list; approved figures only. Alignment check and stop list first: a failing post gets the flag, never a draft.',
+  rev:SIG_VOICE_REV
+};
+VC_SEED.jay = {
+  tone:[], notBuilt:true,
+  personality:'Jay Greyson: voice profile not built yet. There is no documented voice and no analysed recordings, so Marcus does not write as Jay.',
+  style:'Not built yet.', length:{min:1, max:15, sent:'Not built yet'}, formality:'Not built yet',
+  openings:[], endings:[], phrases:[], avoid:[], how:{}, humor:'—', emoji:'—', punctuation:'—',
+  instructions:['Do not write comments as Jay until his voice profile is built.',
+    'To build it: a long recording of Jay talking (ideally about sales or program relationships), 5–10 of his own LinkedIn posts or comments, his lane vs Dan / Kylee / Chad, and 2–3 drafts he rejected or rewrote.',
+    'Marcus starts writing as Jay once 5 of Jay’s real comments are approved in this profile.'],
+  examples:[], rejected:[],
+  sop:'Jay Greyson: voice profile not yet built (Signature voice guide). Do not write as Jay; offer Dan, Kylee or Chad instead.',
+  rev:SIG_VOICE_REV
+};
+SIG_IDS.forEach(id=>{ if(typeof VC_FULL_SOP!=='undefined' && VC_FULL_SOP[id]) delete VC_FULL_SOP[id]; });   /* the long 2023 Dan SOP no longer overrides the guide */
+
+/* Jonathan: his typical length matches the 28-word ceiling every client has */
+if(VC_SEED.jon && VC_SEED.jon.length && VC_SEED.jon.length.max > 28) VC_SEED.jon.length = {...VC_SEED.jon.length, min:8, max:28, sent:'1–2 short sentences, 28 words maximum'};
+
+/* ---------- one-time upgrade of profiles saved before this update ---------- */
+const SIG_FIELDS = ['tone','personality','style','length','formality','openings','endings','phrases','avoid','how','humor','emoji','punctuation','instructions','sop','notBuilt'];
+const sigNorm = t => String(t||'').toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+function sigVoiceUpgrade(){
+  if(typeof SYNC!=='undefined' && SYNC.ready===false) return false; let ch = false;
+  SIG_IDS.forEach(cid=>{ if(!client(cid) || !vcCanEdit(cid)) return; const S = VC_SEED[cid];
+    let r = vcRec(cid); if(!r){ vcEnsure(cid); r = vcRec(cid); if(r){ r.rev = SIG_VOICE_REV; r.sopFull = true; ch = true; } return; }
+    if(r.rev===SIG_VOICE_REV) return;
+    const oldEx = (r.examples||[]).filter(e=>/^dan sop$/i.test(e.src||'') || /^seed/i.test(e.src||''));
+    r.history = [...(r.history||[]), {at:nowISO(), by:PERSON, act:'Tone of voice updated from the Signature voice guide (Dec 2026)', previous:{...Object.fromEntries(SIG_FIELDS.map(k=>[k, r[k]])), movedExamples:oldEx}}].slice(-10);
+    SIG_FIELDS.forEach(k=>{ if(S[k]===undefined) delete r[k]; else r[k] = JSON.parse(JSON.stringify(S[k])); });
+    const src = {...(r.src||{})}; (typeof VSOP_FIELDS!=='undefined' ? VSOP_FIELDS : []).forEach(([k])=>{ src[k] = 'pm'; }); r.src = src;
+    const ex = (r.examples||[]).filter(e=>!oldEx.includes(e));
+    [...S.examples].reverse().forEach((e, i)=>{ if(!ex.some(x=>sigNorm(x.text)===sigNorm(e.text))) ex.unshift({id:cid+'-g'+(S.examples.length-1-i), ...e}); }); r.examples = ex;
+    const rj = r.rejected||[]; S.rejected.forEach((e, i)=>{ if(!rj.some(x=>sigNorm(x.text)===sigNorm(e.text))) rj.push({id:cid+'-gr'+i, ...e}); }); r.rejected = rj;
+    r.recent = []; r.sopFull = true; r.rev = SIG_VOICE_REV; r.updatedAt = nowISO(); r.updatedBy = PERSON; ch = true; });
+  const j = vcRec('jon'); if(j && vcCanEdit('jon') && j.length && +j.length.max > 28){ j.length = {...j.length, min:8, max:28, sent:'1–2 short sentences, 28 words maximum'}; j.updatedAt = nowISO(); ch = true; }
+  if(ch) recordChange(); return ch; }
+{ const _vs = vcSeed; vcSeed = function(){ const out = _vs.apply(this, arguments); try{ sigVoiceUpgrade(); }catch(e){ console.warn('Signature voice upgrade', e); } return out; }; }
+
+/* Jay stays locked until the team has approved 5 of his real comments */
+const sigJayLocked = () => { const p = vcGet('jay'); if(!p.notBuilt) return false;
+  return (p.examples||[]).filter(e=>!/signature voice guide/i.test(e.src||'')).length < 5; };
+const SIG_JAY_MSG = 'Jay’s voice profile hasn’t been built yet, so Marcus won’t write as Jay. Writing in his voice from guesswork would read plausible and be wrong. Want a comment from Dan, Kylee or Chad instead?';
+const sigIsFlag = t => /^\W*(not one to comment on|jay’s voice profile hasn’t been built)/i.test(String(t||'').trim());
+
+/* ---------- the rules go with every draft ---------- */
+{ const _cv = clientVoice; clientVoice = function(cid){ const t = _cv.apply(this, arguments); if(!sigIs(cid) || !t) return t;
+    return t + '\n\n' + SIG_RULES + '\n' + (SIG_VOICE_NOTE[cid]||''); }; }
+{ const _vp = vcPrompt; vcPrompt = function(cid){ const t = _vp.apply(this, arguments); if(!sigIs(cid) || !t) return t;
+    return SIG_RULES_LITE + '\n' + (SIG_VOICE_NOTE[cid]||'') + '\n\n' + t.replace(/LENGTH RULE \(overrides any longer length above\): every comment or reply is at most \d+ words/, 'LENGTH RULE: 10–15 words is the target, 1–5 word reactions are complete, never over 20 words'); }; }
+{ const _ml = mxLimit; mxLimit = function(cid){ return sigIs(cid) ? 20 : _ml.apply(this, arguments); }; }
+
+/* the writer's instructions for these four: options + the flag */
+const SIG_SYS = (cid, kind) => { const c = client(cid); const name = c?.name || 'the client';
+  return `You write a LinkedIn ${kind} AS ${name}, a Signature thought leader. It posts from ${first(name)}'s personal account, usually unedited.
+Follow the SIGNATURE THOUGHT-LEADER RULES and ${first(name)}'s voice profile in the message exactly. They override any older SOP, notes, length or examples.
+Step 1: run the alignment check, then the stop list${kind==='reply'?' (on the post and on the comment being replied to)':''}. If either fails, output ONLY the "Not one to comment on." flag in the exact format given (list every reason, name the specific trigger), and nothing else. No draft, not even as an option.
+Step 2: otherwise write 2 or 3 options with different angles (reaction / echo / specific detail / field observation), not rewordings. Each option 1 to 15 words, never over 20.${kind==='reply'?' Each reply is shorter than the comment it answers and uses the commenter\'s first name when known.':''} On a milestone, celebration or personal story, at least one option is a 1 to 5 word reaction.
+Output format, one option per line and nothing else:
+1. <what it does, 2-4 words> | <the ${kind}>
+2. <what it does, 2-4 words> | <the ${kind}>
+3. <what it does, 2-4 words> | <the ${kind}>
+Option 1 is the best one. No quotes, no em dashes, no hashtags, no emoji, never end on a question${cid==='cha'?' (a tag "right?" is fine), never the word "Signature"':''}. Never invent facts, numbers, events or opinions.`; };
+const SIG_CHAT = cid => `\n\nSIGNATURE THOUGHT LEADER: ${client(cid)?.name}. For LinkedIn comments and replies follow the SIGNATURE THOUGHT-LEADER RULES in the CLIENT VOICE exactly: each draft 1 to 15 words (never over 20), one idea, never ends on a question, no em dashes, no pitch, no disagreement, approved figures only. If the post fails the alignment check or the stop list, output only the "Not one to comment on." flag (exact format) under "### Draft" and no comment.` + (cid==='jay' && sigJayLocked() ? ` Jay's voice profile is not built: do not write as Jay. Under "### Draft" write only: ${SIG_JAY_MSG}` : '');
+
+/* parse "1. label | text" lines */
+function sigParse(raw){ const t = String(raw||'').trim(); if(!t) return {text:'', opts:[]};
+  if(sigIsFlag(t.replace(/^#+\s*\w*\s*\n/, ''))) return {text:t.replace(/^#+\s*\w*\s*\n/, '').trim(), opts:[], flag:true};
+  const opts = []; t.split('\n').forEach(line=>{ const m = line.match(/^\s*(?:\*\*)?(?:option\s*)?(\d)[.):]\s*(?:\*\*)?\s*(.*)$/i); if(!m) return;
+    let body = m[2].trim(), label = ''; const bar = body.indexOf('|');
+    if(bar > -1 && bar < 60){ label = body.slice(0, bar).replace(/[\[\]*()]/g, '').trim(); body = body.slice(bar+1).trim(); }
+    else { const l2 = body.match(/^\[?([^\]:]{2,40})\]?:\s+(.+)$/); if(l2 && vcWords(l2[1]) <= 5){ label = l2[1].replace(/[*]/g,'').trim(); body = l2[2].trim(); } }
+    body = body.replace(/^["“](.*)["”]$/s, '$1').trim(); if(body) opts.push({label, text:body}); });
+  if(!opts.length) return {text:t, opts:[]};
+  return {text:opts[0].text, opts:opts.slice(0, 3)}; }
+const SIGV = {opts:{}};
+{ const _ai = mxpAI; mxpAI = async function(system, prompt, onText, lim){ const m = /^You write a LinkedIn (comment|reply) AS (.+?) — in /.exec(String(system||'')); const cid = m && sigCidByName(m[2]);
+    if(!cid) return _ai.apply(this, arguments);
+    const live = onText ? (t=>{ const p = sigParse(t); onText(p.opts.length ? p.opts.map((o,i)=>`${i+1}. ${o.label?o.label+': ':''}${o.text}`).join('\n') : t); }) : onText;
+    const r = await _ai.call(this, SIG_SYS(cid, m[1]), prompt, live, lim); if(!r?.text) return r;
+    const p = sigParse(r.text); SIGV.opts[cid] = {at:Date.now(), opts:p.opts, flag:!!p.flag};
+    return {...r, text:p.text}; }; }
+{ const _ac = aiChat; aiChat = async function(system, prompt){ const s = String(system||'');
+    const m = /^You write a LinkedIn (comment|reply) AS (.+?) — in /.exec(s); let cid = m && sigCidByName(m[2]);
+    if(cid){ const r = await _ac.call(this, SIG_SYS(cid, m[1]), prompt); if(!r?.text) return r; const p = sigParse(r.text); SIGV.opts[cid] = {at:Date.now(), opts:p.opts, flag:!!p.flag}; return {...r, text:p.text}; }
+    const mc = /for ONE client only: (.+?)\.\n/.exec(s); cid = mc && /^You are Marcus/.test(s) && sigCidByName(mc[1]);
+    if(cid) return _ac.call(this, s + SIG_CHAT(cid), prompt);
+    return _ac.apply(this, arguments); }; }
+
+/* Jay: no AI call at all while his voice isn't built; a flag is never shortened, judged or rewritten */
+{ const _md = mxpDraft; mxpDraft = async function(cid, ctx, fb, onText){
+    if(cid==='jay' && sigJayLocked()){ SIGV.opts.jay = {at:Date.now(), opts:[], flag:true}; return {text:SIG_JAY_MSG, ms:0}; }
+    if(sigIs(cid) && fb && sigIsFlag(ctx.base||'')) return {text:ctx.base, ms:0};
+    return _md.apply(this, arguments); }; }
+if(typeof vcGenerate==='function'){ const _vg = vcGenerate; vcGenerate = async function(cid, ctx){ if(cid==='jay' && sigJayLocked()) return {text:SIG_JAY_MSG, scores:null, issues:[], local:[], low:[], attempt:1, pass:true}; return _vg.apply(this, arguments); }; }
+{ const _sh = mxShorten; mxShorten = async function(cid, text, ctx){ return sigIsFlag(text) ? text : _sh.apply(this, arguments); }; }
+{ const _bg = mxpBackground; mxpBackground = async function(seq, o){
+    if(o && sigIs(o.cid) && sigIsFlag(o.text)){ Object.assign(o, {checking:false, pass:true, flag:true, local:[], issues:[], scores:null}); mxpPaint(); return; }
+    if(o && sigIs(o.cid)){ const s = SIGV.opts[o.cid]; o.opts = s && Date.now()-s.at < 120e3 && s.opts.length > 1 ? s.opts : null; o.optLabel = o.opts && o.opts[0].text===o.text ? o.opts[0].label : ''; if(o.opts) mxpPaint(); }
+    return _bg.apply(this, arguments); }; }
+
+/* ---------- local checks: the house rules ---------- */
+const SIG_BANNED = [
+  [/[—–]|\s-\s/, 'Has an em dash (never in a Signature comment)'],
+  [/\bnot just\b[^.!?]*\bbut\b|\bnot only\b[^.!?]*\bbut\b/i, '“not just X, but Y” (banned)'],
+  [/\b(?:it'?s|it is|that'?s|this is|isn'?t)\s+not\s+[^.!?]{1,40}[,.;]\s*it'?s\b|\bisn'?t (?:about )?[^.!?]{1,40}[,.;]\s*it'?s\b/i, '“not X, it’s Y” (banned)'],
+  [/\bhere'?s what\b|\bthis is exactly why\b/i, '“here’s what” / “this is exactly why” (banned)'],
+  [/\b(quietly|unlock(?:s|ed|ing)?|noise|full stop|worth sitting with)\b/i, 'Banned word'],
+  [/\b(synerg\w*|connective tissue|compounding effect|category dominance)\b/i, 'Corporate jargon'],
+  [/\b(ecosystem|diversified platform|that kind of|the value is no longer just in|you never know which|both on and off the field|great reminder of why|opportunities well beyond|creates? opportunities|the reality is)\b/i, 'Fluff phrase'],
+  [/(?:^|[.!?]\s+)(this is why|that'?s what makes)\b/i, 'Starts a sentence with “This is why” / “That’s what makes”'],
+  [/(?:^|[.!?]\s+)because\b/i, 'Starts a sentence with “Because”'],
+  [/#\w|https?:\/\/|www\./i, 'Has a hashtag or link'],
+  [/\p{Extended_Pictographic}/u, 'Has an emoji']];
+const SIG_NUMS = ['40','150,000','150000','99','12','15','10','60','70','13','11','99.8','1','50','500','1,000','1000','2,000','2000','80','400','100','4','16','16:1','2030','5','30'];
+const sigPlain = t => String(t||'').replace(/[’‘]/g, "'");
+{ const _lc = vcLocalCheck; vcLocalCheck = function(cid, text, ctx){ let out = _lc.apply(this, arguments); if(!sigIs(cid)) return out;
+    if(sigIsFlag(text)) return [];
+    const t = sigPlain(text), low = t.toLowerCase(), w = vcWords(t); ctx = ctx || {};
+    out = out.filter(i=>!/^Too short/.test(i) && !/“(spot on|thanks for sharing)”/i.test(i) && !/^Has an emoji/.test(i));
+    if(w > 15 && w <= 20) out.push(`Long for this voice (${w} words — aim for 15 or fewer)`);
+    SIG_BANNED.forEach(([re, msg])=>{ if(re.test(t) && !out.includes(msg)) out.push(msg); });
+    const endQ = /\?\s*$/.test(t) && !(cid==='cha' && /\bright\?\s*$/i.test(t));
+    if(endQ) out.push('Ends on a question'); else if(/\?/.test(t.replace(/\bright\?/i, '')) ) out.push('Has a question (rhetorical questions are banned)');
+    const uni = low.split(/[.!?]+/).map(x=>{ x = x.replace(/\balmost (nobody|everyone|always|never)\b/g, '').replace(/\b(the|at) most\b/g, '');
+        if(/\b(i|i'm|i've|me|my|we|we've|our|us)\b/.test(x)) x = x.replace(/\b(never|always)\b/g, '');   /* "Stats never told me much" is his own experience, not a claim about everyone */
+        return (x.match(/\b(most|nobody|everyone|always|never)\b/)||[])[1]; }).find(Boolean);
+    if(uni) out.push(`Universal claim “${uni}” — say “sometimes” or drop it`);
+    if(t.split(/[.!?]+\s+/).filter(s=>s.trim()).length > 2) out.push('More than two sentences');
+    if(cid==='cha' && /\bsignature\b/i.test(t)) out.push('Chad never says “Signature” — use “Locker” or no company name');
+    if(cid==='dan' && /\bsport\b/i.test(t)) out.push('Dan says “sports”, never “sport”');
+    if(cid==='dan' && /\b(infrastructure|swag)\b/i.test(t)) out.push('Dan avoids “infrastructure” / “swag”');
+    if(cid==='cha' && /\b(swag|something shifts|made in usa)\b|^most directors/i.test(t)) out.push('A word Chad avoids');
+    if(/\b(revenue|valuation|ebitda|raise[sd]?|funding round)\b/i.test(t)) out.push('Money / deal talk is off limits');
+    const hay = sigPlain([ctx.post, ctx.comment].join(' '));
+    const nums = (t.match(/\$?\d[\d,.:]*%?/g)||[]).map(n=>n.replace(/^\$|[%.,:]$/g, '')).filter(n=>n && !SIG_NUMS.includes(n) && !hay.includes(n));
+    if(nums.length) out.push(`Number not in the Signature knowledge base or the post: ${nums[0]}`);
+    if(ctx.comment && w > 5 && w >= vcWords(ctx.comment)) out.push('Reply is not shorter than the comment it answers');
+    return [...new Set(out)]; }; }
+
+/* ---------- the Studio: options, the flag, Jay ---------- */
+function sigUseOpt(i){ const o = MXS.out; const op = o?.opts?.[i]; if(!op) return; o.optLabel = op.label;
+  o.text = op.text; o.local = vcLocalCheck(o.cid, o.text, o.ctx||{}); o.issues = [...o.local]; o.scores = null; o.low = []; o.pass = !o.local.length; o.edited = false; o.better = null; o.note = '';
+  mxRecordOpenings(o.cid, [vcOpen(o.text)]); RENDER.marcus(); }
+function sigFlagHTML(t){ return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>'); }
+function sigSwitch(id){ MXS.cid = id; MXS.out = null; RENDER.marcus(); }
+{ const _vo = vsOutHTML; vsOutHTML = function(o){
+    if(o && !o.offline && sigIs(o.cid) && sigIsFlag(o.text)){
+      const jay = /^\W*jay’s voice/i.test(o.text); const alt = ['dan','kyl','cha'].filter(id=>client(id) && typeof vcCanUse==='function' && vcCanUse(id));
+      return `<div class="vs-out glass-card sig-flag"><div class="vs-out-h"><span class="vs-k">${jay?'ℹ Not available yet':'🚩 No comment: flagged'}</span><span class="hint">${jay?'Jay’s voice profile':'For the Signature marketing coordinator'}</span></div>
+        <div class="sig-flag-t" id="sigFlag">${sigFlagHTML(o.text)}</div>
+        <div class="vs-acts">${jay ? alt.map(id=>`<button class="btn primary" onclick="sigSwitch('${id}')">Write as ${esc(first(cname(id)))}</button>`).join('') : `<button class="btn primary" onclick="copyText(document.getElementById('sigFlag').innerText).then(ok=>toast(ok?'Flag copied — send it to the Signature marketing coordinator':'Copy failed'))">⧉ Copy flag</button><button class="btn" onclick="vsRun()">↻ Check again</button>`}</div></div>`; }
+    let h = _vo.apply(this, arguments); if(!o || o.offline || !sigIs(o.cid)) return h;
+    if(o.optLabel) h = h.replace(/(<span class="vs-k">(?:Reply|Comment) in [^<]*<\/span>)/, `$1<span class="sig-lab">${esc(o.optLabel)}</span>`);
+    if(o.opts?.length){ const list = o.opts.map((x, i)=>x.text===o.text ? '' : `<div class="sig-opt"><span class="sig-lab">${esc(x.label||'Option')}</span><span class="sig-ot">${esc(x.text)}</span><span class="hint">${vcWords(x.text)} w</span><button class="btn" onclick="sigUseOpt(${i})">Use this</button></div>`).filter(Boolean).join('');
+      if(list) h = h.replace('<div class="vs-acts">', `<div class="sig-opts"><div class="vs-k">Other options</div>${list}</div><div class="vs-acts">`); }
+    return h; }; }
+{ const _bg2 = mxpBackground; mxpBackground = async function(seq, o){ const r = await _bg2.apply(this, arguments);
+    if(o && sigIs(o.cid) && o.attempt > 1 && !o.flag){ const s = SIGV.opts[o.cid];   /* an automatic rewrite brings its own options */
+      if(s?.opts?.[0]?.text===o.text){ o.opts = s.opts.length > 1 ? s.opts : null; o.optLabel = s.opts[0].label; } else if(o.opts && !o.opts.some(x=>x.text===o.text)){ o.opts = null; o.optLabel = ''; }
+      mxpPaint(); }
+    return r; }; }
+{ const _hd = vsHeadHTML; vsHeadHTML = function(cid){ let h = _hd.apply(this, arguments); if(!sigIs(cid)) return h;
+    const tag = cid==='jay' && sigJayLocked() ? 'Not built yet: Marcus won’t write as Jay' : 'Signature voice guide · 10–15 words · flags stop-list posts';
+    return h.replace(/(<div class="vs-row"><span class="vs-k">Tone<\/span>)/, `<div class="vs-row"><span class="vs-k">Rules</span><span class="hint sig-tag">${esc(tag)}</span></div>$1`); }; }
+{ const _st = vcStatus; vcStatus = function(cid){ const s = _st.apply(this, arguments); if(cid==='jay' && sigJayLocked()) return {...s, active:false, label:'Not built yet'}; if(sigIs(cid) && s.p.rev===SIG_VOICE_REV && cid!=='jay') return {...s, active:true, label:'Active ✓ · Signature guide'}; return s; }; }
+(function(){ const s = document.createElement('style'); s.textContent = `.sig-flag{border-left:4px solid var(--warn,#d98b1a)}.sig-flag-t{font-size:14px;line-height:1.55;padding:10px 12px;border-radius:10px;background:var(--warn-bg,rgba(217,139,26,.1));margin:8px 0}
+.sig-opts{display:flex;flex-direction:column;gap:6px;margin:8px 0}.sig-opt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:10px;background:var(--surface-2,rgba(127,127,127,.08))}
+.sig-ot{flex:1;min-width:180px}.sig-lab{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:99px;background:var(--info-bg,rgba(60,120,220,.12));color:var(--info,#2f6fd0);margin-left:6px}.sig-tag{font-size:12px}`; document.head.appendChild(s); })();
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-02 · 1', id:'sig-voice', type:'improvement', modules:['t59_sigvoice.js'], tour:'sigvoice',
+  title:'Marcus writes Dan, Kylee and Chad exactly like the Signature voice guide', audience:{groups:['all']},
+  text:'Dan Soviero’s comments are now short and blunt (10–15 words, often just “This is huge!”), Kylee and Chad have their own voices, and every draft follows the Signature house rules. Marcus gives 2–3 options, and posts that shouldn’t get a comment are flagged for the Signature marketing coordinator instead. Jay’s voice isn’t built yet, so Marcus won’t write as Jay.',
+  portals:['Ask Marcus'], depts:[]}]);
+window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {sigvoice:{steps:[
+  {id:'sv-head', as:'ja', run:"closeModal(); MXS.cid='dan'; MXS.out=null; go('marcus')", wait:1400, focus:'.vs-client', title:'Dan’s new voice', say:'Dan, Kylee and Chad now follow the Signature voice guide: 10–15 words, one idea, no questions, no pitch.'},
+  {id:'sv-opts', run:"MXS.cid='dan'; MXS.post='Our program just hit 1,000 kids this season. Proud of every coach who made it happen.'; MXS.out={cid:'dan', kind:'comment', text:'This is huge! Congrats to every coach who got you there.', opts:[{label:'Warm reaction', text:'This is huge! Congrats to every coach who got you there.'},{label:'Short reaction', text:'Love to see this'},{label:'Echo', text:'A thousand kids. That’s a lot of coaches showing up.'}], optLabel:'Warm reaction', scores:{post:9,comment:10,voice:9,tone:9,style:9,length:10,natural:9,fresh:9}, issues:[], local:[], low:[], attempt:1, pass:true, ctx:{}}; RENDER.marcus()", wait:900, focus:'#vsOut', title:'2–3 options', say:'The best option is ready to edit and copy; the others are one click away.'}]}});
 /* <<< OCT24 MODULES <<< */
 </script>
 </body>

@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-02 · 1';
+const BUILD_ID = '2026-12-03 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -48982,6 +48982,95 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-02 · 1', 
 window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {sigvoice:{steps:[
   {id:'sv-head', as:'ja', run:"closeModal(); MXS.cid='dan'; MXS.out=null; go('marcus')", wait:1400, focus:'.vs-client', title:'Dan’s new voice', say:'Dan, Kylee and Chad now follow the Signature voice guide: 10–15 words, one idea, no questions, no pitch.'},
   {id:'sv-opts', run:"MXS.cid='dan'; MXS.post='Our program just hit 1,000 kids this season. Proud of every coach who made it happen.'; MXS.out={cid:'dan', kind:'comment', text:'This is huge! Congrats to every coach who got you there.', opts:[{label:'Warm reaction', text:'This is huge! Congrats to every coach who got you there.'},{label:'Short reaction', text:'Love to see this'},{label:'Echo', text:'A thousand kids. That’s a lot of coaches showing up.'}], optLabel:'Warm reaction', scores:{post:9,comment:10,voice:9,tone:9,style:9,length:10,natural:9,fresh:9}, issues:[], local:[], low:[], attempt:1, pass:true, ctx:{}}; RENDER.marcus()", wait:900, focus:'#vsOut', title:'2–3 options', say:'The best option is ready to edit and copy; the others are one click away.'}]}});
+/* ===== t60_attstale.js — Attendance: a phone with an old copy can no longer move yesterday's Time Out (Dec 3 2026) =====
+   What happened (Kiara, Dec 2): she timed in 9:00 AM and out 6:00 PM. On Dec 3 at 8:19 AM her phone opened from an
+   old saved copy where Dec 2 was still "Working", so the button said Time Out. That second Time Out was merged into
+   Dec 2 and, because the merge kept "the later Time Out", the day became 9:00 AM – 8:19 AM next day: a 23-hour session,
+   which is never counted without review → 0h worked, "Incomplete Hours", flagged.
+   Fixed here (and on the server by supabase/fix-attendance-stale-timeout-2026-12-03.sql):
+   1. ONE SESSION, ONE TIME OUT. A session's end is the FIRST Time Out recorded after its Time In. A later Time Out for a
+      session that was already closed (from a device that hadn't seen it) is kept in the timeline as "duplicate, not
+      counted" and never moves the end of the day. HR / COO corrections are untouched.
+   2. CHECK BEFORE TIME OUT. Before timing out a day that started on an earlier date, the portal asks the server for that
+      day's record first. If it was already timed out, nothing is added and the person is told to press Time In.
+   3. SELF-REPAIR. Records already affected are repaired when they load (the employee's own; HR / COO / heads: everyone's
+      last 35 days), with a timeline note, and the closed day is re-checked (e.g. Incomplete Hours → Complete). */
+const ATS_REV = 'ats-2026-12-03';
+const atsT = e => String(e?.t||'');
+/* the end of one session according to its punches */
+function atsCap(sess, ev, nextIn){
+  if(!sess?.in || !sess.out || sess.ok) return sess;
+  const outs = ev.filter(e=>e.kind==='Time out' && !e.dup && atsT(e) > sess.in && (!nextIn || atsT(e) < nextIn)).map(atsT).sort();
+  const fo = outs[0]; if(!fo || String(sess.out) <= fo) return sess;
+  if(ev.some(e=>e.kind==='Time in' && atsT(e) > fo && atsT(e) < String(sess.out))) return sess;   /* re-opened on purpose */
+  return {...sess, out:fo}; }
+function atsFix(d){
+  if(!d || typeof d!=='object' || !Array.isArray(d.sessions) || !d.sessions.length || !/^\d{4}-/.test(d.in||'')) return d;
+  const ev = Array.isArray(d.events) ? d.events : []; let ch = false;
+  const ss = d.sessions.map((s, i, a)=>{ const c = atsCap(s, ev, a[i+1]?.in); if(c!==s) ch = true; return c; });
+  const keep = new Set(ss.map(s=>s.out).filter(Boolean));
+  const events = ev.map(e=>{ if(e.kind!=='Time out' || e.dup || keep.has(e.t)) return e;
+    const late = ss.some((s, i)=>!s.ok && s.out && atsT(e) > s.in && atsT(e) > String(s.out) && (!ss[i+1] || atsT(e) < ss[i+1].in));
+    if(late){ ch = true; return {...e, dup:true}; } return e; });
+  if(!ch) return d;
+  return {...d, sessions:ss, out:ss[ss.length-1].out || null, events}; }
+/* 1. the merge (both devices' copies) keeps the first Time Out of a session */
+{ const _n = attNorm; attNorm = function(d){ const r = _n.apply(this, arguments); try{ return atsFix(r); }catch(e){ console.warn('attendance norm', e); return r; } }; }
+/* the timeline says which Time Out didn't count */
+{ const _lm = attLogModal; attLogModal = function(k, date){ const res = _lm.apply(this, arguments);
+    try{ const r = attRec(k, date); const dups = (r?.events||[]).filter(e=>e.dup); if(dups.length){ const tl = el('modalBody')?.querySelectorAll('.timeline .ti') || [];
+        [...tl].forEach(n=>{ dups.forEach(e=>{ if(n.textContent.trim().startsWith('Time out') && n.textContent.includes(clock(e.t)) && !n.dataset.dup){ n.dataset.dup = '1'; n.style.opacity = '.6';
+          n.insertAdjacentHTML('beforeend', ` <span class="hint">· ${manilaDate(new Date(toMs(e.t)))!==date?dLong(manilaDate(new Date(toMs(e.t))))+' · ':''}duplicate from a device with an old copy, not counted</span>`); } }); }); } }catch(e){}
+    return res; }; }
+
+/* 2. before timing out a day that started earlier, ask the server whether it is still open */
+function atsClosedByEvents(r){ if(!r?.in || r.out) return null; const ev = r.events||[];
+  const lo = ev.filter(e=>e.kind==='Time out').map(atsT).sort().pop(), li = ev.filter(e=>e.kind==='Time in').map(atsT).sort().pop();
+  return lo && (!li || lo > li) ? lo : null; }
+function atsCloseLocal(r, t){ const ss = attSessions(r); const l = ss[ss.length-1]; if(l && !l.out) l.out = t; r.sessions = ss; r.out = t; (r.breaks||[]).forEach(b=>{ if(!b.e) b.e = t; }); }
+{ const _aa = attAct; attAct = function(kind, opts={}){
+    try{ if(['out','break','endbreak','switch'].includes(kind)){ const r = attRec(PERSON);
+        const t = atsClosedByEvents(r);
+        if(t){ atsCloseLocal(r, t); recordChange(); attRefresh(); toast(`Your ${r.date===manilaDate()?'':dLong(r.date)+' '}time record was already timed out at ${clock(t)}. Press Time In to start a new session.`); return; }
+        if(r && r.in && !r.out && r.date < manilaDate() && !opts._ats && typeof BACKEND!=='undefined' && BACKEND?.mode==='live' && BACKEND.sb){
+          document.querySelectorAll('[data-att]').forEach(b=>b.disabled = true);
+          (async()=>{ try{ const {data, error} = await BACKEND.sb.from('cc_records').select('collection,id,data,updated_at').eq('collection', 'attendance').eq('id', r.id).maybeSingle();
+              if(!error && data?.data){ const srv = data.data; const so = srv.out || atsClosedByEvents(srv);
+                if(so && !SYNC.pending?.has?.(SYNC.key('attendance', r.id))){ SYNC.applyRemote([data], []); const cur = attRec(PERSON, r.date); if(cur && !cur.out) atsCloseLocal(cur, so);
+                  attRefresh(); toast(`${dLong(r.date)} was already timed out at ${clock(so)} on another device. Press Time In to start today.`); return; } } }catch(e){ console.warn('attendance check', e); }
+            attAct(kind, {...opts, _ats:true}); })();
+          return; } } }catch(e){ console.warn('attendance guard', e); }
+    return _aa.apply(this, arguments); }; }
+
+/* 3. records already affected: repaired once they are loaded */
+let ATS_DONE = new Set();
+function atsHeal(){
+  if(!PEOPLE[PERSON] || !SYNC?.ready || (typeof agFresh==='function' && !agFresh())) return 0;
+  const boss = (typeof apIsHr==='function' && apIsHr()) || (typeof isHead==='function' && isHead(PERSON));
+  const since = shiftDate(manilaDate(), -35); let n = 0; const fixed = [];
+  ATTLOG.filter(r=>r && (r.person===PERSON || boss) && r.date >= since && !ATS_DONE.has(r.id + '|' + (r.out||''))).forEach(r=>{
+    ATS_DONE.add(r.id + '|' + (r.out||''));
+    if(!boss && typeof attDayRec==='function' && attDayRec(r.person, r.date)?.finalized) return;   /* a closed day: HR / the COO's browser repairs it */
+    const f = atsFix(JSON.parse(JSON.stringify(r))); if(f===r || f.out===r.out && JSON.stringify(f.sessions)===JSON.stringify(r.sessions)) return;
+    const before = `${showT(r.in)}–${showT(r.out)}${r.out && manilaDate(new Date(toMs(r.out)))!==r.date?' (next day)':''}`;
+    Object.assign(r, f); const note = `Duplicate Time Out from a device with an old copy ignored: ${before} → ${showT(r.in)}–${showT(r.out)}, ${hm(workedMins(r))} worked`;
+    r.events.push({t:nowISO(), kind:'Auto-fixed', note, by:PERSON, rev:ATS_REV}); (r.audit = r.audit||[]).push({at:nowISO(), by:PERSON, before, after:`${showT(r.in)}–${showT(r.out)}`, reason:note});
+    ATS_DONE.add(r.id + '|' + (r.out||'')); fixed.push(r); n++; });
+  if(!n) return 0;
+  if(boss) fixed.forEach(r=>{ try{ if(r.date < manilaDate() && typeof attReeval==='function') attReeval(r.person, r.date, 'Re-checked: duplicate Time Out removed', `${showT(r.in)}–${showT(r.out)}`); }catch(e){} });
+  recordChange(); try{ SYNC.flush?.(); }catch(e){}
+  fixed.forEach(r=>{ if(r.person!==PERSON) notify([r.person], 'attpay', `🛠 Your time record for ${dLong(r.date)} was repaired: ${showT(r.in)} – ${showT(r.out)} (${hm(workedMins(r))}). A Time Out from a phone with an old copy had moved the end of your day.`, {view:'attendance'}); });
+  if(boss) toast(`🛠 ${n} time record${n>1?'s':''} repaired (a phone with an old copy had moved the Time Out)`);
+  try{ attRefresh?.(); }catch(e){} try{ if(CURRENT==='attendance' || CURRENT==='attmon' || CURRENT==='dashboard') RENDER[CURRENT]?.(); }catch(e){}
+  return n; }
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); ATS_DONE = new Set(); [6000, 20000, 60000].forEach(ms=>setTimeout(()=>{ try{ atsHeal(); }catch(e){ console.warn('attendance repair', e); } }, ms)); return r; }; }
+{ const _ore = onRemoteEvent; let t = 0; onRemoteEvent = function(ev){ const r = _ore.apply(this, arguments);
+    if(ev?.coll==='attendance'){ clearTimeout(t); t = setTimeout(()=>{ try{ atsHeal(); }catch(e){} }, 2500); } return r; }; }
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-03 · 1', id:'att-stale-timeout', type:'fix', modules:['t60_attstale.js'],
+  title:'Time Out from an old phone copy no longer breaks yesterday’s hours', audience:{groups:['all']},
+  text:'If a phone opened with an old copy and showed yesterday as still “Working”, pressing Time Out used to move yesterday’s end to this morning, so the day showed 0h and Incomplete Hours. Now the first Time Out of a session always counts, the portal checks the server before timing out an earlier day, and days already affected were repaired and re-checked automatically.',
+  portals:['All portals'], depts:[]}]);
 /* <<< OCT24 MODULES <<< */
 </script>
 </body>

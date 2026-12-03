@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-03 · 1';
+const BUILD_ID = '2026-12-03 · 2';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -48602,6 +48602,62 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-01 · 1', 
   title:'Norman’s account is closed', audience:{groups:['hr','deptheads','execs']},
   text:'Norman has resigned: his sign-in is off and he is no longer a company head, in the Core Team or in the group chats. Visuals and graphics that went to him by default now go to Kiara. His past work and messages are kept.',
   portals:['HR portal','Company heads'], depts:['HR']}]);
+/* ===== t61_names.js — Marcus: names in comments and replies don't read like a bot (Dec 3 2026) =====
+   Client feedback: "we're using people's full names in replies and comments, and then using their name at the end of like a
+   four-word reply. It looks a little AI bot-y." For every client Marcus writes for:
+   • the rule goes with every draft: most comments and replies use no name; if one helps, first name only, at the start;
+     never the full name; never a name tacked on at the end; not two drafts in a row with a name;
+   • a draft that still has the commenter's full name gets their first name, and a name tacked on at the end is removed,
+     before the VA sees it (also in the other options); the local voice check flags what is left;
+   • the Studio shows the rule next to the commenter's name box, and LinkedIn's auto-inserted full-name tag is called out.
+   Ziba Alizadeh is the exception: her own approved samples open with the person's full LinkedIn tag ("Sue Burnett Thank you
+   so much…"), so her profile keeps that; the "never at the end" rule still applies to her. */
+const NM_TAG_OK = ['zib'];   /* clients whose own approved samples open with the full-name tag */
+const NM_RULE = `NAMES (applies to every comment and reply): most use NO name. If a name genuinely helps, FIRST name only, at the START ("Thanks Sam, …", "Congrats Megan!"). Never the full name. Never a name tacked on at the end ("Love this, Sarah." / "So true, Mike!" reads like a bot), and never on a short reply just to fill it. Don't use a name in two drafts in a row.`;
+const NM_RULE_ZIB = `NAMES: open with the person's name the way Ziba's own samples do, or no name; never tack a name on at the end ("…, Sarah!"), and don't use a name in every reply.`;
+const nmEsc = s => String(s||'').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const nmWords = who => String(who||'').replace(/\(.*?\)|,.*$/g, '').replace(/\b(Dr|Mr|Mrs|Ms|Coach)\.?\s+/gi, '').trim().split(/\s+/).filter(w=>/^\p{Lu}/u.test(w) || /^\p{L}/u.test(w));
+function nmNames(ctx){ const w = nmWords(ctx?.who); return {first:w[0]||'', full:w.length>1 ? w.join(' ') : '', last:w.length>1 ? w[w.length-1] : ''}; }
+/* the deterministic clean-up: full name → first name; a name at the very end → removed */
+function nmClean(cid, text, ctx){ let t = String(text||''); if(!t.trim()) return t; const n = nmNames(ctx); const tagOk = NM_TAG_OK.includes(cid);
+  if(n.full && !tagOk) t = t.replace(new RegExp('@?' + nmEsc(n.full) + '\\b', 'gi'), n.first);
+  const endName = n.first ? nmEsc(n.first) + (n.last ? '(?:\\s+' + nmEsc(n.last) + ')?' : '') : '\\p{Lu}\\p{Ll}+(?:\\s\\p{Lu}\\p{Ll}+)?';
+  const re = new RegExp('(\\S)\\s*[,—–-]\\s*@?' + endName + '\\s*([.!…]*)\\s*([\\p{Extended_Pictographic}\\s]*)$', 'u');
+  const m = t.match(re);
+  if(m && (n.first || vcWords(t) <= 12)){ const before = t.slice(0, m.index + 1); const end = m[2] || (/[.!?]$/.test(before) ? '' : '!'); t = (/[.!?]$/.test(before) ? before : before + end.replace(/…/g, '')) + (m[3]||''); }
+  return t.replace(/\s{2,}/g, ' ').trim(); }
+function nmIssues(cid, text, ctx){ const t = String(text||'').trim(); const n = nmNames(ctx); const out = [];
+  if(n.full && !NM_TAG_OK.includes(cid) && new RegExp(nmEsc(n.full), 'i').test(t)) out.push('Uses the full name — first name at most');
+  const endName = n.first ? nmEsc(n.first) + (n.last ? '(?:\\s+' + nmEsc(n.last) + ')?' : '') : '\\p{Lu}\\p{Ll}+';
+  if(new RegExp('[,—–-]\\s*@?' + endName + '\\s*[.!…]*\\s*[\\p{Extended_Pictographic}\\s]*$', 'u').test(t) && (n.first || vcWords(t) <= 12)) out.push('Name tacked on at the end — reads like a bot');
+  return out; }
+
+/* 1. the rule in every prompt Marcus and the voice check read */
+{ const _vp = vcPrompt; vcPrompt = function(cid){ const t = _vp.apply(this, arguments); if(!t) return t; return t + '\n' + (NM_TAG_OK.includes(cid) ? NM_RULE_ZIB : NM_RULE); }; }
+{ const _ac = aiChat; aiChat = async function(system, prompt){ const s = String(system||'');
+    if(/^You are Marcus/.test(s) && !s.includes('NAMES (applies')) return _ac.call(this, s + '\n' + NM_RULE.replace('(applies to every comment and reply)', '(applies to every comment and reply; a client whose own approved examples open with a name tag keeps that)'), prompt);
+    return _ac.apply(this, arguments); }; }
+
+/* 2. clean every draft before it is shown (and the other options) */
+{ const _md = mxpDraft; mxpDraft = async function(cid, ctx, fb, onText){ const d = await _md.apply(this, arguments);
+    try{ if(d?.text && !(typeof sigIsFlag==='function' && sigIsFlag(d.text))){ const c = nmClean(cid, d.text, ctx); if(c!==d.text){ d.text = c; d.named = true; }
+        const s = typeof SIGV!=='undefined' ? SIGV.opts?.[cid] : null; if(s?.opts?.length) s.opts = s.opts.map(o=>({...o, text:nmClean(cid, o.text, ctx)})); } }catch(e){ console.warn('names', e); }
+    return d; }; }
+if(typeof vcGenerate==='function'){ const _vg = vcGenerate; vcGenerate = async function(cid, ctx){ const r = await _vg.apply(this, arguments); try{ if(r?.text) r.text = nmClean(cid, r.text, ctx); }catch(e){} return r; }; }
+{ const _lc = vcLocalCheck; vcLocalCheck = function(cid, text, ctx){ const out = _lc.apply(this, arguments); if(typeof sigIsFlag==='function' && sigIsFlag(text)) return out;
+    try{ return [...new Set([...out, ...nmIssues(cid, text, ctx||{})])]; }catch(e){ return out; } }; }
+
+/* 3. the Studio: the rule next to the name box (coaching for the engagement team) */
+{ const _vh = vsHTML; vsHTML = function(){ let h = _vh.apply(this, arguments);
+    const zib = NM_TAG_OK.includes(MXS?.cid);
+    h = h.replace('placeholder="Commenter’s name (optional — for natural personalization)"', 'placeholder="Commenter’s name (optional — so Marcus knows who it is, not to add it)"');
+    return h.replace(/(<input id="vsWho"[^>]*>)/, `$1<div class="hint nm-tip">👤 <b>Names:</b> ${zib ? 'open with the name the way Ziba does, or none; never add it at the end.' : 'most replies use none. If you use one: first name only, at the start. Never the full name, never at the end (“Love this, Sarah.” reads like a bot).'} When you click Reply on LinkedIn it adds the full-name tag: ${zib ? 'keep it for Ziba.' : 'delete it, or backspace it down to the first name, before pasting.'}</div>`); }; }
+(function(){ const s = document.createElement('style'); s.textContent = `.nm-tip{font-size:12px;margin-top:6px;padding:6px 10px;border-radius:10px;background:var(--info-bg,rgba(60,120,220,.1))}`; document.head.appendChild(s); })();
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-03 · 2', id:'marcus-names', type:'improvement', modules:['t61_names.js','t59_sigvoice.js'],
+  title:'Comments and replies: no full names, no name at the end', audience:{groups:['all']},
+  text:'Client feedback: full names in replies, and a name added at the end of a four-word reply, look like a bot. Marcus now uses no name in most drafts; when one helps it is the first name, at the start. If a draft still has the full name or a name at the end, Marcus fixes it before you see it. When you click Reply on LinkedIn, delete the full-name tag it adds (or backspace it to the first name) before pasting. Kylee’s voice profile also has her full beliefs and style from the Signature guide.',
+  portals:['Ask Marcus'], depts:[]}]);
 /* ===== t59_sigvoice.js — Marcus: Signature thought leaders (Dan, Kylee, Chad, Jay) write like the Signature voice guide (Dec 2 2026) =====
    Source: "signature-engagement-comments" (SKILL.md, comment-craft.md, signature-knowledge-base.md, voices/dan, kylee, chad, jay)
    and dan-voice.md. What changes for Dan Soviero (dan), Kylee Renouf (kyl), Chad Henry (cha) and Jay Greyson (jay):
@@ -48619,10 +48675,11 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-01 · 1', 
    • Local checks catch the house rules before the AI voice check; short reactions like "Spot on." are allowed here.
    Marcus still only drafts: every comment is reviewed and posted by a person. */
 const SIG_IDS = ['dan','kyl','cha','jay'];
-const SIG_VOICE_REV = 'sig-2026-12-02';
-const sigIs = cid => SIG_IDS.includes(cid);
+const SIG_VOICE_REV = 'sig-2026-12-03';
+const SIG_RULE_IDS = [...SIG_IDS, 'sig'];   /* + the Signature Locker & Lacrosse company account: house rules, its own saved voice */
+const sigIs = cid => SIG_RULE_IDS.includes(cid);
 const sigCidByName = name => { const n = String(name||'').trim().toLowerCase(); if(!n) return null;
-  return SIG_IDS.find(id=>{ const c = typeof client==='function' ? client(id) : null; return c && String(c.name||'').trim().toLowerCase()===n; }) || null; };
+  return SIG_RULE_IDS.find(id=>{ const c = typeof client==='function' ? client(id) : null; return c && String(c.name||'').trim().toLowerCase()===n; }) || null; };
 
 /* ---------- the house rules (from SKILL.md + comment-craft.md) ---------- */
 const SIG_KB = `APPROVED FIGURES (the only numbers allowed; if a comment needs any other number, write it without the number):
@@ -48660,15 +48717,17 @@ Flagging to the Signature marketing coordinator for a response decision.
 Why:
 - **[category]**: [one line naming the specific trigger in this post]
 [One line on where a response would belong: Dan's own post, a DM, or nothing.]
-REPLIES (to a comment on the person's own post): shorter than the comment being replied to, use the commenter's first name, answer and stop.
+REPLIES (to a comment on the person's own post): shorter than the comment being replied to, answer and stop.
+NAMES (client feedback, Dec 2026): most comments and replies use NO name. If a name genuinely helps, FIRST name only, at the START ("Thanks Sam, …", "Congrats Megan!"), never the full name, never tacked on at the end ("Love this, Sarah." reads like a bot), and never in two drafts in a row.
 ${SIG_KB}`;
 const SIG_RULES_LITE = `=== SIGNATURE THOUGHT-LEADER RULES (override older SOP, notes and examples) ===
-10–15 words usual; 1–5 word reactions are complete; max two short sentences; never over 20. One idea. Casual. Never ends on a question. Lands cold. Concrete, specific to the post. No hashtags, links, emoji, em dashes, hooks or CTAs. No "not X, it's Y" / "not just X, but Y", no mirror pairs, no fluff (ecosystem, "the reality is", "This is why", "creates opportunities"), no universal claims (most, nobody, everyone, always, never), no sentence starting "Because". No pitch, no competitor, no disagreement, no number outside the approved Signature figures, no opinion the person hasn't expressed. Posts failing the alignment check or the stop list get the "Not one to comment on" flag, never a draft. Replies are shorter than the comment and use the first name.`;
+10–15 words usual; 1–5 word reactions are complete; max two short sentences; never over 20. One idea. Casual. Never ends on a question. Lands cold. Concrete, specific to the post. No hashtags, links, emoji, em dashes, hooks or CTAs. No "not X, it's Y" / "not just X, but Y", no mirror pairs, no fluff (ecosystem, "the reality is", "This is why", "creates opportunities"), no universal claims (most, nobody, everyone, always, never), no sentence starting "Because". No pitch, no competitor, no disagreement, no number outside the approved Signature figures, no opinion the person hasn't expressed. Posts failing the alignment check or the stop list get the "Not one to comment on" flag, never a draft. Replies are shorter than the comment. Names: usually none; first name only, at the start; never the full name, never at the end.`;
 const SIG_VOICE_NOTE = {
   dan:`DAN: says "sports", never "sport". Avoids "infrastructure" and "swag". Lane: platform and industry level (access, cost, capital alignment, how youth sports is designed, director workload, what sports do for kids); not Locker operational detail (Chad's lane) or day-to-day director tactics. Blames the design, never the people. Never pitchy, never money-hungry, no revenue/valuation/deal talk.`,
-  kyl:`KYLEE: warm, generous, enthusiastic; "kind of" is her hedge; closers like "Heck yeah", "So good", "That's awesome", "It's a blast". Credits people by name. Never "ecosystem" in a comment: write the access. Lane: marketing, brand trust, community, partnership philosophy, media; on director topics she observes, never tells a director how to run their program (that's Chad's). Her anchor story (cut from basketball, nowhere else to go) fits posts on kids quitting, tryouts, access, travel vs rec. Private equity: no comment.`,
+  kyl:`KYLEE: warm, generous, enthusiastic; "kind of" is her hedge; closers like "Heck yeah", "So good", "That's awesome", "It's a blast". Credits people (first name at the start, never the full name, never at the end). Believes: the travel layer keeps growing while the rec layer sits underused (that gap is why kids leave); sponsorship dollars should flow back to programs to waive registration fees; every kid needs a point of entry; human-led marketing earns trust automated marketing doesn't. Thinks in systems (cadence, repeatable, what "done" looks like), holds a high standard out loud, flags copy that's too us-focused, reaches for the personal example first. Warm does not mean soft: she says plainly when something doesn't work but builds with the author, never corrects them. Never "ecosystem" in a comment: write the access. Lane: marketing, brand trust, community, partnership philosophy, media; on director topics she observes, never tells a director how to run their program (that's Chad's). Her anchor story (cut from basketball, nowhere else to go) fits posts on kids quitting, tryouts, access, travel vs rec. Private equity: no comment.`,
   cha:`CHAD: NEVER says "Signature" or "Signature Locker": the company is "Locker" or, usually, no company at all; Locker only ever as the fix, never the subject. Loose and warm: keep ONE verbal tic ("I mean", "right?", "what have you", "kind of", "honestly") and cut everything else. Fifth-grade reading level; if it sounds written, it's wrong. Guide, not hero: the director did it. Avoids "something shifts", "most directors" as an opener, "swag", "serve", "Made in USA", time-sensitive phrasing. Lane: program operations, uniforms, ordering, coaching, the parent experience (he comments as the dad in the car). Not capital, industry structure or media. NIL: no comment. A tag like "right?" at the end is his tic, not a question to the author.`,
-  jay:`JAY: his voice profile has not been built yet. Do not write as Jay.`
+  jay:`JAY: his voice profile has not been built yet. Do not write as Jay.`,
+  sig:`SIGNATURE (company account, Signature Locker & Lacrosse): the same house rules, written as the company ("we"), never as one person: no founder stories, no "I". Never a pitch or a product plug in someone else's comments; warm reactions and congratulations are the usual comment.`
 };
 
 /* ---------- voice profiles (seeds) ---------- */
@@ -48683,7 +48742,7 @@ VC_SEED.dan = {
   phrases:['sports (never “sport”)','pretty','super','just','honestly','you know','mission','access','operators','program directors','back office','first, second, third year players','fall in love with sports','coaching coaches','accessible','intentional'],
   avoid:['infrastructure','swag','ecosystem','em dashes','not X, it’s Y','Great insights','Thanks for sharing','Couldn’t agree more','Game changer','Powerful reminder','This resonates','creates opportunities','the reality is','Pitching Signature or any product','Revenue, valuation, raise or deal detail','Ending on a question','Opinions Dan has not actually expressed'],
   how:{agree:'“Agreed.” or the author’s point echoed in one short line in his words.',
-    compliment:'Short thanks with the first name: shorter than their comment.',
+    compliment:'Short thanks, shorter than their comment; usually no name (first name at the start at most, never at the end).',
     question:'Answers in one plain line, mission first, then stops.',
     criticism:'No public reply: flag it so Dan decides himself.',
     opinion:'One blunt line about how the system is designed, never about the people.',
@@ -48729,7 +48788,7 @@ VC_SEED.kyl = {
   phrases:['Heck yeah','So good','That’s awesome','It’s a lot of fun','It’s a blast','kind of','Saving this one','the rec layer','families actually experience'],
   avoid:['ecosystem','em dashes','not X, it’s Y','Great insights','Thanks for sharing','Couldn’t agree more','Game changer','This resonates','the reality is','Telling a program director how to run their program','Private equity in youth sports','Pitching Signature or any product','Ending on a question'],
   how:{agree:'“Agreed.” or a warm one-line echo of the author’s point.',
-    compliment:'Warm thanks with the first name: shorter than their comment.',
+    compliment:'Warm thanks, shorter than their comment; usually no name (first name at the start at most, never at the end).',
     question:'Answers in one warm, plain line and stops.',
     criticism:'No public reply: flag it.',
     opinion:'Bold but builds with the author: the personal example first.',
@@ -48738,7 +48797,7 @@ VC_SEED.kyl = {
   instructions:[
     '10–15 words is the target; 1–5 words is a complete comment; never over 20.',
     'Enthusiasm closers carry her voice: a short burst like “Heck yeah. So good to see this one land.” is a full comment.',
-    'Credit people by name. Center the partner or community, never Signature.',
+    'Credit people for their work (first name at the start when it fits, e.g. “Congrats Megan!”; never full names, never a name tacked on at the end). Center the partner or community, never Signature.',
     'Never “ecosystem” in a comment: write the access.',
     'On program director posts: industry observation or partnership philosophy only; operational specifics belong to Chad.',
     'Use the basketball story only on posts about kids quitting, tryouts, access or travel vs rec.',
@@ -48775,7 +48834,7 @@ VC_SEED.cha = {
   phrases:['I mean','right?','what have you','kind of','you know','I would say','honestly','get it done','space for','intentional','Locker (never “Signature”)'],
   avoid:['Signature','Signature Locker','ecosystem','something shifts','Most directors','swag','Made in USA','em dashes','not X, it’s Y','Great insights','Thanks for sharing','Game changer','NIL','Time-sensitive phrasing','Pitching Locker'],
   how:{agree:'“Agreed.” or “I mean, that’s the whole thing right there.”',
-    compliment:'Short, warm thanks with the first name: shorter than their comment.',
+    compliment:'Short, warm thanks, shorter than their comment; usually no name (first name at the start at most, never at the end).',
     question:'Answers plainly from experience in one line, then stops.',
     criticism:'No public reply: flag it.',
     opinion:'A light hedge then the point (“I’d say…”), never preachy.',
@@ -48859,10 +48918,10 @@ const sigIsFlag = t => /^\W*(not one to comment on|jay’s voice profile hasn’
 
 /* the writer's instructions for these four: options + the flag */
 const SIG_SYS = (cid, kind) => { const c = client(cid); const name = c?.name || 'the client';
-  return `You write a LinkedIn ${kind} AS ${name}, a Signature thought leader. It posts from ${first(name)}'s personal account, usually unedited.
+  return `You write a LinkedIn ${kind} AS ${name}${cid==='sig'?', the Signature company account. It posts from the company page':', a Signature thought leader. It posts from '+first(name)+'\'s personal account'}, usually unedited.
 Follow the SIGNATURE THOUGHT-LEADER RULES and ${first(name)}'s voice profile in the message exactly. They override any older SOP, notes, length or examples.
 Step 1: run the alignment check, then the stop list${kind==='reply'?' (on the post and on the comment being replied to)':''}. If either fails, output ONLY the "Not one to comment on." flag in the exact format given (list every reason, name the specific trigger), and nothing else. No draft, not even as an option.
-Step 2: otherwise write 2 or 3 options with different angles (reaction / echo / specific detail / field observation), not rewordings. Each option 1 to 15 words, never over 20.${kind==='reply'?' Each reply is shorter than the comment it answers and uses the commenter\'s first name when known.':''} On a milestone, celebration or personal story, at least one option is a 1 to 5 word reaction.
+Step 2: otherwise write 2 or 3 options with different angles (reaction / echo / specific detail / field observation), not rewordings. Each option 1 to 15 words, never over 20. Names: at most ONE option uses a name, first name only, at the start; never the full name, never a name at the end.${kind==='reply'?' Each reply is shorter than the comment it answers.':''} On a milestone, celebration or personal story, at least one option is a 1 to 5 word reaction.
 Output format, one option per line and nothing else:
 1. <what it does, 2-4 words> | <the ${kind}>
 2. <what it does, 2-4 words> | <the ${kind}>
@@ -48880,26 +48939,43 @@ function sigParse(raw){ const t = String(raw||'').trim(); if(!t) return {text:''
     body = body.replace(/^["“](.*)["”]$/s, '$1').trim(); if(body) opts.push({label, text:body}); });
   if(!opts.length) return {text:t, opts:[]};
   return {text:opts[0].text, opts:opts.slice(0, 3)}; }
-const SIGV = {opts:{}};
+const SIGV = {opts:{}, who:{}};
+const sigFirst = who => String(who||'').trim().split(/\s+/)[0].replace(/[^\p{L}'’-]/gu, '');
+const sigRe = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/* full name → first name; a name tacked on at the end comes off; no name at all in a reply of 5 words or fewer */
+function sigNameClean(text, who, kind){ let t = String(text||''); const full = String(who||'').trim().replace(/\s+/g, ' '); const fn = sigFirst(full);
+  if(!fn || fn.length < 2 || sigIsFlag(t)) return t;
+  if(full.includes(' ')) t = t.replace(new RegExp(sigRe(full), 'gi'), fn);
+  const endRe = new RegExp(`(?:,\\s*|\\s+)${sigRe(fn)}(\\s*[.!]*)\\s*$`, 'i');
+  if(endRe.test(t) && vcWords(t) > 1) t = t.replace(endRe, (m, p)=> p.trim() || '');
+  if(kind==='reply' && vcWords(t) <= 6){ const st = new RegExp(`^(${sigRe(fn)})(?:,\\s*|\\s+)`, 'i'); const mid = new RegExp(`([A-Za-z!.])(?:,\\s*|\\s+)${sigRe(fn)}\\b(,?)`, 'i');
+    if(st.test(t)) t = t.replace(st, ''); else if(mid.test(t)) t = t.replace(mid, '$1$2 '); }
+  t = t.replace(/\s{2,}/g, ' ').replace(/\s+([,.!])/g, '$1').replace(/,\s*([.!])/g, '$1').replace(/,\s*$/, '').trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : String(text||''); }
 { const _ai = mxpAI; mxpAI = async function(system, prompt, onText, lim){ const m = /^You write a LinkedIn (comment|reply) AS (.+?) — in /.exec(String(system||'')); const cid = m && sigCidByName(m[2]);
     if(!cid) return _ai.apply(this, arguments);
     const live = onText ? (t=>{ const p = sigParse(t); onText(p.opts.length ? p.opts.map((o,i)=>`${i+1}. ${o.label?o.label+': ':''}${o.text}`).join('\n') : t); }) : onText;
     const r = await _ai.call(this, SIG_SYS(cid, m[1]), prompt, live, lim); if(!r?.text) return r;
-    const p = sigParse(r.text); SIGV.opts[cid] = {at:Date.now(), opts:p.opts, flag:!!p.flag};
+    const p = sigParse(r.text); const w = SIGV.who[cid] || '';
+    if(!p.flag){ p.opts = p.opts.map(o=>({...o, text:sigNameClean(o.text, w, m[1])})); if(p.opts[0]) p.text = p.opts[0].text; else p.text = sigNameClean(p.text, w, m[1]); }
+    SIGV.opts[cid] = {at:Date.now(), opts:p.opts, flag:!!p.flag};
     return {...r, text:p.text}; }; }
 { const _ac = aiChat; aiChat = async function(system, prompt){ const s = String(system||'');
     const m = /^You write a LinkedIn (comment|reply) AS (.+?) — in /.exec(s); let cid = m && sigCidByName(m[2]);
-    if(cid){ const r = await _ac.call(this, SIG_SYS(cid, m[1]), prompt); if(!r?.text) return r; const p = sigParse(r.text); SIGV.opts[cid] = {at:Date.now(), opts:p.opts, flag:!!p.flag}; return {...r, text:p.text}; }
+    if(cid){ const r = await _ac.call(this, SIG_SYS(cid, m[1]), prompt); if(!r?.text) return r; const p = sigParse(r.text); const w = SIGV.who[cid] || '';
+      if(!p.flag){ p.opts = p.opts.map(o=>({...o, text:sigNameClean(o.text, w, m[1])})); p.text = p.opts[0] ? p.opts[0].text : sigNameClean(p.text, w, m[1]); }
+      SIGV.opts[cid] = {at:Date.now(), opts:p.opts, flag:!!p.flag}; return {...r, text:p.text}; }
     const mc = /for ONE client only: (.+?)\.\n/.exec(s); cid = mc && /^You are Marcus/.test(s) && sigCidByName(mc[1]);
     if(cid) return _ac.call(this, s + SIG_CHAT(cid), prompt);
     return _ac.apply(this, arguments); }; }
 
 /* Jay: no AI call at all while his voice isn't built; a flag is never shortened, judged or rewritten */
 { const _md = mxpDraft; mxpDraft = async function(cid, ctx, fb, onText){
+    if(sigIs(cid) && ctx){ SIGV.who[cid] = ctx.who || ''; if(ctx.who) ctx = {...ctx, who:sigFirst(ctx.who)}; }   /* the AI never sees a full name */
     if(cid==='jay' && sigJayLocked()){ SIGV.opts.jay = {at:Date.now(), opts:[], flag:true}; return {text:SIG_JAY_MSG, ms:0}; }
     if(sigIs(cid) && fb && sigIsFlag(ctx.base||'')) return {text:ctx.base, ms:0};
-    return _md.apply(this, arguments); }; }
-if(typeof vcGenerate==='function'){ const _vg = vcGenerate; vcGenerate = async function(cid, ctx){ if(cid==='jay' && sigJayLocked()) return {text:SIG_JAY_MSG, scores:null, issues:[], local:[], low:[], attempt:1, pass:true}; return _vg.apply(this, arguments); }; }
+    return _md.call(this, cid, ctx, fb, onText); }; }
+if(typeof vcGenerate==='function'){ const _vg = vcGenerate; vcGenerate = async function(cid, ctx){ if(sigIs(cid) && ctx){ SIGV.who[cid] = ctx.who || ''; if(ctx.who) ctx = {...ctx, who:sigFirst(ctx.who)}; } if(cid==='jay' && sigJayLocked()) return {text:SIG_JAY_MSG, scores:null, issues:[], local:[], low:[], attempt:1, pass:true}; return _vg.call(this, cid, ctx); }; }
 { const _sh = mxShorten; mxShorten = async function(cid, text, ctx){ return sigIsFlag(text) ? text : _sh.apply(this, arguments); }; }
 { const _bg = mxpBackground; mxpBackground = async function(seq, o){
     if(o && sigIs(o.cid) && sigIsFlag(o.text)){ Object.assign(o, {checking:false, pass:true, flag:true, local:[], issues:[], scores:null}); mxpPaint(); return; }
@@ -48934,6 +49010,12 @@ const sigPlain = t => String(t||'').replace(/[’‘]/g, "'");
         return (x.match(/\b(most|nobody|everyone|always|never)\b/)||[])[1]; }).find(Boolean);
     if(uni) out.push(`Universal claim “${uni}” — say “sometimes” or drop it`);
     if(t.split(/[.!?]+\s+/).filter(s=>s.trim()).length > 2) out.push('More than two sentences');
+    { const full = String(ctx.who||'').trim().replace(/\s+/g, ' '), fn = sigFirst(full), kind = ctx.comment ? 'reply' : 'comment';
+      if(full.includes(' ') && low.includes(full.toLowerCase())) out.push('Uses the full name: first name only (or no name)');
+      if(fn && fn.length > 1){ const ws = t.replace(/[^\p{L}\s'’-]/gu, ' ').split(/\s+/).filter(Boolean);
+        if(ws.length > 1 && ws.slice(-1)[0].toLowerCase()===fn.toLowerCase()) out.push('Name tacked on at the end: reads like a bot');
+        else if(kind==='reply' && w <= 6 && ws.some(x=>x.toLowerCase()===fn.toLowerCase())) out.push('Name in a very short reply: drop it'); }
+      else if(kind==='reply' && /,\s*[A-Z][a-z]{2,}[.!]*\s*$/.test(t) && !/\b(Locker|Signature)\b[.!]*\s*$/.test(t)) out.push('Name tacked on at the end: reads like a bot'); }
     if(cid==='cha' && /\bsignature\b/i.test(t)) out.push('Chad never says “Signature” — use “Locker” or no company name');
     if(cid==='dan' && /\bsport\b/i.test(t)) out.push('Dan says “sports”, never “sport”');
     if(cid==='dan' && /\b(infrastructure|swag)\b/i.test(t)) out.push('Dan avoids “infrastructure” / “swag”');
@@ -48968,9 +49050,11 @@ function sigSwitch(id){ MXS.cid = id; MXS.out = null; RENDER.marcus(); }
       mxpPaint(); }
     return r; }; }
 { const _hd = vsHeadHTML; vsHeadHTML = function(cid){ let h = _hd.apply(this, arguments); if(!sigIs(cid)) return h;
-    const tag = cid==='jay' && sigJayLocked() ? 'Not built yet: Marcus won’t write as Jay' : 'Signature voice guide · 10–15 words · flags stop-list posts';
+    const tag = cid==='jay' && sigJayLocked() ? 'Not built yet: Marcus won’t write as Jay' : 'Signature voice guide · 10–15 words · names: usually none, first name only, never at the end · flags stop-list posts';
     return h.replace(/(<div class="vs-row"><span class="vs-k">Tone<\/span>)/, `<div class="vs-row"><span class="vs-k">Rules</span><span class="hint sig-tag">${esc(tag)}</span></div>$1`); }; }
 { const _st = vcStatus; vcStatus = function(cid){ const s = _st.apply(this, arguments); if(cid==='jay' && sigJayLocked()) return {...s, active:false, label:'Not built yet'}; if(sigIs(cid) && s.p.rev===SIG_VOICE_REV && cid!=='jay') return {...s, active:true, label:'Active ✓ · Signature guide'}; return s; }; }
+{ const _rm = RENDER.marcus; RENDER.marcus = function(){ const r = _rm.apply(this, arguments);
+    try{ const w = el('vsWho'); if(w){ if(sigIs(MXS.cid)){ w.placeholder = 'Commenter’s first name (optional). Marcus rarely uses it: never the full name, never at the end'; } } }catch(e){} return r; }; }
 (function(){ const s = document.createElement('style'); s.textContent = `.sig-flag{border-left:4px solid var(--warn,#d98b1a)}.sig-flag-t{font-size:14px;line-height:1.55;padding:10px 12px;border-radius:10px;background:var(--warn-bg,rgba(217,139,26,.1));margin:8px 0}
 .sig-opts{display:flex;flex-direction:column;gap:6px;margin:8px 0}.sig-opt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:10px;background:var(--surface-2,rgba(127,127,127,.08))}
 .sig-ot{flex:1;min-width:180px}.sig-lab{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:99px;background:var(--info-bg,rgba(60,120,220,.12));color:var(--info,#2f6fd0);margin-left:6px}.sig-tag{font-size:12px}`; document.head.appendChild(s); })();
@@ -48982,6 +49066,10 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-02 · 1', 
 window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {sigvoice:{steps:[
   {id:'sv-head', as:'ja', run:"closeModal(); MXS.cid='dan'; MXS.out=null; go('marcus')", wait:1400, focus:'.vs-client', title:'Dan’s new voice', say:'Dan, Kylee and Chad now follow the Signature voice guide: 10–15 words, one idea, no questions, no pitch.'},
   {id:'sv-opts', run:"MXS.cid='dan'; MXS.post='Our program just hit 1,000 kids this season. Proud of every coach who made it happen.'; MXS.out={cid:'dan', kind:'comment', text:'This is huge! Congrats to every coach who got you there.', opts:[{label:'Warm reaction', text:'This is huge! Congrats to every coach who got you there.'},{label:'Short reaction', text:'Love to see this'},{label:'Echo', text:'A thousand kids. That’s a lot of coaches showing up.'}], optLabel:'Warm reaction', scores:{post:9,comment:10,voice:9,tone:9,style:9,length:10,natural:9,fresh:9}, issues:[], local:[], low:[], attempt:1, pass:true, ctx:{}}; RENDER.marcus()", wait:900, focus:'#vsOut', title:'2–3 options', say:'The best option is ready to edit and copy; the others are one click away.'}]}});
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-03 · 2', id:'sig-names', type:'improvement', modules:['t59_sigvoice.js'],
+  title:'Signature comments: names used sparingly, never the full name', audience:{groups:['all']},
+  text:'Signature asked us to stop replies that use the commenter’s full name or tack the name on at the end (“Love this, Sarah.”), which reads like a bot. For Dan, Kylee, Chad and the Signature account, Marcus now uses no name in most drafts, only a first name at the start when it helps, never in a short reply, and flags any draft that breaks this. The same house rules now apply to the Signature company account.',
+  portals:['Ask Marcus'], depts:[]}]);
 /* ===== t60_attstale.js — Attendance: a phone with an old copy can no longer move yesterday's Time Out (Dec 3 2026) =====
    What happened (Kiara, Dec 2): she timed in 9:00 AM and out 6:00 PM. On Dec 3 at 8:19 AM her phone opened from an
    old saved copy where Dec 2 was still "Working", so the button said Time Out. That second Time Out was merged into

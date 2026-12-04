@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-03 · 2';
+const BUILD_ID = '2026-12-04 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -49159,6 +49159,593 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-03 · 1', 
   title:'Time Out from an old phone copy no longer breaks yesterday’s hours', audience:{groups:['all']},
   text:'If a phone opened with an old copy and showed yesterday as still “Working”, pressing Time Out used to move yesterday’s end to this morning, so the day showed 0h and Incomplete Hours. Now the first Time Out of a session always counts, the portal checks the server before timing out an earlier day, and days already affected were repaired and re-checked automatically.',
   portals:['All portals'], depts:[]}]);
+
+/* ===== t62_feedback.js — Quarterly Feedback: automatic quarterly questionnaire, anonymous to HR, identified for the CEO and COO (Dec 4 2026) =====
+   • Every quarter a feedback cycle opens by itself (default: the 1st day of the quarter's last month, Philippine time) and stays
+     open until the quarter ends. Every active employee and VA gets the official "Quarterly Feedback and Development Form" in
+     their portal, with a notification and a pop-up. The CEO and the COO are not asked to answer; people who left are skipped.
+   • Reminders: 3 days after the questionnaire reached someone, then every 3 days, each with a pop-up — until they submit.
+     Submitting marks them Completed and stops every reminder. A thank-you pop-up appears once per submission.
+   • Who sees what (enforced by the database — supabase/update-dec04-quarterly-feedback.sql):
+       CEO, COO ......... every response with the respondent's name, position and time; who is pending / completed; the audit log
+       HR ............... every response WITHOUT name, position, time or "updated by"; completion as numbers only
+       Employees / VAs .. their own questionnaire, status and answers only
+     The form tells respondents exactly this before they answer.
+   • HR compiles: tags and notes per response, quotes chosen for the report, a summary per section and recommended actions,
+     answer counts and training demand. Once the cycle has closed, HR files the compiled report (anonymous) in every
+     participant's 201 file → folder "Quarterly Feedback". CSV / PDF exports: HR's never contain names; every export is logged.
+   • Records are written only through the database functions cc_fb_* (live) or the same rules in this file (demo). */
+
+let FBCFG = [], FBCYCLE = [], FBFORM = [], FBSTATUS = [], FBANON = [], FBIDENT = [], FBMINE = [], FBREPORT = [], FBLOG = [];
+const FB_FORM_DEFAULT = {"id": "QF-2026-v1", "title": "Quarterly Feedback and Development Form", "tagline": "Your Voice Matters. Your Growth Matters.", "objectives": "This quarterly feedback form aims to provide everyone at Cross Core OPC with an opportunity to share honest feedback, concerns, and suggestions regarding their workload, teamwork, working relationships, and overall well-being. Please answer each question honestly and respectfully, and feel free to share constructive feedback or recommend training programs and improvements that can contribute to individual and organizational growth.", "sections": [{"id": "workload", "title": "Workload and Job Satisfaction", "intro": "Understanding your current responsibilities, workload, and overall work experience.", "questions": [{"id": "w1", "type": "choice", "required": true, "text": "How would you describe your current workload?", "options": ["Very manageable", "Manageable", "Neutral", "Heavy but manageable", "Overwhelming"]}, {"id": "w2", "type": "text", "text": "Are you satisfied with your current workload and responsibilities? Yes or why not?"}, {"id": "w3", "type": "text", "text": "Do you feel that your workload is fairly distributed and that you have enough time to complete your tasks?"}, {"id": "w4", "type": "text", "text": "Are there any tasks, responsibilities, or work processes that you think need improvement or adjustment?"}, {"id": "w5", "type": "text", "text": "What additional support or changes would help you perform your responsibilities more effectively?"}, {"id": "w6", "type": "text", "text": "Do you have any workload-related concerns that you would like the management to address?"}]}, {"id": "teamwork", "title": "Cooperation and Team Collaboration", "intro": "Reminder: Please keep your feedback respectful, factual, and constructive. The goal is to encourage improvement, not to criticize or personally attack anyone.", "questions": [{"id": "c1", "type": "text", "text": "How would you describe the level of teamwork and collaboration within Cross Core OPC?"}, {"id": "c2", "type": "text", "text": "Do you feel supported by your fellow VAs and Core Team members when working on tasks or facing challenges?"}, {"id": "c3", "type": "choice", "required": true, "text": "How would you rate the communication within your team?", "options": ["Excellent", "Good", "Fair", "Needs Improvement"]}, {"id": "c4", "type": "text", "text": "Are there any challenges or struggles you have experienced when coordinating or collaborating with other team members?"}, {"id": "c5", "type": "text", "text": "What can we improve to strengthen teamwork, communication, and cooperation within the organization?"}]}, {"id": "peers", "title": "Feedback for Core Team Members and Fellow VAs", "intro": "An opportunity to share appreciation, constructive feedback, and concerns regarding working relationships.", "questions": [{"id": "f1", "type": "text", "text": "Do you have any feedback, concerns, or suggestions regarding the Core Team or fellow VAs?"}, {"id": "f2", "type": "choice", "text": "Is your feedback intended for:", "options": ["The Core Team (General Feedback)", "A Specific Core Team Member", "Fellow VAs (General Feedback)", "A Specific VA", "The Organization as a Whole"]}, {"id": "f3", "type": "short", "text": "If your feedback is intended for a specific person, kindly indicate their name.", "showIf": {"q": "f2", "in": ["A Specific Core Team Member", "A Specific VA"]}}, {"id": "f4", "type": "text", "text": "Please share your feedback, observations, or concerns. You may also include positive experiences or appreciation for the person."}, {"id": "f5", "type": "text", "text": "What improvements or actions would you recommend to help strengthen professional relationships and teamwork?"}]}, {"id": "wellbeing", "title": "Mental Health and Personal Well-Being Check", "intro": "Your well-being matters! This section allows you to reflect on how you are doing personally and professionally.", "questions": [{"id": "m1", "type": "choice", "required": true, "text": "How have you been feeling lately?", "options": ["Very Good", "Good", "Okay", "Stressed", "Overwhelmed"]}, {"id": "m2", "type": "text", "text": "Do you feel that you can maintain a healthy work-life balance?"}, {"id": "m3", "type": "text", "text": "Have you experienced work-related stress, pressure, or challenges that have affected your mental or emotional well-being?"}, {"id": "m4", "type": "text", "text": "Do you feel comfortable approaching the Core team or HR when you need assistance or support?"}, {"id": "m5", "type": "text", "text": "What kind of support would help improve your mental health and overall well-being?"}, {"id": "m6", "type": "text", "text": "Is there anything personal or work-related that you would like HR or the management to be aware of?"}]}, {"id": "training", "title": "Training and Development Suggestions", "intro": "Your ideas can help us create better learning opportunities and professional development programs for everyone. Select every topic that interests you.", "questions": [{"id": "tA", "type": "multi", "group": "A. Mental Health and Wellness Training", "text": "What mental health or wellness topics would you like Cross Core OPC to provide?", "options": ["Emotional Intelligence and Self-Awareness", "Building Resilience and Managing Workplace Pressure", "Mental Health Awareness"]}, {"id": "tB", "type": "multi", "group": "B. Skills Enhancement Training", "text": "What technical or professional skills would you like to improve?", "options": ["Project Management and Task Organization", "Problem-Solving and Critical Thinking", "Digital Tools, AI Applications, and Automation"]}, {"id": "tC", "type": "multi", "group": "C. Professionalism and Workplace Development Training", "text": "What professional development topics would help you become more effective in your role?", "options": ["Leadership and Team Management", "Customer Service and Client Relationship Management", "Personal Branding, Professional Image, and Workplace Persona"]}, {"id": "tD", "type": "multi", "group": "D. Leadership and Communication Development", "text": "What additional training would help improve leadership and communication within the organization?", "options": ["Leadership Skills and Decision-Making", "Conflict Resolution and Problem-Solving", "Effective Team Communication"]}, {"id": "tX", "type": "short", "text": "Any other training topic you would like to suggest? (optional)"}]}, {"id": "general", "title": "General Suggestions and Recommendations", "intro": "Your opportunity to share anything that can help Cross Core OPC grow and improve.", "questions": [{"id": "g1", "type": "text", "text": "What do you think Cross Core OPC is currently doing well and should continue doing?"}, {"id": "g2", "type": "text", "text": "What is one thing you would like to see improved within the organization?"}, {"id": "g3", "type": "text", "text": "What additional programs, activities, or initiatives would you like the company to introduce?"}, {"id": "g4", "type": "text", "text": "If you could recommend one major change that would positively impact the VAs and Core Team, what would it be? (optional)"}, {"id": "g5", "type": "text", "text": "Is there anything else you would like to share that was not covered in this form?"}]}]};
+const fbExecKeys = () => uniq([pvCeo(), pvCoo()]);
+const fbHrKeys = () => uniq(HR_KEYS());
+const fbBoss = () => uniq([...fbHrKeys(), ...fbExecKeys()]);
+const fbFileKeys = () => uniq([...fbBoss(), ...(typeof devFullKeys==='function' ? devFullKeys() : [])]);
+COLL.fbcfg    = {get:()=>FBCFG,    set:v=>FBCFG=v,    aud:()=>fbBoss()};
+COLL.fbcycle  = {get:()=>FBCYCLE,  set:v=>FBCYCLE=v,  aud:()=>fbBoss()};
+COLL.fbform   = {get:()=>FBFORM,   set:v=>FBFORM=v,   aud:r=>uniq([...fbBoss(), ...FBSTATUS.filter(s=>s.cycle===r.id).map(s=>s.person)])};
+COLL.fbstatus = {get:()=>FBSTATUS, set:v=>FBSTATUS=v, aud:r=>uniq([r.person, ...fbExecKeys()])};
+COLL.fbanon   = {get:()=>FBANON,   set:v=>FBANON=v,   aud:()=>fbBoss()};
+COLL.fbident  = {get:()=>FBIDENT,  set:v=>FBIDENT=v,  aud:()=>fbExecKeys()};
+COLL.fbmine   = {get:()=>FBMINE,   set:v=>FBMINE=v,   aud:r=>[r.person]};
+COLL.fbreport = {get:()=>FBREPORT, set:v=>FBREPORT=v, aud:r=>r.filed ? fbFileKeys() : fbBoss()};
+COLL.fblog    = {get:()=>FBLOG,    set:v=>FBLOG=v,    aud:()=>fbExecKeys()};
+const FB_COLLS = ['fbcfg','fbcycle','fbform','fbstatus','fbanon','fbident','fbmine','fbreport','fblog'];
+
+const FB = {popDone:new Set(), tab:null, cycle:null, drafts:{}, missing:false, lastTick:0, popKey:'', thanksKey:'', q:'', sec:'all', tag:'', open:{}, rep:null, repCycle:null, dirty:false, saveT:0, saved:'', busy:false, sort:'code'};
+const fbLive = () => BACKEND?.mode==='live';
+const fbSee = (c, arr) => fbLive() ? arr : arr.filter(r=>canSee(c, r));     /* demo keeps everything in one browser: show only what this person may see */
+const fbIsId = (k=PERSON) => !!k && fbExecKeys().includes(k);                /* the real CEO / COO only — never widened */
+const fbIsHR = (k=PERSON) => !!k && !fbIsId(k) && (fbHrKeys().includes(k) || (k===PERSON && ROLE==='hr'));
+const fbIsBoss = () => fbIsId() || fbIsHR();
+const fbOn = () => { try{ return !!PEOPLE[PERSON] && !['client','applicant'].includes(ROLE) && !(typeof isApplicant==='function' && isApplicant()); }catch(e){ return false; } };
+const fbIso = t => new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const fbWhen = iso => iso ? new Date(iso).toLocaleString('en-US', {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit', timeZone:'Asia/Manila'}) + ' PHT' : '—';
+const fbDay = iso => iso ? new Date(iso).toLocaleDateString('en-US', {month:'long', day:'numeric', year:'numeric', timeZone:'Asia/Manila'}) : '—';
+const fbLastDay = c => c?.closesAt ? fbDay(new Date(new Date(c.closesAt).getTime() - 1000).toISOString()) : '—';
+const fbCode = id => 'R-' + String(id||'').replace(/^FB-/, '').slice(0, 5).toUpperCase();
+const fbCfgDef = {enabled:true, openMonth:3, openDay:1, firstReminderDays:3, repeatDays:3, exclude:['norman'], startCycle:'FQ-2027-Q1',   /* the first regular quarter */
+  specials:[{id:'FQ-2027-BASE', label:'January 2027 Baseline', opensAt:'2027-01-03T16:00:00Z', closesAt:'2027-02-28T16:00:00Z'}]};   /* Jan 4 – Feb 28, 2027 (PHT) */
+const fbCfg = () => ({...fbCfgDef, ...(FBCFG.find(x=>x.id==='global')||{})});
+const fbCycles = () => fbSee('fbcycle', FBCYCLE).slice().sort((a,b)=>String(b.id).localeCompare(String(a.id)));
+const fbCycleOf = id => FBCYCLE.find(c=>c.id===id);
+const fbFormOf = id => FBFORM.find(f=>f.id===id) || FB_FORM_DEFAULT;
+const fbQs = form => (form.sections||[]).flatMap(s=>(s.questions||[]).map(q=>({...q, sec:s.id, secTitle:s.title})));
+const fbIsOpen = c => !!c && c.status==='Open' && new Date(c.closesAt) > new Date();
+const fbMyStatus = () => fbSee('fbstatus', FBSTATUS).filter(s=>s.person===PERSON).sort((a,b)=>String(b.cycle).localeCompare(String(a.cycle)));
+const fbMyPending = () => fbMyStatus().find(s=>s.status==='Pending' && new Date(s.closesAt||0) > new Date());
+const fbResp = cyc => fbSee('fbanon', FBANON).filter(r=>r.cycle===cyc).sort((a,b)=>String(a.id).localeCompare(String(b.id)));   /* random ids → no submission order */
+const fbIdent = rid => fbIsId() ? fbSee('fbident', FBIDENT).find(x=>x.respId===rid) : null;
+
+/* the quarter (Asia/Manila): cycle id, label, opening and closing times */
+function fbQuarter(at=new Date()){
+  const cfg = fbCfg(); const m = new Date(at.getTime() + 8*3600e3); const y = m.getUTCFullYear(), q = Math.ceil((m.getUTCMonth()+1)/3);
+  const om = Math.min(Math.max(+cfg.openMonth||3, 1), 3), od = Math.min(Math.max(+cfg.openDay||1, 1), 28);
+  return {id:`FQ-${y}-Q${q}`, label:`Q${q} ${y}`, year:y, quarter:q,
+    opensAt:fbIso(Date.UTC(y, (q-1)*3 + om - 1, od) - 8*3600e3), closesAt:fbIso(Date.UTC(y, (q-1)*3 + 3, 1) - 8*3600e3)};
+}
+const fbStart = () => /^FQ-20\d{2}-Q[1-4]$/.test(fbCfg().startCycle||'') ? fbCfg().startCycle : 'FQ-2027-Q1';
+const fbQuarterOf = id => { const m = /^FQ-(\d{4})-Q([1-4])$/.exec(id); return fbQuarter(new Date(Date.UTC(+m[1], (+m[2]-1)*3 + 1, 15))); };
+const fbSpecials = () => (Array.isArray(fbCfg().specials) ? fbCfg().specials : []).filter(s=>s && s.id && s.opensAt && s.closesAt);
+/* the cycle that should be running now (same rule as cc_fb_due): a special cycle in its window, else the regular quarter */
+function fbDue(at=new Date()){ const s = fbSpecials().find(x=>at >= new Date(x.opensAt) && at < new Date(x.closesAt)); if(s) return {id:s.id, label:s.label, opensAt:s.opensAt, closesAt:s.closesAt, special:true};
+  const q = fbQuarter(at); return q.id >= fbStart() && at >= new Date(q.opensAt) && at < new Date(q.closesAt) ? q : null; }
+/* the next opening after now: a special cycle or the next regular quarter */
+function fbNextOpen(){ const now = new Date(); const L = fbSpecials().filter(s=>new Date(s.opensAt) > now).map(s=>({...s}));
+  const m = new Date(now.getTime() + 8*3600e3);
+  for(let i=0; i<12; i++){ const q = fbQuarter(new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 3*i, 15))); if(q.id >= fbStart() && new Date(q.opensAt) > now){ L.push(q); break; } }
+  return L.sort((a, b)=>a.opensAt.localeCompare(b.opensAt))[0] || fbQuarter(now); }
+const fbYmd = iso => new Date(new Date(iso).getTime() + 8*3600e3).toISOString().slice(0, 10);
+const fbFromYmd = (ymd, plusDays=0) => { const [y, m, d] = ymd.split('-').map(Number); return fbIso(Date.UTC(y, m-1, d + plusDays) - 8*3600e3); };
+const fbSchedule = (n=4) => { const now = new Date(), L = fbSpecials().filter(s=>new Date(s.closesAt) > now).map(s=>({...s, special:true}));
+  const m = new Date(now.getTime() + 8*3600e3);
+  for(let i=0; i<12 && L.length < n+2; i++){ const q = fbQuarter(new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 3*i, 15))); if(q.id >= fbStart() && new Date(q.closesAt) > now && !L.some(x=>x.id===q.id)) L.push(q); }
+  return L.sort((a, b)=>a.opensAt.localeCompare(b.opensAt)).slice(0, n); };
+
+/* the same answer rules as the database (cc_fb_clean) */
+function fbClean(form, ans){
+  const o = {};
+  (form.sections||[]).forEach(s=>(s.questions||[]).forEach(q=>{
+    const v = ans?.[q.id];
+    if(q.showIf && !(q.showIf.in||[]).includes(o[q.showIf.q]||'')) return;
+    if(q.type==='text' || q.type==='short'){ if(typeof v==='string' && v.trim()) o[q.id] = v.trim().slice(0, q.type==='short' ? 300 : 5000); }
+    else if(q.type==='choice'){ if(typeof v==='string' && (q.options||[]).includes(v)) o[q.id] = v; }
+    else if(q.type==='multi'){ if(Array.isArray(v)){ const a = (q.options||[]).filter(x=>v.includes(x)); if(a.length) o[q.id] = a; } }
+    if(q.required && !(q.id in o)) throw new Error('Please answer: ' + q.text);
+  }));
+  return o;
+}
+
+/* ---------- demo mode: the database rules, run in this browser ---------- */
+function fbNotifyDemo(to, text, link){ uniq([].concat(to)).filter(k=>PEOPLE[k]).forEach(k=>NOTIFS2.unshift({id:uid('N'), to:k, type:'hr', text, link:link||{view:'feedback'}, by:'system', at:nowISO(), read:false})); }
+function fbLogDemo(cycle, act, extra){ FBLOG.unshift({id:uid('FL'), cycle, act, by:PERSON||'system', at:nowISO(), ...(extra||{})}); }
+const fbDemoBossGuard = () => { if(!fbIsBoss()) throw new Error('Only HR, the CEO and the COO can do this'); };
+function fbEligibleDemo(){ const ex = fbCfg().exclude||[];
+  return activePeople().filter(k=>{ const p = PEOPLE[k]; return p && !fbExecKeys().includes(k) && !ex.includes(k) && !['client','applicant'].includes(p.role) && !p.teamOnly; }); }
+const FBDEMO = {
+  cc_fb_tick(){
+    const cfg = fbCfg(); let added = 0, reminded = 0, closed = 0; const boss = fbBoss();
+    FBCYCLE.filter(c=>c.status==='Open' && new Date(c.closesAt) <= new Date()).forEach(c=>{
+      FBSTATUS.filter(s=>s.cycle===c.id && s.status==='Pending').forEach(s=>s.status='Not submitted');
+      Object.assign(c, {status:'Closed', closedAt:nowISO()}); closed++;
+      fbNotifyDemo(boss, `🗂 ${c.label} Quarterly Feedback has closed — ${c.completed} of ${c.total} responses received. HR can now compile and file the report.`);
+      fbLogDemo(c.id, 'Cycle closed', {completed:c.completed, total:c.total}); });
+    if(cfg.enabled!==false){
+      const qi = fbDue(); const now = new Date();
+      if(qi){
+        let c = fbCycleOf(qi.id);
+        if(!c){ c = {...qi, status:'Open', total:0, completed:0, createdAt:nowISO(), formId:FB_FORM_DEFAULT.id}; FBCYCLE.unshift(c);
+          FBFORM.unshift({...JSON.parse(JSON.stringify(FB_FORM_DEFAULT)), id:qi.id, cycle:qi.id, formId:FB_FORM_DEFAULT.id, label:qi.label});
+          fbNotifyDemo(boss, `📋 ${qi.label} Quarterly Feedback is now open — the questionnaire went to every active employee and VA.`); fbLogDemo(qi.id, 'Cycle opened'); }
+        if(c.status==='Open'){
+          fbEligibleDemo().forEach(k=>{ const id = `FS-${c.id}-${k}`; if(FBSTATUS.some(s=>s.id===id)) return;
+            FBSTATUS.push({id, cycle:c.id, label:c.label, person:k, status:'Pending', sentAt:fbIso(Date.now()), closesAt:c.closesAt, reminders:[]});
+            fbNotifyDemo([k], `📋 Your ${c.label} Quarterly Feedback is ready — it takes about 10 minutes. HR never sees your name.`); added++; });
+          const fd = (+cfg.firstReminderDays||3)*864e5, rd = (+cfg.repeatDays||3)*864e5;
+          FBSTATUS.filter(s=>s.cycle===c.id && s.status==='Pending').forEach(s=>{ const R = s.reminders||[]; const last = R.length ? new Date(R[R.length-1].at).getTime() : null;
+            if((!R.length && Date.now() >= new Date(s.sentAt).getTime() + fd) || (R.length && Date.now() >= last + rd)){
+              s.reminders = [...R, {at:fbIso(Date.now()), by:'auto'}]; reminded++;
+              fbNotifyDemo([s.person], `🔔 Reminder: your ${c.label} Quarterly Feedback is still waiting. Your voice matters — it only takes a few minutes.`); } });
+          if(added || reminded){ c.total = FBSTATUS.filter(s=>s.cycle===c.id).length; c.completed = FBSTATUS.filter(s=>s.cycle===c.id && s.status==='Completed').length; c.reminders = (c.reminders||0) + reminded;
+            if(reminded) fbLogDemo(c.id, 'Automatic reminders sent', {count:reminded}); }
+        }
+      }
+    }
+    if(added || reminded || closed) recordChange();
+    return {added, reminded, closed};
+  },
+  cc_fb_submit({p_cycle, p_answers}){
+    const s = FBSTATUS.find(x=>x.id===`FS-${p_cycle}-${PERSON}`); if(!s) throw new Error('This questionnaire was not assigned to you');
+    if(s.status==='Completed') throw new Error('You have already submitted your feedback for this quarter');
+    const c = fbCycleOf(p_cycle); if(!fbIsOpen(c)) throw new Error('This feedback cycle has closed');
+    const clean = fbClean(fbFormOf(p_cycle), p_answers); const rid = 'FB-' + Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b=>b.toString(16).padStart(2,'0')).join('');
+    const at = fbIso(Date.now()), name = pname(PERSON), pos = PEOPLE[PERSON]?.sub || '';
+    FBANON.push({id:rid, cycle:p_cycle, label:c.label, formId:FB_FORM_DEFAULT.id, answers:clean});
+    FBIDENT.push({id:'FI-'+rid, cycle:p_cycle, respId:rid, person:PERSON, name, position:pos, submittedAt:at});
+    FBMINE.push({id:`FM-${p_cycle}-${PERSON}`, cycle:p_cycle, label:c.label, person:PERSON, answers:clean, submittedAt:at});
+    Object.assign(s, {status:'Completed', completedAt:at});
+    c.completed = FBSTATUS.filter(x=>x.cycle===p_cycle && x.status==='Completed').length; c.total = FBSTATUS.filter(x=>x.cycle===p_cycle).length;
+    fbLogDemo(p_cycle, 'Submitted', {person:PERSON, respId:rid});
+    fbNotifyDemo(fbHrKeys().filter(k=>k!==PERSON && !fbExecKeys().includes(k)), `📝 A new anonymous ${c.label} Quarterly Feedback response arrived — ${c.completed} of ${c.total} received.`);
+    fbNotifyDemo(fbExecKeys().filter(k=>k!==PERSON), `📝 ${name} submitted their ${c.label} Quarterly Feedback — ${c.completed} of ${c.total} received.`, {view:'feedback', fb:rid});
+    recordChange(); return {ok:true, completed:c.completed, total:c.total};
+  },
+  cc_fb_seen({p_cycle, p_what}){ const s = FBSTATUS.find(x=>x.id===`FS-${p_cycle}-${PERSON}`); if(s){ s[p_what==='popup'?'popupAt':'thankedAt'] = fbIso(Date.now()); recordChange(); } },
+  cc_fb_remind({p_cycle, p_person}){ fbDemoBossGuard(); if(p_person && !fbIsId()) throw new Error('Only the CEO and the COO can remind a specific person');
+    const c = fbCycleOf(p_cycle); if(!fbIsOpen(c)) throw new Error('This feedback cycle is not open'); let n = 0;
+    FBSTATUS.filter(s=>s.cycle===p_cycle && s.status==='Pending' && (!p_person || s.person===p_person)).forEach(s=>{ s.reminders = [...(s.reminders||[]), {at:fbIso(Date.now()), by:'manual'}]; n++;
+      fbNotifyDemo([s.person], `🔔 Reminder: your ${c.label} Quarterly Feedback is still waiting. Your voice matters — it only takes a few minutes.`); });
+    c.reminders = (c.reminders||0) + n; fbLogDemo(p_cycle, p_person ? 'Reminder sent to one person' : 'Reminder sent to everyone pending', {count:n, ...(p_person?{person:p_person}:{})}); recordChange(); return n; },
+  cc_fb_close({p_cycle}){ fbDemoBossGuard(); const c = fbCycleOf(p_cycle); if(!fbIsOpen(c)) throw new Error('This feedback cycle is not open');
+    FBSTATUS.filter(s=>s.cycle===p_cycle && s.status==='Pending').forEach(s=>s.status='Not submitted'); Object.assign(c, {status:'Closed', closedAt:nowISO(), closedEarly:true});
+    fbLogDemo(p_cycle, 'Cycle closed early'); recordChange(); },
+  cc_fb_set_cfg({p_cfg}){ fbDemoBossGuard(); const cur = fbCfg(); const cl = (v, d, a, b) => Math.min(Math.max(parseInt(v ?? d, 10) || d, a), b);
+    const n = {id:'global', enabled:typeof p_cfg.enabled==='boolean' ? p_cfg.enabled : cur.enabled, openMonth:cl(p_cfg.openMonth, cur.openMonth, 1, 3), openDay:cl(p_cfg.openDay, cur.openDay, 1, 28),
+      startCycle:/^FQ-20\d{2}-Q[1-4]$/.test(p_cfg.startCycle||'') ? p_cfg.startCycle : fbStart(),
+      specials:Array.isArray(p_cfg.specials) ? p_cfg.specials.slice(0, 4).map(s=>{ if(!/^FQ-20\d{2}-[A-Z0-9]{2,6}$/.test(s.id||'') || !(new Date(s.closesAt) > new Date(s.opensAt))) throw new Error('Check the dates of the special feedback cycle');
+        return {id:s.id, label:String(s.label||s.id).slice(0, 60), opensAt:fbIso(s.opensAt), closesAt:fbIso(s.closesAt)}; }) : fbSpecials(), firstReminderDays:cl(p_cfg.firstReminderDays, cur.firstReminderDays, 1, 30), repeatDays:cl(p_cfg.repeatDays, cur.repeatDays, 1, 30),
+      exclude:(Array.isArray(p_cfg.exclude) ? p_cfg.exclude : cur.exclude).filter(k=>PEOPLE[k]), updatedAt:nowISO(), updatedBy:PERSON};
+    const i = FBCFG.findIndex(x=>x.id==='global'); if(i<0) FBCFG.push(n); else FBCFG[i] = n; fbLogDemo(null, 'Settings changed'); recordChange(); return n; },
+  cc_fb_report_save({p_cycle, p_report}){ fbDemoBossGuard(); const c = fbCycleOf(p_cycle); if(!c) throw new Error('Unknown feedback cycle');
+    let r = FBREPORT.find(x=>x.id==='FR-'+p_cycle); if(!r){ r = {id:'FR-'+p_cycle, cycle:p_cycle, label:c.label, createdAt:nowISO()}; FBREPORT.push(r); }
+    const notes = {}; Object.entries(p_report.notes||{}).forEach(([k, v])=>{ if(!FBANON.some(a=>a.id===k && a.cycle===p_cycle)) return;
+      notes[k] = {tags:(v.tags||[]).slice(0, 12).map(t=>String(t).slice(0, 40)), note:String(v.note||'').slice(0, 2000), quotes:(v.quotes||[]).filter(q=>/^[a-zA-Z0-9]{1,6}$/.test(q))}; });
+    const summary = {}; Object.entries(p_report.summary||{}).forEach(([k, v])=>{ if(typeof v==='string' && /^[a-z]{2,20}$/.test(k)) summary[k] = v.slice(0, 8000); });
+    Object.assign(r, {summary, actions:String(p_report.actions||'').slice(0, 8000), notes, updatedAt:nowISO(), updatedBy:PERSON}); recordChange(); return r; },
+  cc_fb_file201({p_cycle}){ fbDemoBossGuard(); const c = fbCycleOf(p_cycle); if(!c) throw new Error('Unknown feedback cycle');
+    if(c.status!=='Closed') throw new Error('The compiled report can be filed once the cycle has closed (so nobody can be matched to a response by timing)');
+    const r = FBREPORT.find(x=>x.id==='FR-'+p_cycle); if(!r) throw new Error('Save the compiled report first');
+    const form = fbFormOf(p_cycle), Q = fbQs(form), A = FBANON.filter(a=>a.cycle===p_cycle);
+    const quotes = []; Object.entries(r.notes||{}).forEach(([rid, v])=>{ const a = A.find(x=>x.id===rid); if(!a) return; (v.quotes||[]).forEach(qid=>{ const q = Q.find(x=>x.id===qid); const t = a.answers?.[qid];
+      if(q && t) quotes.push({q:qid, section:q.secTitle, question:q.text, text:Array.isArray(t)?t.join(', '):t}); }); });
+    quotes.sort(()=>Math.random()-.5);
+    r.filed = {at:nowISO(), by:PERSON, tally:fbTally(p_cycle), quotes, invited:c.total, responded:A.length}; r.status = 'Filed';
+    const people = uniq(FBSTATUS.filter(s=>s.cycle===p_cycle).map(s=>s.person)); const title = `Quarterly Feedback — ${c.label} compiled report (anonymous)`;
+    people.forEach(k=>{ const id = `HF-FB-${p_cycle}-${k}`; const f = {id, emp:k, person:k, folder:'feedback', kind:'doc', source:'feedback', title, name:title, report:r.id, cycle:p_cycle, at:nowISO(), by:PERSON, share:false};
+      const i = HRFILES.findIndex(x=>x.id===id); if(i<0) HRFILES.push(f); else HRFILES[i] = f; });
+    fbNotifyDemo(fbFileKeys().filter(k=>k!==PERSON), `🗂 The ${c.label} Quarterly Feedback compiled report was filed in ${people.length} 201 files (folder: Quarterly Feedback).`);
+    fbLogDemo(p_cycle, 'Compiled report filed in 201 files', {count:people.length}); recordChange(); return people.length; },
+  cc_fb_note_export({p_cycle, p_kind}){ if(!fbIsBoss()) return; fbLogDemo(p_cycle, 'Exported: ' + p_kind); recordChange(); }
+};
+
+/* ---------- calling the server (live) or the rules above (demo) ---------- */
+async function fbRpc(fn, args){
+  if(!fbLive()) return FBDEMO[fn](args||{});
+  const {data, error} = await BACKEND.sb.rpc(fn, args||{});
+  if(error){ if(/does not exist|Could not find the function|PGRST202/i.test(`${error.message} ${error.code}`)) FB.missing = true; throw new Error(error.message||'The server refused this'); }
+  FB.missing = false; await fbPull(); return data;
+}
+async function fbPull(){
+  if(!fbLive() || !SYNC.ready) return; const rows = [];
+  await Promise.all(FB_COLLS.map(c=>BACKEND.loadColl(c, d=>d.forEach(x=>rows.push({collection:c, id:x.id, data:x.data}))).catch(()=>{})));
+  if(rows.length) SYNC.applyRemote(rows, []); scheduleRender();
+}
+async function fbTick(force){
+  if(!fbOn() || !SYNC.ready || FB.ticking) return; if(!force && Date.now() - FB.lastTick < 30*60e3) return;
+  FB.lastTick = Date.now(); FB.ticking = true;
+  try{ await fbRpc('cc_fb_tick'); }catch(e){ console.warn('Quarterly Feedback check:', e.message); }
+  FB.ticking = false; fbCheckPop(); if(CURRENT==='feedback') RENDER.feedback();
+}
+setInterval(()=>{ try{ fbTick(); fbCheckPop(); }catch(e){} }, 15000);
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); FB.lastTick = 0; FB.popKey = ''; FB.popDone = new Set(); FB.thanksKey = ''; FB.rep = null; FB.tab = null; FB.cycle = null; setTimeout(()=>fbTick(true), 3000); return r; }; }
+
+/* ---------- pop-ups: the questionnaire / a reminder, and the thank-you ---------- */
+const fbLsGet = k => { try{ return localStorage.getItem(k); }catch(e){ return null; } };
+const fbLsSet = (k, v) => { try{ localStorage.setItem(k, v); }catch(e){} };
+function fbCheckPop(){
+  if(!fbOn() || document.hidden || el('modal')?.classList.contains('open')) return;
+  if(el('login') && el('login').style.display!=='none') return;
+  if(typeof CC_STUDIO!=='undefined' && CC_STUDIO) return;
+  const mine = fbMyStatus();
+  const done = mine.find(s=>s.status==='Completed' && !s.thankedAt && fbSee('fbmine', FBMINE).some(m=>m.cycle===s.cycle));
+  if(done){ const key = 'cc-fb-thanks-' + done.id; if(FB.thanksKey!==key && !fbLsGet(key)){ FB.thanksKey = key; fbThanks(done.cycle); return; } }
+  const s = fbMyPending(); if(!s) return;
+  if(CURRENT==='feedback' && FB.tab==='mine') return;
+  /* while the questionnaire is waiting it pops up: when it arrives, at every reminder, every time the portal is opened,
+     and once a day for a portal that stays open — until the person submits (then never again) */
+  const R = s.reminders||[]; const evt = R.length ? R[R.length-1].at : s.sentAt;
+  const newEvt = !s.popupAt || s.popupAt < evt; const day = s.id + '|' + manilaDate();
+  if(!newEvt && FB.popDone.has(day)) return;
+  if(newEvt && FB.popKey===s.id + '|' + evt && FB.popDone.has(day)) return;
+  FB.popKey = s.id + '|' + evt; FB.popDone.add(day);
+  const c = fbCycleOf(s.cycle) || s; const rem = R.length > 0;
+  const left = Math.ceil((new Date(c.closesAt || s.closesAt) - Date.now())/864e5);
+  openModal(rem ? 'A friendly reminder 🤍' : 'Your Quarterly Feedback is waiting', `<div class="fb-pop">
+    <div class="fb-pop-ico">${rem ? '🔔' : '📋'}</div>
+    <h3>${esc(s.label || c.label)} Quarterly Feedback</h3>
+    <p class="fb-due">${left <= 1 ? 'Last day to answer — today' : `${left} days left · answer by ${esc(fbLastDay(c))}`}</p>
+    <p>${rem ? 'Your quarterly feedback is still waiting. It takes about 10 minutes, and your voice really matters.' : 'Share how your workload, teamwork and well-being have been this quarter — and the training you would like. It takes about 10 minutes.'}</p>
+    <p class="hint">HR reviews answers without your name.</p>
+    <div class="fb-pop-acts"><button class="btn primary" onclick="fbPopGo('${s.cycle}')">Answer now</button><button class="btn ghost" onclick="fbPopLater('${s.cycle}')">Remind me later</button></div></div>`);
+}
+function fbPopGo(cyc){ closeModal(); fbRpc('cc_fb_seen', {p_cycle:cyc, p_what:'popup'}).catch(()=>{}); FB.tab = 'mine'; FB.cycle = cyc; go('feedback'); }
+function fbPopLater(cyc){ closeModal(); fbRpc('cc_fb_seen', {p_cycle:cyc, p_what:'popup'}).catch(()=>{}); toast('Okay — we’ll remind you again next time you open the portal'); }
+function fbThanks(cyc){
+  openModal('Feedback submitted', `<div class="fb-pop fb-thanks">
+    <div class="fb-pop-ico">✓</div>
+    <p class="fb-ok">Your feedback was submitted successfully.</p>
+    <h3>Thank you for sharing your feedback! 🤍</h3>
+    <p>We truly appreciate you taking the time to share your thoughts and experiences with us.</p>
+    <p>Please know that your feedback matters, and we value your voice. Your responses will be handled with care, and your identity will be protected through our feedback access and privacy controls.</p>
+    <p>Thank you for helping us grow, improve, and build a better workplace together!</p>
+    <div class="fb-pop-acts"><button class="btn primary" onclick="closeModal()">Close</button></div></div>`);
+  const s = FBSTATUS.find(x=>x.cycle===cyc && x.person===PERSON); fbLsSet('cc-fb-thanks-' + (s?.id || `FS-${cyc}-${PERSON}`), '1');
+  fbRpc('cc_fb_seen', {p_cycle:cyc, p_what:'thanks'}).catch(()=>{});
+}
+
+/* ---------- menu, workspace, notifications, home, 201 files ---------- */
+{ if(!NAV.some(n=>n.id==='feedback')){ const at = NAV.findIndex(n=>n.id==='leave'); NAV.splice(at>=0 ? at+1 : NAV.length, 0, {id:'feedback', name:'Quarterly Feedback', roles:ALLR,
+    ico:'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM8 9h8M8 13h5'}); } }
+{ const _na = navAllowed; navAllowed = function(n){ if(n?.id==='feedback') return fbOn(); return _na.apply(this, arguments); }; }
+{ const _bn = buildNav; buildNav = function(){ const r = _bn.apply(this, arguments); try{ const b = document.querySelector(`#nav .nav-item[onclick="go('feedback')"]`); if(b && fbMyPending() && !b.querySelector('.pill')) b.insertAdjacentHTML('beforeend', '<span class="pill">1</span>'); }catch(e){} return r; }; }
+try{ const w = typeof XW!=='undefined' && XW.find(x=>x.k==='myday'); if(w && !w.tabs.some(t=>t[0]==='feedback')){ w.tabs.push(['feedback','Quarterly Feedback']); w.hint = (w.hint||'') + ', feedback'; } }catch(e){}   /* Home → My Day */
+if(!el('v-feedback')){ const v = document.createElement('div'); v.id = 'v-feedback'; v.className = 'view'; (el('v-dashboard')||document.querySelector('.content .view'))?.after(v); }
+{ const _fl = followLink; followLink = function(link){ if(link?.view==='feedback'){ closeOverlays?.(); if(link.fb && fbIsId()){ FB.tab = 'responses'; FB.open[link.fb] = true; const a = FBANON.find(x=>x.id===link.fb); if(a) FB.cycle = a.cycle; } go('feedback'); return; } return _fl.apply(this, arguments); }; }
+try{ if(typeof xhAttention==='function'){ const _xa = xhAttention; xhAttention = function(){ const out = _xa.apply(this, arguments); try{ const s = fbMyPending(); if(s){ const c = fbCycleOf(s.cycle) || s;
+  out.unshift({src:'Quarterly Feedback', t:`Your ${s.label || c.label} Quarterly Feedback`, m:`Open until ${fbLastDay(c)} · about 10 minutes`, u:(s.reminders||[]).length ? 'Reminder' : 'New', lvl:'warn', go:"go('feedback')"}); } }catch(e){} return out; }; } }catch(e){}
+{ const _ore = onRemoteEvent; let t = 0; onRemoteEvent = function(ev){ const r = _ore.apply(this, arguments);
+    if(FB_COLLS.includes(ev?.coll)){ clearTimeout(t); t = setTimeout(()=>{ fbCheckPop(); try{ buildNav(); }catch(e){} }, 600); } return r; }; }
+try{ if(typeof H201_FOLDERS!=='undefined' && !H201_FOLDERS.some(f=>f.id==='feedback')) H201_FOLDERS.splice(Math.max(0, H201_FOLDERS.length-1), 0, {id:'feedback', name:'Quarterly Feedback', ico:'💬', hint:'Compiled quarterly feedback reports — anonymous, filed automatically by HR'});
+  if(typeof h201Src!=='undefined') h201Src.feedback = 'Auto-filed · Quarterly Feedback compiled report (anonymous)'; }catch(e){}
+try{ const _ho = h201Open; h201Open = function(id){ const f = HRFILES.find(x=>x.id===id); if(f?.source==='feedback') return fbReportView(f.report); return _ho.apply(this, arguments); };
+  const _hd = h201Download; h201Download = function(id){ const f = HRFILES.find(x=>x.id===id); if(f?.source==='feedback') return fbPrintReport(f.report); return _hd.apply(this, arguments); }; }catch(e){}
+
+/* ---------- styles ---------- */
+if(!el('fbStyle')){ const st = document.createElement('style'); st.id = 'fbStyle'; st.textContent = `
+.fb-hero{border-radius:18px;padding:24px 26px;background:linear-gradient(135deg,#1c1a17 0%,#2b2620 60%,#3a2f1f 100%);color:#fff;position:relative;overflow:hidden;margin-bottom:16px;box-shadow:var(--shadow)}
+.fb-hero:after{content:'';position:absolute;right:-60px;top:-60px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(242,180,64,.45),rgba(242,180,64,0) 70%)}
+.fb-hero h3{font-size:20px;font-weight:700;letter-spacing:-.01em;margin:4px 0 2px}.fb-hero .fb-tag{color:var(--brand-1);font-weight:600;font-size:13px}
+.fb-hero p{color:rgba(255,255,255,.82);font-size:13px;max-width:760px;line-height:1.55;margin-top:8px}.fb-hero .fb-meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;position:relative;z-index:1}
+.fb-hero .fb-meta span{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:5px 11px;font-size:12px}
+.fb-privacy{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);background:var(--panel-2);border-radius:14px;padding:13px 15px;margin-bottom:16px;font-size:12.5px;line-height:1.55;color:var(--ink-2)}
+.fb-privacy b{color:var(--ink)}.fb-privacy .fb-lock{font-size:18px;line-height:1}
+.fb-sec{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-bottom:14px}
+.fb-sec h4{font-size:15px;font-weight:700;display:flex;gap:10px;align-items:center}.fb-sec h4 i{font-style:normal;width:26px;height:26px;border-radius:8px;background:var(--grad);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;flex:none}
+.fb-sec .fb-intro{font-size:12.5px;color:var(--ink-2);margin:4px 0 6px 36px;line-height:1.5}
+.fb-q{padding:13px 0;border-top:1px solid var(--line-2)}.fb-q:first-of-type{border-top:none}
+.fb-q label.fb-qt{display:block;font-size:13.5px;font-weight:600;margin-bottom:8px;line-height:1.45}.fb-q .fb-req{color:var(--bad,#c0392b);margin-left:3px}
+.fb-q textarea,.fb-q input[type=text]{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;font-size:13px;background:var(--panel);color:var(--ink);resize:vertical}
+.fb-q textarea{min-height:76px}.fb-q textarea:focus,.fb-q input[type=text]:focus{outline:none;border-color:var(--brand-2);box-shadow:0 0 0 3px rgba(227,147,18,.14)}
+.fb-opts{display:flex;flex-wrap:wrap;gap:8px}.fb-opt{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:13px;cursor:pointer;background:var(--panel);user-select:none;transition:all .12s}
+.fb-opt:hover{border-color:var(--brand-2)}.fb-opt input{position:absolute;opacity:0;pointer-events:none}.fb-opt.on{background:#FFF4E0;border-color:var(--brand-2);color:#7a4a00;font-weight:600}
+.fb-opt .fb-dot{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--ink-3);flex:none}.fb-opt.on .fb-dot{border-color:var(--brand-2);background:radial-gradient(circle,var(--brand-2) 45%,transparent 50%)}
+.fb-opt.multi .fb-dot{border-radius:4px}.fb-opt.multi.on .fb-dot{background:var(--brand-2);box-shadow:inset 0 0 0 2px #fff}
+.fb-group{font-size:12px;font-weight:700;color:var(--brand-2);text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px}
+.fb-bar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 16px;box-shadow:var(--shadow-lg,0 10px 30px rgba(0,0,0,.12));margin-top:6px}
+.fb-prog{flex:1;min-width:180px}.fb-prog .fb-track{height:6px;border-radius:9px;background:var(--line-2);overflow:hidden;margin-top:5px}.fb-prog .fb-track i{display:block;height:100%;background:var(--grad);border-radius:9px}
+.fb-ans{font-size:13px;line-height:1.55;white-space:pre-wrap;color:var(--ink)}.fb-ans.none{color:var(--ink-3);font-style:italic}
+.fb-pop{text-align:center;padding:6px 6px 2px}.fb-pop-ico{width:58px;height:58px;border-radius:18px;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;font-size:26px;background:var(--grad);color:#fff;box-shadow:0 8px 24px rgba(227,147,18,.35)}
+.fb-pop h3{font-size:18px;font-weight:700;margin-bottom:8px}.fb-pop p{font-size:13.5px;line-height:1.6;color:var(--ink-2);margin:0 auto 10px;max-width:460px}.fb-pop .fb-ok{color:var(--ok);font-weight:600;font-size:13px}
+.fb-pop .fb-due{display:inline-block;background:#FFF4E0;color:#7a4a00;border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:600}.fb-pop-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}.fb-thanks .fb-pop-ico{background:linear-gradient(135deg,#2FB36B,#188A4E);box-shadow:0 8px 24px rgba(24,138,78,.3)}
+.fb-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}.fb-stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.fb-stat b{display:block;font-size:24px;font-weight:700;letter-spacing:-.02em}.fb-stat span{font-size:12px;color:var(--ink-2)}
+.fb-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;overflow:hidden}.fb-card-h{display:flex;gap:12px;align-items:center;padding:13px 16px;cursor:pointer;flex-wrap:wrap}
+.fb-card-h .fb-code{font-family:ui-monospace,Menlo,monospace;font-size:12px;font-weight:700;background:var(--line-2);border-radius:7px;padding:3px 8px}.fb-card-b{padding:4px 16px 16px;border-top:1px solid var(--line-2)}
+.fb-chips{display:flex;gap:6px;flex-wrap:wrap}.fb-chip{font-size:11.5px;border-radius:999px;padding:3px 9px;background:var(--line-2);color:var(--ink-2)}.fb-chip.warn{background:#FDECEA;color:#A33}.fb-chip.good{background:var(--ok-bg);color:var(--ok)}
+.fb-ra{padding:9px 0;border-top:1px dashed var(--line-2)}.fb-ra .fb-rq{font-size:12px;color:var(--ink-2);margin-bottom:3px;display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
+.fb-star{border:1px solid var(--line);background:var(--panel);border-radius:999px;font-size:11px;padding:2px 9px;cursor:pointer;white-space:nowrap}.fb-star.on{background:#FFF4E0;border-color:var(--brand-2);color:#7a4a00;font-weight:600}
+.fb-tally{margin-bottom:14px}.fb-tally h5{font-size:12.5px;font-weight:600;margin-bottom:7px}.fb-trow{display:grid;grid-template-columns:minmax(120px,240px) 1fr 44px;gap:10px;align-items:center;font-size:12px;margin-bottom:5px}
+.fb-trow .fb-tb{height:9px;border-radius:9px;background:var(--line-2);overflow:hidden}.fb-trow .fb-tb i{display:block;height:100%;background:var(--grad);border-radius:9px}.fb-trow b{text-align:right}
+.fb-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}.fb-tools select,.fb-tools input{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:13px;background:var(--panel);color:var(--ink)}
+.fb-note{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.fb-note input,.fb-note textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:12.5px;background:var(--panel-2)}
+.fb-quote{border-left:3px solid var(--brand-2);background:var(--panel-2);border-radius:0 10px 10px 0;padding:9px 12px;margin-bottom:8px;font-size:13px;line-height:1.5}.fb-quote small{display:block;color:var(--ink-3);font-size:11px;margin-bottom:3px}
+.fb-who{display:flex;gap:9px;align-items:center}.fb-who b{font-size:13px}.fb-who small{display:block;color:var(--ink-3);font-size:11.5px}
+#v-feedback .card{padding:18px 20px;border-radius:16px}#v-feedback .card label>.hint{display:block;margin-bottom:5px}
+#v-feedback .card label>input:not([type=checkbox]),#v-feedback .card label>select{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit;font-size:13px;background:var(--panel);color:var(--ink)}
+@media (max-width:640px){.fb-hero{padding:18px}.fb-sec{padding:14px}.fb-sec .fb-intro{margin-left:0}.fb-note{grid-template-columns:1fr}.fb-trow{grid-template-columns:1fr 70px 34px}.fb-opt{padding:7px 12px}}
+`; document.head.appendChild(st); }
+
+/* ---------- the page ---------- */
+function fbTabs(){
+  const T = []; if(fbMyStatus().length || !fbIsBoss()) T.push(['mine', 'My feedback']);
+  if(fbIsBoss()) T.push(['responses', fbIsId() ? 'Responses' : 'Responses (anonymous)'], ['tracking', 'Tracking'], ['report', 'Compiled report'], ['settings', fbIsId() ? 'Settings & audit log' : 'Settings']);
+  return T;
+}
+RENDER.feedback = () => {
+  const v = el('v-feedback'); if(!v) return;
+  if(!fbOn()){ v.innerHTML = '<div class="empty">Quarterly Feedback is for Cross Core employees and VAs.</div>'; return; }
+  const T = fbTabs(); if(!T.some(t=>t[0]===FB.tab)) FB.tab = fbIsBoss() && !fbMyPending() ? 'responses' : T[0][0];
+  const cyc = fbCycles(); if(fbIsBoss() && (!FB.cycle || !cyc.some(c=>c.id===FB.cycle))) FB.cycle = cyc[0]?.id || null;
+  const sub = fbIsId() ? 'Every response with who sent it — visible only to the CEO and the COO.' : fbIsHR() ? 'Review and compile feedback. Responses never show who sent them.' : 'Your quarterly questionnaire. HR reviews answers without your name.';
+  const picker = fbIsBoss() && FB.tab!=='mine' && cyc.length ? `<select onchange="FB.cycle=this.value;FB.rep=null;RENDER.feedback()" aria-label="Feedback cycle">${cyc.map(c=>`<option value="${c.id}" ${c.id===FB.cycle?'selected':''}>${esc(c.label)} · ${esc(c.status)}</option>`).join('')}</select>` : '';
+  v.innerHTML = `<div class="page-head"><div><h2>Quarterly Feedback</h2><p>${esc(sub)}</p></div><div class="fb-tools" style="margin:0">${picker}</div></div>
+    ${FB.missing && fbIsBoss() ? '<div class="fb-privacy"><span class="fb-lock">⚠️</span><div><b>The database update for Quarterly Feedback has not been run yet.</b> Run <code>update-dec04-quarterly-feedback.sql</code> in Supabase → SQL Editor, then refresh.</div></div>' : ''}
+    <div class="tabs">${T.map(([k, l])=>`<button class="tab ${FB.tab===k?'on':''}" onclick="FB.tab='${k}';RENDER.feedback()">${esc(l)}${k==='mine' && fbMyPending() ? ' <span class="badge b-new">1</span>' : ''}</button>`).join('')}</div>
+    <div id="fbBody">${({mine:fbMineHTML, responses:fbRespHTML, tracking:fbTrackHTML, report:fbReportHTML, settings:fbSettingsHTML}[FB.tab] || fbMineHTML)()}</div>`;
+  if(FB.tab==='mine'){ const s = fbMyPending(); if(s && !s.popupAt && FB.seenSent!==s.id){ FB.seenSent = s.id; fbRpc('cc_fb_seen', {p_cycle:s.cycle, p_what:'popup'}).catch(()=>{}); } }
+};
+
+/* ----- My feedback ----- */
+const fbDraftKey = cyc => `cc-fb-draft-${PERSON}-${cyc}`;
+function fbDraft(cyc){ if(!FB.drafts[cyc]){ let d = {}; try{ d = JSON.parse(fbLsGet(fbDraftKey(cyc))||'{}') || {}; }catch(e){} FB.drafts[cyc] = d; } return FB.drafts[cyc]; }
+function fbSaveDraft(cyc){ fbLsSet(fbDraftKey(cyc), JSON.stringify(fbDraft(cyc))); const s = el('fbDraftSaved'); if(s) s.textContent = 'Draft saved on this device'; }
+function fbSet(cyc, qid, val, redraw){ const d = fbDraft(cyc); if(val===''||val==null) delete d[qid]; else d[qid] = val; fbSaveDraft(cyc); fbProgress(cyc); if(redraw) RENDER.feedback(); }
+function fbToggle(cyc, qid, opt){ const d = fbDraft(cyc); const a = Array.isArray(d[qid]) ? d[qid] : []; d[qid] = a.includes(opt) ? a.filter(x=>x!==opt) : [...a, opt]; if(!d[qid].length) delete d[qid]; fbSaveDraft(cyc); RENDER.feedback(); }
+function fbProgress(cyc){ const form = fbFormOf(cyc), d = fbDraft(cyc); const Q = fbQs(form).filter(q=>!q.showIf || (q.showIf.in||[]).includes(d[q.showIf.q]));
+  const n = Q.filter(q=>Array.isArray(d[q.id]) ? d[q.id].length : String(d[q.id]||'').trim()).length; const p = Math.round(n/Math.max(1, Q.length)*100);
+  const b = el('fbProg'); if(b){ b.querySelector('i').style.width = p + '%'; } const t = el('fbProgTxt'); if(t) t.textContent = `${n} of ${Q.length} answered`; return {n, total:Q.length}; }
+const fbOptId = (q, o) => q.id + '-' + (q.options||[]).indexOf(o);
+function fbQHTML(cyc, q, d, ro){
+  if(q.showIf && !(q.showIf.in||[]).includes(d[q.showIf.q])) return '';
+  const lab = `<label class="fb-qt" ${q.type==='text'||q.type==='short' ? `for="fbq-${q.id}"` : ''}>${q.group ? `<span class="fb-group">${esc(q.group)}</span>` : ''}${esc(q.text)}${q.required ? '<span class="fb-req" title="Required">*</span>' : ''}</label>`;
+  if(ro){ const a = d[q.id]; return `<div class="fb-q">${lab}<div class="fb-ans ${a==null||a===''?'none':''}">${a==null||a==='' ? 'No answer' : esc(Array.isArray(a) ? a.join(' · ') : a)}</div></div>`; }
+  if(q.type==='choice') return `<div class="fb-q" role="radiogroup" aria-label="${esc(q.text)}">${lab}<div class="fb-opts">${q.options.map(o=>`<label class="fb-opt ${d[q.id]===o?'on':''}" id="fbo-${fbOptId(q,o)}"><input type="radio" name="fbq-${q.id}" ${d[q.id]===o?'checked':''} onchange="fbSet('${cyc}','${q.id}',${esc(JSON.stringify(o))},true)"><span class="fb-dot"></span>${esc(o)}</label>`).join('')}</div></div>`;
+  if(q.type==='multi') return `<div class="fb-q">${lab}<div class="fb-opts">${q.options.map(o=>{ const on = (d[q.id]||[]).includes(o); return `<label class="fb-opt multi ${on?'on':''}" id="fbo-${fbOptId(q,o)}"><input type="checkbox" ${on?'checked':''} onchange="fbToggle('${cyc}','${q.id}',${esc(JSON.stringify(o))})"><span class="fb-dot"></span>${esc(o)}</label>`; }).join('')}</div></div>`;
+  if(q.type==='short') return `<div class="fb-q">${lab}<input type="text" id="fbq-${q.id}" maxlength="300" value="${esc(d[q.id]||'')}" oninput="fbSet('${cyc}','${q.id}',this.value)"></div>`;
+  return `<div class="fb-q">${lab}<textarea id="fbq-${q.id}" maxlength="5000" oninput="fbSet('${cyc}','${q.id}',this.value)" placeholder="Your answer">${esc(d[q.id]||'')}</textarea></div>`;
+}
+function fbFormHTML(cyc, d, ro){ const form = fbFormOf(cyc);
+  return (form.sections||[]).map((s, i)=>`<div class="fb-sec" data-sec="${s.id}"><h4><i>${i+1}</i>${esc(s.title)}</h4>${s.intro ? `<p class="fb-intro">${esc(s.intro)}</p>` : ''}${(s.questions||[]).map(q=>fbQHTML(cyc, q, d, ro)).join('')}</div>`).join(''); }
+const fbPrivacyHTML = () => `<div class="fb-privacy"><span class="fb-lock">🔒</span><div><b>How your answers are handled.</b> HR reviews every response <b>without your name or position</b>, so HR can compile the feedback anonymously.
+  Your responses are handled confidentially by authorized management and are never visible to other employees or VAs. HR sees exactly what you write, so anything in an answer that describes you will be visible to HR.</div></div>`;
+function fbMineHTML(){
+  const mine = fbMyStatus(); const pend = fbMyPending();
+  const sel = (FB.cycle && mine.find(s=>s.cycle===FB.cycle && s.status==='Pending')) || pend;
+  const past = mine.filter(s=>s!==sel);
+  let main = '';
+  if(sel){ const c = fbCycleOf(sel.cycle) || sel; const form = fbFormOf(sel.cycle); const d = fbDraft(sel.cycle);
+    main = `<div class="fb-hero"><span class="fb-tag">${esc(form.tagline || 'Your Voice Matters. Your Growth Matters.')}</span><h3>${esc(form.title || 'Quarterly Feedback and Development Form')} · ${esc(sel.label || c.label)}</h3>
+      <p>${esc(form.objectives || '')}</p><div class="fb-meta"><span>Open until ${esc(fbLastDay(c))}</span><span>About 10 minutes</span><span>${esc(PEOPLE[PERSON]?.sub || '')}</span><span>${esc(fbDay(nowISO()))}</span>${(sel.reminders||[]).length ? `<span>🔔 ${sel.reminders.length} reminder${sel.reminders.length>1?'s':''}</span>` : ''}</div></div>
+      ${fbPrivacyHTML()}${fbFormHTML(sel.cycle, d, false)}
+      <div class="fb-bar"><div class="fb-prog"><span class="hint" id="fbProgTxt"></span> <span class="hint" id="fbDraftSaved" style="margin-left:8px"></span><div class="fb-track" id="fbProg"><i style="width:0"></i></div></div>
+        <button class="btn primary" id="fbSubmit" onclick="fbSubmitAsk('${sel.cycle}')" ${FB.busy?'disabled':''}>${FB.busy ? 'Submitting…' : 'Submit feedback'}</button></div>`;
+    setTimeout(()=>fbProgress(sel.cycle), 0);
+  } else {
+    const n = fbNextOpen(); const last = mine[0];
+    main = `<div class="fb-hero"><span class="fb-tag">Your Voice Matters. Your Growth Matters.</span><h3>${last?.status==='Completed' ? 'Thank you — your feedback is in 🤍' : 'No questionnaire is waiting for you'}</h3>
+      <p>${last?.status==='Completed' ? `You submitted your ${esc(last.label)} Quarterly Feedback on ${esc(fbWhen(last.completedAt))}. ` : ''}The next Quarterly Feedback opens on ${esc(fbDay(n.opensAt))} (${esc(n.label)})${(()=>{ const s = fbSchedule(2); return s[1] && s[0].id===n.id ? `, followed by ${esc(fbDay(s[1].opensAt))} (${esc(s[1].label)})` : ''; })()}. You will get a notification and a pop-up when it is ready.</p></div>`;
+  }
+  const hist = past.length ? `<div class="card" style="margin-top:16px"><h3 style="font-size:14px;margin-bottom:6px">My feedback history</h3>${past.map(s=>{ const m = fbSee('fbmine', FBMINE).find(x=>x.cycle===s.cycle);
+      return `<div class="list-row"><div style="flex:1"><b>${esc(s.label)}</b><div class="hint">${s.status==='Completed' ? 'Submitted ' + esc(fbWhen(s.completedAt)) : esc(s.status)}</div></div>
+        <span class="badge ${s.status==='Completed'?'b-approved':s.status==='Pending'?'b-pending':'b-draft'}">${esc(s.status)}</span>${m ? `<button class="btn ghost" onclick="fbViewMine('${s.cycle}')">View my answers</button>` : ''}</div>`; }).join('')}</div>` : '';
+  return main + hist;
+}
+function fbViewMine(cyc){ const m = fbSee('fbmine', FBMINE).find(x=>x.cycle===cyc && x.person===PERSON); if(!m) return;
+  openModal(`My ${m.label} Quarterly Feedback`, `<p class="hint" style="margin-bottom:10px">Submitted ${esc(fbWhen(m.submittedAt))}. Only you can see this copy.</p>${fbFormHTML(cyc, m.answers||{}, true)}`, true); }
+function fbSubmitAsk(cyc){
+  let clean; try{ clean = fbClean(fbFormOf(cyc), fbDraft(cyc)); }catch(e){ toast(e.message); const q = fbQs(fbFormOf(cyc)).find(x=>e.message.includes(x.text)); const n = q && (el('fbo-'+q.id+'-0') || el('fbq-'+q.id)); n?.scrollIntoView({behavior:'smooth', block:'center'}); return; }
+  const c = fbCycleOf(cyc) || {}; const n = Object.keys(clean).length;
+  openModal('Submit your feedback?', `<p style="font-size:13.5px;line-height:1.6">You answered <b>${n}</b> question${n===1?'':'s'}. After you submit, your answers can’t be changed.</p>
+    <p class="hint" style="margin-top:8px">HR will receive your answers without your name or position. Your responses are handled confidentially by authorized management.</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button class="btn ghost" onclick="closeModal()">Keep editing</button><button class="btn primary" id="fbConfirm" onclick="fbSubmit('${cyc}')">Submit feedback</button></div>`);
+}
+async function fbSubmit(cyc){
+  if(FB.busy) return; FB.busy = true; const b = el('fbConfirm'); if(b){ b.disabled = true; b.textContent = 'Submitting…'; }
+  try{
+    await fbRpc('cc_fb_submit', {p_cycle:cyc, p_answers:fbDraft(cyc)});
+    delete FB.drafts[cyc]; try{ localStorage.removeItem(fbDraftKey(cyc)); }catch(e){}
+    FB.busy = false; closeModal(); RENDER.feedback(); buildNav();
+    FB.thanksKey = 'cc-fb-thanks-' + `FS-${cyc}-${PERSON}`; fbThanks(cyc);
+  }catch(e){ FB.busy = false; closeModal(); RENDER.feedback(); toast(e.message || 'Could not submit — please try again'); }
+}
+
+/* ----- answer counts ----- */
+function fbTally(cyc){ const form = fbFormOf(cyc); const A = fbSee('fbanon', FBANON).filter(a=>a.cycle===cyc); const o = {};
+  fbQs(form).filter(q=>q.type==='choice' || q.type==='multi').forEach(q=>{ o[q.id] = {}; (q.options||[]).forEach(x=>{ o[q.id][x] = A.filter(a=>q.type==='choice' ? a.answers?.[q.id]===x : (a.answers?.[q.id]||[]).includes(x)).length; }); });
+  return o; }
+function fbTallyHTML(cyc, tally, only){ const form = fbFormOf(cyc); tally = tally || fbTally(cyc);
+  return fbQs(form).filter(q=>tally[q.id] && (!only || only(q))).map(q=>{ const T = tally[q.id]; const max = Math.max(1, ...Object.values(T)); const tot = Object.values(T).reduce((a, b)=>a+b, 0);
+    const opts = q.type==='multi' ? Object.keys(T).sort((a, b)=>T[b]-T[a]) : q.options || Object.keys(T);
+    return `<div class="fb-tally"><h5>${esc(q.group ? q.group + ' — ' : '')}${esc(q.text)}</h5>${opts.map(x=>`<div class="fb-trow"><span>${esc(x)}</span><span class="fb-tb"><i style="width:${Math.round((T[x]||0)/max*100)}%"></i></span><b>${T[x]||0}</b></div>`).join('')}
+      ${q.type==='choice' ? `<span class="hint">${tot} answer${tot===1?'':'s'}</span>` : ''}</div>`; }).join('') || '<div class="empty">No answers yet.</div>'; }
+
+/* ----- compilation working copy (HR / CEO / COO) ----- */
+function fbRep(){ if(FB.rep && FB.repCycle===FB.cycle) return FB.rep;
+  const r = fbSee('fbreport', FBREPORT).find(x=>x.cycle===FB.cycle) || {};
+  FB.rep = {summary:{...(r.summary||{})}, actions:r.actions||'', notes:JSON.parse(JSON.stringify(r.notes||{}))}; FB.repCycle = FB.cycle; FB.dirty = false; return FB.rep; }
+function fbRepChanged(){ FB.dirty = true; FB.saved = 'Saving…'; const s = el('fbSaved'); if(s) s.textContent = FB.saved; clearTimeout(FB.saveT); FB.saveT = setTimeout(fbRepSave, 1200); }
+async function fbRepSave(manual){ if(!FB.cycle) return; clearTimeout(FB.saveT);
+  try{ await fbRpc('cc_fb_report_save', {p_cycle:FB.cycle, p_report:fbRep()}); FB.dirty = false; FB.saved = 'Saved ' + new Date().toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit', timeZone:'Asia/Manila'}); if(manual) toast('Compiled report saved'); }
+  catch(e){ FB.saved = 'Not saved — ' + e.message; toast(FB.saved); }
+  const s = el('fbSaved'); if(s) s.textContent = FB.saved; }
+const fbNote = rid => { const R = fbRep(); return R.notes[rid] = R.notes[rid] || {tags:[], note:'', quotes:[]}; };
+function fbQuote(rid, qid){ const n = fbNote(rid); n.quotes = n.quotes.includes(qid) ? n.quotes.filter(x=>x!==qid) : [...n.quotes, qid]; fbRepChanged(); RENDER.feedback(); }
+function fbTags(rid, v){ fbNote(rid).tags = uniq(String(v).split(',').map(t=>t.trim()).filter(Boolean)).slice(0, 12); fbRepChanged(); }
+function fbNoteSet(rid, v){ fbNote(rid).note = v; fbRepChanged(); }
+{ const _ore = onRemoteEvent; onRemoteEvent = function(ev){ const r = _ore.apply(this, arguments); if(ev?.coll==='fbreport' && !FB.dirty) FB.rep = null; return r; }; }
+
+/* ----- Responses ----- */
+function fbRespHTML(){
+  const cyc = FB.cycle; if(!cyc) return '<div class="empty">No feedback cycle yet. The first one opens automatically at the start of the quarter’s feedback period.</div>';
+  const c = fbCycleOf(cyc) || {}; const form = fbFormOf(cyc); const Q = fbQs(form); const id = fbIsId(); const R = fbRep();
+  let L = fbResp(cyc);
+  const q = FB.q.trim().toLowerCase();
+  if(q) L = L.filter(a=>JSON.stringify(a.answers).toLowerCase().includes(q) || (id && (fbIdent(a.id)?.name||'').toLowerCase().includes(q)) || (R.notes[a.id]?.tags||[]).join(' ').toLowerCase().includes(q));
+  if(FB.tag) L = L.filter(a=>(R.notes[a.id]?.tags||[]).includes(FB.tag));
+  if(id && FB.sort==='time') L = L.slice().sort((a, b)=>String(fbIdent(b.id)?.submittedAt||'').localeCompare(String(fbIdent(a.id)?.submittedAt||'')));
+  const tags = uniq(Object.values(R.notes).flatMap(n=>n.tags||[])).sort();
+  const secs = form.sections||[];
+  const head = `<div class="fb-stats"><div class="fb-stat"><b>${fbResp(cyc).length}</b><span>responses</span></div><div class="fb-stat"><b>${c.total ?? '—'}</b><span>people asked</span></div>
+    <div class="fb-stat"><b>${c.total ? Math.round((c.completed||0)/c.total*100) : 0}%</b><span>completion</span></div><div class="fb-stat"><b>${esc(c.status||'—')}</b><span>${c.status==='Open' ? 'open until ' + esc(fbLastDay(c)) : c.closedAt ? 'closed ' + esc(fbDay(c.closedAt)) : ''}</span></div></div>
+    ${id ? '' : `<div class="fb-privacy"><span class="fb-lock">🛡️</span><div><b>Anonymous view.</b> Responses are listed in a random order with a reference code — no names, positions or submission times. Tag them, add notes and ⭐ the answers you want in the compiled report.</div></div>`}
+    <div class="fb-tools"><input type="search" placeholder="Search answers${id?', names':''} or tags" value="${esc(FB.q)}" oninput="FB.q=this.value;clearTimeout(FB.qt);FB.qt=setTimeout(()=>RENDER.feedback(),250)" id="fbSearch" style="min-width:220px">
+      <select onchange="FB.sec=this.value;RENDER.feedback()" aria-label="Section"><option value="all">All sections</option>${secs.map(s=>`<option value="${s.id}" ${FB.sec===s.id?'selected':''}>${esc(s.title)}</option>`).join('')}</select>
+      ${tags.length ? `<select onchange="FB.tag=this.value;RENDER.feedback()" aria-label="Tag"><option value="">All tags</option>${tags.map(t=>`<option ${FB.tag===t?'selected':''}>${esc(t)}</option>`).join('')}</select>` : ''}
+      ${id ? `<select onchange="FB.sort=this.value;RENDER.feedback()" aria-label="Order"><option value="code" ${FB.sort!=='time'?'selected':''}>Order: reference code</option><option value="time" ${FB.sort==='time'?'selected':''}>Order: newest first</option></select>` : ''}
+      <button class="btn ghost" onclick="fbExportCSV()">⬇ Export CSV</button><span class="hint" id="fbSaved">${esc(FB.saved)}</span></div>`;
+  const cards = L.map(a=>{ const who = id ? fbIdent(a.id) : null; const n = R.notes[a.id] || {tags:[], note:'', quotes:[]}; const open = !!FB.open[a.id]; const A = a.answers||{};
+    const flags = [['w1', ['Overwhelming'], ['Very manageable','Manageable']], ['c3', ['Needs Improvement'], ['Excellent']], ['m1', ['Stressed','Overwhelmed'], ['Very Good','Good']]]
+      .filter(([k])=>A[k]).map(([k, bad, good])=>`<span class="fb-chip ${bad.includes(A[k])?'warn':good.includes(A[k])?'good':''}">${({w1:'Workload', c3:'Communication', m1:'Feeling'})[k]}: ${esc(A[k])}</span>`).join('');
+    const body = !open ? '' : `<div class="fb-card-b">${secs.filter(s=>FB.sec==='all' || FB.sec===s.id).map(s=>`<div style="margin-top:10px"><div class="fb-group">${esc(s.title)}</div>${(s.questions||[]).map(qq=>{ const v = A[qq.id]; if(v==null || v==='' || (Array.isArray(v) && !v.length)) return '';
+        const txt = qq.type==='text' || qq.type==='short'; const on = (n.quotes||[]).includes(qq.id);
+        return `<div class="fb-ra"><div class="fb-rq"><span>${esc(qq.text)}</span>${txt ? `<button class="fb-star ${on?'on':''}" onclick="event.stopPropagation();fbQuote('${a.id}','${qq.id}')" title="Include this answer in the compiled report">${on?'★ In report':'☆ Add to report'}</button>` : ''}</div><div class="fb-ans">${esc(Array.isArray(v) ? v.join(' · ') : v)}</div></div>`; }).join('') || '<div class="hint" style="padding:6px 0">No answers in this section.</div>'}</div>`).join('')}
+      <div class="fb-note"><label><span class="hint">Tags (comma-separated)</span><input value="${esc((n.tags||[]).join(', '))}" onchange="fbTags('${a.id}',this.value)" id="fbtag-${a.id}" placeholder="e.g. workload, communication"></label>
+        <label><span class="hint">Compilation note (HR, CEO and COO)</span><textarea rows="2" onchange="fbNoteSet('${a.id}',this.value)" id="fbnote-${a.id}">${esc(n.note||'')}</textarea></label></div></div>`;
+    return `<div class="fb-card"><div class="fb-card-h" onclick="FB.open['${a.id}']=!FB.open['${a.id}'];RENDER.feedback()">
+      <span class="fb-code">${fbCode(a.id)}</span>${who ? `<span class="fb-who">${av(P(who.person))}<span><b>${esc(who.name || pname(who.person))}</b><small>${esc(who.position||'')} · submitted ${esc(fbWhen(who.submittedAt))}</small></span></span>` : ''}
+      <span class="fb-chips" style="flex:1">${flags}${(n.tags||[]).map(t=>`<span class="fb-chip">#${esc(t)}</span>`).join('')}${(n.quotes||[]).length ? `<span class="fb-chip">★ ${n.quotes.length}</span>` : ''}</span><span class="hint">${open ? 'Hide ▴' : 'Read ▾'}</span></div>${body}</div>`; }).join('');
+  return head + (L.length ? cards : `<div class="empty">${fbResp(cyc).length ? 'No responses match.' : 'No responses yet — they appear here the moment someone submits.'}</div>`);
+}
+
+/* ----- Tracking ----- */
+function fbTrackHTML(){
+  const cyc = FB.cycle; if(!cyc) return '<div class="empty">No feedback cycle yet.</div>'; const c = fbCycleOf(cyc) || {}; const cfg = fbCfg(); const open = fbIsOpen(c);
+  const pend = Math.max(0, (c.total||0) - (c.completed||0));
+  const top = `<div class="fb-stats"><div class="fb-stat"><b>${c.total||0}</b><span>people asked</span></div><div class="fb-stat"><b>${c.completed||0}</b><span>completed</span></div>
+    <div class="fb-stat"><b>${pend}</b><span>${open ? 'pending' : 'not submitted'}</span></div><div class="fb-stat"><b>${c.reminders||0}</b><span>reminders sent</span></div></div>
+    <div class="card" style="margin-bottom:14px"><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between"><div><b>${esc(c.label||'')}</b> · opened ${esc(fbDay(c.opensAt))} · ${open ? 'open until ' + esc(fbLastDay(c)) : 'closed ' + esc(fbDay(c.closedAt||c.closesAt))}
+      <div class="hint">Reminders go out automatically ${cfg.firstReminderDays} days after the questionnaire arrives, then every ${cfg.repeatDays} days, until each person submits.</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${open && pend ? `<button class="btn" onclick="fbRemind()">🔔 Remind everyone pending</button>` : ''}${open ? `<button class="btn ghost" onclick="fbCloseAsk()">Close cycle now</button>` : ''}</div></div>
+      <div class="fb-prog" style="margin-top:10px"><div class="fb-track"><i style="width:${c.total ? Math.round((c.completed||0)/c.total*100) : 0}%"></i></div></div></div>`;
+  if(!fbIsId()) return top + `<div class="fb-privacy"><span class="fb-lock">🛡️</span><div><b>Names are not shown to HR.</b> Tracking who has or hasn’t answered is kept apart from the answers, so it can never be matched to a response. The CEO and the COO see the per-person list; reminders reach everyone pending automatically.</div></div>`;
+  const S = fbSee('fbstatus', FBSTATUS).filter(s=>s.cycle===cyc).sort((a, b)=>(a.status==='Pending'?0:1) - (b.status==='Pending'?0:1) || pname(a.person).localeCompare(pname(b.person)));
+  return top + `<div class="card" style="padding:0;overflow:auto"><table class="tbl"><thead><tr><th>Person</th><th>Position</th><th>Status</th><th>Sent</th><th>Reminders</th><th>Submitted</th><th></th></tr></thead><tbody>
+    ${S.map(s=>`<tr><td><span class="fb-who">${av(P(s.person))}<b>${esc(pname(s.person))}</b></span></td><td>${esc(PEOPLE[s.person]?.sub||'')}</td>
+      <td><span class="badge ${s.status==='Completed'?'b-approved':s.status==='Pending'?'b-pending':'b-draft'}">${esc(s.status)}</span></td><td>${esc(dstr(s.sentAt))}</td>
+      <td>${(s.reminders||[]).length}${(s.reminders||[]).length ? ` <span class="hint">· last ${esc(dtstr(s.reminders[s.reminders.length-1].at))}</span>` : ''}</td><td>${s.completedAt ? esc(dtstr(s.completedAt)) : '—'}</td>
+      <td>${s.status==='Pending' && open ? `<button class="btn ghost" onclick="fbRemind('${s.person}')">Remind</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+}
+async function fbRemind(k){ try{ const n = await fbRpc('cc_fb_remind', {p_cycle:FB.cycle, p_person:k||null}); toast(n ? `Reminder sent to ${k ? first(k) : n + ' ' + (n===1?'person':'people')}` : 'Nobody is pending'); RENDER.feedback(); }catch(e){ toast(e.message); } }
+function fbCloseAsk(){ openModal('Close this feedback cycle?', `<p style="font-size:13.5px;line-height:1.6">Nobody will be able to submit after closing, and everyone still pending is marked “Not submitted”. Cycles close by themselves when the quarter ends.</p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="fbClose()">Close cycle</button></div>`); }
+async function fbClose(){ try{ await fbRpc('cc_fb_close', {p_cycle:FB.cycle}); closeModal(); toast('Feedback cycle closed'); RENDER.feedback(); }catch(e){ closeModal(); toast(e.message); } }
+
+/* ----- Compiled report ----- */
+function fbQuotesOf(cyc){ const R = fbRep(); const Q = fbQs(fbFormOf(cyc)); const out = [];
+  fbResp(cyc).forEach(a=>(R.notes[a.id]?.quotes||[]).forEach(qid=>{ const q = Q.find(x=>x.id===qid); const t = a.answers?.[qid]; if(q && t) out.push({rid:a.id, q:qid, section:q.secTitle, question:q.text, text:Array.isArray(t)?t.join(', '):t}); }));
+  return out; }
+function fbReportHTML(){
+  const cyc = FB.cycle; if(!cyc) return '<div class="empty">No feedback cycle yet.</div>'; const c = fbCycleOf(cyc) || {}; const form = fbFormOf(cyc); const R = fbRep();
+  const rep = fbSee('fbreport', FBREPORT).find(x=>x.cycle===cyc); const quotes = fbQuotesOf(cyc);
+  return `<div class="card" style="margin-bottom:14px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+      <div><b>${esc(c.label||'')} compiled report</b> <span class="badge ${rep?.filed?'b-approved':'b-draft'}">${rep?.filed ? 'Filed ' + esc(dstr(rep.filed.at)) : 'Draft'}</span>
+        <div class="hint">Anonymous: the report never names a respondent. ${rep?.filed ? `Filed in ${rep.filed.invited ?? ''} 201 files (folder: Quarterly Feedback).` : c.status==='Closed' ? 'Ready to file in each participant’s 201 file.' : 'It can be filed in the 201 files once the cycle closes.'}</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="hint" id="fbSaved" style="align-self:center">${esc(FB.saved)}</span><button class="btn" onclick="fbRepSave(true)">Save</button>
+        <button class="btn ghost" onclick="fbPrintReport('FR-${cyc}', true)">🖨 Print / PDF</button>
+        <button class="btn primary" onclick="fbFileAsk()" ${c.status==='Closed' ? '' : 'disabled title="Available once the cycle has closed"'}>🗂 ${rep?.filed ? 'File again' : 'File in 201 files'}</button></div></div></div>
+    <div class="grid" style="display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px" id="fbRepGrid">
+      <div>${(form.sections||[]).map(s=>`<div class="fb-sec"><h4>${esc(s.title)}</h4><label class="hint" for="fbsum-${s.id}">HR summary — themes, concerns and appreciation in this section</label>
+        <textarea id="fbsum-${s.id}" style="width:100%;min-height:90px;margin-top:6px;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:13px;background:var(--panel)" oninput="fbRep().summary['${s.id}']=this.value;fbRepChanged()">${esc(R.summary[s.id]||'')}</textarea>
+        ${quotes.filter(x=>x.section===s.title).map(x=>`<div class="fb-quote"><small>${esc(x.question)} · <a href="#" onclick="event.preventDefault();fbQuote('${x.rid}','${x.q}')">remove</a></small>“${esc(x.text)}”</div>`).join('')}</div>`).join('')}
+        <div class="fb-sec"><h4>Recommended actions</h4><textarea id="fbactions" style="width:100%;min-height:110px;margin-top:6px;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:13px;background:var(--panel)" oninput="fbRep().actions=this.value;fbRepChanged()">${esc(R.actions||'')}</textarea></div></div>
+      <div><div class="fb-sec"><h4>At a glance</h4>${fbTallyHTML(cyc, null, q=>q.type==='choice')}</div>
+        <div class="fb-sec"><h4>Training demand</h4>${fbTallyHTML(cyc, null, q=>q.type==='multi')}</div></div></div>
+    <style>@media (max-width:900px){#fbRepGrid{grid-template-columns:1fr!important}}</style>`;
+}
+function fbFileAsk(){ const c = fbCycleOf(FB.cycle)||{}; openModal('File the compiled report?', `<p style="font-size:13.5px;line-height:1.6">The ${esc(c.label||'')} compiled report — your summaries, recommended actions, the answer counts and the ⭐ quotes, <b>with no names</b> — will be filed in the 201 file of each of the ${c.total||0} people who were asked, in the folder <b>Quarterly Feedback</b>.</p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="fbFile()">File in 201 files</button></div>`); }
+async function fbFile(){ try{ if(FB.dirty) await fbRepSave(); else await fbRpc('cc_fb_report_save', {p_cycle:FB.cycle, p_report:fbRep()}); const n = await fbRpc('cc_fb_file201', {p_cycle:FB.cycle}); closeModal(); toast(`Filed in ${n} 201 files`); FB.rep = null; RENDER.feedback(); }catch(e){ closeModal(); toast(e.message); } }
+
+/* the filed (or working) report as a document */
+function fbReportDoc(repId, working){
+  const r = fbSee('fbreport', FBREPORT).find(x=>x.id===repId); const cyc = r?.cycle || String(repId).replace(/^FR-/, ''); const c = fbCycleOf(cyc) || {}; const form = fbFormOf(cyc);
+  const useWorking = working || !r?.filed; const R = useWorking && fbIsBoss() ? fbRep() : (r || {summary:{}, actions:''});
+  const tally = useWorking ? fbTally(cyc) : r.filed.tally || {}; const quotes = useWorking ? fbQuotesOf(cyc) : r.filed.quotes || [];
+  const responded = useWorking ? fbResp(cyc).length : r.filed.responded; const invited = useWorking ? c.total : r.filed.invited;
+  return {r, cyc, c, form, R, tally, quotes, responded, invited, label:r?.label || c.label || cyc};
+}
+function fbDocHTML(d){
+  return `<div class="fb-doc"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;border-bottom:2px solid #E39312;padding-bottom:10px;margin-bottom:14px">
+      <div><div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#E39312;font-weight:700">Cross Core OPC · Confidential</div><h2 style="font-size:20px;margin:4px 0 0">Quarterly Feedback — ${esc(d.label)}</h2><div style="font-size:12px;color:#666">Compiled report · anonymous · ${esc(String(d.responded ?? 0))} responses from ${esc(String(d.invited ?? 0))} people asked</div></div>
+      <div style="font-size:11.5px;color:#666;text-align:right">${d.r?.filed ? 'Filed ' + esc(fbDay(d.r.filed.at)) : 'Working draft · ' + esc(fbDay(nowISO()))}</div></div>
+    ${(d.form.sections||[]).map(s=>{ const sum = d.R.summary?.[s.id]; const qs = d.quotes.filter(x=>x.section===s.title); const tq = (s.questions||[]).filter(q=>d.tally[q.id]);
+      if(!sum && !qs.length && !tq.length) return '';
+      return `<h3 style="font-size:14.5px;margin:16px 0 6px;color:#141414">${esc(s.title)}</h3>${sum ? `<p style="font-size:13px;line-height:1.6;white-space:pre-wrap;margin:0 0 8px">${esc(sum)}</p>` : ''}
+        ${tq.map(q=>{ const T = d.tally[q.id]; const max = Math.max(1, ...Object.values(T)); return `<div style="margin:6px 0 10px"><div style="font-size:12px;font-weight:600;margin-bottom:4px">${esc(q.group ? q.group + ' — ' : '')}${esc(q.text)}</div>${Object.keys(T).map(x=>`<div style="display:grid;grid-template-columns:240px 1fr 34px;gap:8px;align-items:center;font-size:11.5px;margin-bottom:3px"><span>${esc(x)}</span><span style="height:8px;background:#F1EFE8;border-radius:8px;overflow:hidden;display:block"><i style="display:block;height:100%;width:${Math.round(T[x]/max*100)}%;background:#E39312"></i></span><b style="text-align:right">${T[x]}</b></div>`).join('')}</div>`; }).join('')}
+        ${qs.map(x=>`<div style="border-left:3px solid #E39312;background:#FBFAF7;padding:7px 10px;margin:0 0 6px;font-size:12.5px;line-height:1.5"><div style="font-size:10.5px;color:#888">${esc(x.question)}</div>“${esc(x.text)}”</div>`).join('')}`; }).join('')}
+    ${d.R.actions ? `<h3 style="font-size:14.5px;margin:18px 0 6px">Recommended actions</h3><p style="font-size:13px;line-height:1.6;white-space:pre-wrap">${esc(d.R.actions)}</p>` : ''}
+    <p style="font-size:10.5px;color:#888;margin-top:18px;border-top:1px solid #eee;padding-top:8px">This report is anonymous: it contains no respondent names, positions or submission times. Original identified submissions are kept for the CEO and the COO only.</p></div>`;
+}
+function fbReportView(repId){ const d = fbReportDoc(repId); if(!d.r && !fbIsBoss()) return toast('This report is not available to you');
+  openModal(`Quarterly Feedback — ${d.label}`, fbDocHTML(d) + `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn primary" onclick="fbPrintReport('${repId}')">🖨 Print / PDF</button></div>`, true); }
+function fbPrintReport(repId, working){ const d = fbReportDoc(repId, working);
+  const w = window.open('', '_blank'); if(!w) return toast('Allow pop-ups to print the report');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Quarterly-Feedback-${esc(d.label.replace(/\s+/g,'-'))}-compiled-report</title><style>body{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#141414;margin:32px;max-width:820px}@page{margin:16mm}</style></head><body>${fbDocHTML(d)}<script>setTimeout(()=>print(),300)<\/script></body></html>`);
+  w.document.close(); fbRpc('cc_fb_note_export', {p_cycle:d.cyc, p_kind:'compiled report (print/PDF)'}).catch(()=>{}); }
+
+/* ----- CSV export: HR's never contains names or times ----- */
+function fbExportCSV(){
+  const cyc = FB.cycle; if(!cyc) return; const c = fbCycleOf(cyc)||{}; const Q = fbQs(fbFormOf(cyc)); const id = fbIsId(); const R = fbRep();
+  const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const head = [...(id ? ['Name', 'Position', 'Submitted (PHT)'] : []), 'Response', ...Q.map(q=>(q.group ? q.group + ' — ' : '') + q.text), 'Tags', 'Compilation note'];
+  const rows = fbResp(cyc).map(a=>{ const w = id ? fbIdent(a.id) : null; return [...(id ? [w?.name || pname(w?.person), w?.position || '', fbWhen(w?.submittedAt)] : []), fbCode(a.id),
+    ...Q.map(q=>{ const v = a.answers?.[q.id]; return Array.isArray(v) ? v.join('; ') : v || ''; }), (R.notes[a.id]?.tags||[]).join(', '), R.notes[a.id]?.note || '']; });
+  const csv = '﻿' + [head, ...rows].map(r=>r.map(cell).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
+  a.download = `Quarterly-Feedback-${(c.label||cyc).replace(/\s+/g,'-')}-${id ? 'identified' : 'anonymous'}.csv`; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  fbRpc('cc_fb_note_export', {p_cycle:cyc, p_kind:id ? 'responses CSV (identified)' : 'responses CSV (anonymous)'}).catch(()=>{}); toast('CSV downloaded');
+}
+
+/* ----- Settings & audit log ----- */
+function fbSettingsHTML(){
+  const cfg = fbCfg(); const n = fbNextOpen(); const ppl = activePeople().filter(k=>!fbExecKeys().includes(k) && PEOPLE[k] && !['client','applicant'].includes(PEOPLE[k].role)).sort((a, b)=>pname(a).localeCompare(pname(b)));
+  const log = fbIsId() ? fbSee('fblog', FBLOG).slice().sort((a, b)=>String(b.at).localeCompare(String(a.at))).slice(0, 200) : [];
+  return `<div class="card" style="margin-bottom:14px"><h3 style="font-size:14px;margin-bottom:10px">Automatic schedule</h3>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+      <label><span class="hint">Quarterly Feedback</span><select id="fbcEnabled" class="fbc"><option value="1" ${cfg.enabled!==false?'selected':''}>On — runs every quarter</option><option value="0" ${cfg.enabled===false?'selected':''}>Paused</option></select></label>
+      <label><span class="hint">First quarter</span><select id="fbcStart" class="fbc">${(()=>{ const L = []; let d = new Date(); const cur = fbQuarter(d).id; const ids = new Set([fbStart()]);
+        for(let i=0;i<6;i++){ const m = new Date(d.getTime()+8*3600e3); ids.add(fbQuarter(new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth()+3*i, 15))).id); }
+        return [...ids].sort().map(id=>`<option value="${id}" ${id===fbStart()?'selected':''}>${id.replace(/^FQ-(\d{4})-Q(\d)$/,'Q$2 $1')}${id===cur?' (this quarter)':''}</option>`).join(''); })()}</select></label>
+      <label><span class="hint">Opens in</span><select id="fbcMonth" class="fbc">${[1,2,3].map(m=>`<option value="${m}" ${+cfg.openMonth===m?'selected':''}>${['1st','2nd','3rd (last)'][m-1]} month of the quarter</option>`).join('')}</select></label>
+      <label><span class="hint">On day</span><input id="fbcDay" class="fbc" type="number" min="1" max="28" value="${cfg.openDay}"></label>
+      <label><span class="hint">First reminder after (days)</span><input id="fbcFirst" class="fbc" type="number" min="1" max="30" value="${cfg.firstReminderDays}"></label>
+      <label><span class="hint">Then remind every (days)</span><input id="fbcRep" class="fbc" type="number" min="1" max="30" value="${cfg.repeatDays}"></label></div>
+    <p class="hint" style="margin-top:10px">Philippine time. Regular cycles stay open until the quarter ends.</p>
+    <h3 style="font-size:14px;margin:16px 0 6px">One-time baseline cycle</h3><p class="hint" style="margin-bottom:8px">An extra cycle outside the quarterly pattern — used to set a feedback baseline before the regular schedule.</p>
+    ${fbSpecials().map((s, i)=>`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px" class="fbcSp" data-id="${esc(s.id)}">
+      <label><span class="hint">Name</span><input class="fbcSpL" value="${esc(s.label)}" maxlength="60"></label>
+      <label><span class="hint">Opens on</span><input class="fbcSpO" type="date" value="${fbYmd(s.opensAt)}"></label>
+      <label><span class="hint">Last day to answer</span><input class="fbcSpC" type="date" value="${fbYmd(new Date(new Date(s.closesAt).getTime()-1000).toISOString())}"></label></div>`).join('') || '<p class="hint">None.</p>'}
+    <h3 style="font-size:14px;margin:16px 0 6px">Coming up</h3>${fbSchedule(5).map(x=>`<div class="list-row"><div style="flex:1"><b>${esc(x.label)}</b>${x.special ? ' <span class="badge b-scheduled">Baseline</span>' : ''}</div><span class="hint">${esc(fbDay(x.opensAt))} – ${esc(fbLastDay(x))}</span></div>`).join('')}
+    <h3 style="font-size:14px;margin:16px 0 6px">Not asked to answer</h3><p class="hint" style="margin-bottom:8px">The CEO and the COO are never asked. Tick anyone else who should be skipped (for example, someone on extended leave).</p>
+    <div class="fb-opts">${ppl.map(k=>{ const on = (cfg.exclude||[]).includes(k); return `<label class="fb-opt multi ${on?'on':''}"><input type="checkbox" class="fbcEx" value="${esc(k)}" ${on?'checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)"><span class="fb-dot"></span>${esc(pname(k))}</label>`; }).join('')}</div>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn primary" onclick="fbSaveCfg()">Save settings</button></div></div>
+    <div class="card" style="margin-bottom:14px"><h3 style="font-size:14px;margin-bottom:6px">The questionnaire</h3><p class="hint">“${esc(FB_FORM_DEFAULT.title)}” — ${(FB_FORM_DEFAULT.sections||[]).length} sections, ${fbQs(FB_FORM_DEFAULT).length} questions, from the official template. <a href="#" onclick="event.preventDefault();fbPreviewForm()">Preview it</a></p></div>
+    ${fbIsId() ? `<div class="card"><h3 style="font-size:14px;margin-bottom:6px">Audit log <span class="hint">· CEO and COO only</span></h3>${log.map(l=>`<div class="list-row"><div style="flex:1"><b>${esc(l.act)}</b>${l.person ? ' — ' + esc(pname(l.person)) : ''}${l.count!=null ? ` <span class="hint">(${esc(String(l.count))})</span>` : ''}<div class="hint">${esc(l.cycle || 'Settings')} · ${l.by==='system' ? 'automatic' : esc(pname(l.by))}</div></div><span class="hint">${esc(fbWhen(l.at))}</span></div>`).join('') || '<div class="empty">Nothing yet.</div>'}</div>` : ''}`;
+}
+async function fbSaveCfg(){ const g = id => el(id)?.value; try{
+  await fbRpc('cc_fb_set_cfg', {p_cfg:{enabled:g('fbcEnabled')==='1', startCycle:g('fbcStart'),
+    specials:[...document.querySelectorAll('.fbcSp')].map(r=>{ const o = r.querySelector('.fbcSpO').value, c = r.querySelector('.fbcSpC').value; if(!o || !c || c < o) throw new Error('Check the baseline dates — the last day must be on or after the opening day');
+      return {id:r.dataset.id, label:r.querySelector('.fbcSpL').value.trim() || r.dataset.id, opensAt:fbFromYmd(o), closesAt:fbFromYmd(c, 1)}; }), openMonth:+g('fbcMonth'), openDay:+g('fbcDay'), firstReminderDays:+g('fbcFirst'), repeatDays:+g('fbcRep'), exclude:[...document.querySelectorAll('.fbcEx:checked')].map(x=>x.value)}});
+  toast('Feedback settings saved'); RENDER.feedback(); }catch(e){ toast(e.message); } }
+function fbPreviewForm(){ openModal(FB_FORM_DEFAULT.title, `<p class="hint" style="margin-bottom:10px">${esc(FB_FORM_DEFAULT.objectives)}</p>${(FB_FORM_DEFAULT.sections||[]).map((s, i)=>`<div class="fb-sec"><h4><i>${i+1}</i>${esc(s.title)}</h4><p class="fb-intro">${esc(s.intro||'')}</p>${s.questions.map(q=>`<div class="fb-q"><label class="fb-qt">${esc(q.text)}${q.required?'<span class="fb-req">*</span>':''}</label>${q.options ? `<div class="hint">${q.options.map(esc).join(' · ')}</div>` : ''}</div>`).join('')}</div>`).join('')}`, true); }
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-04 · 1', id:'quarterly-feedback', type:'feature', modules:['t62_feedback.js'],
+  title:'Quarterly Feedback — automatic, private and anonymous to HR', audience:{groups:['all']},
+  text:'Every quarter your Quarterly Feedback and Development Form arrives in the portal by itself, with a pop-up and a notification. Reminders follow after 3 days until you submit. HR reviews answers without your name or position, and your responses are handled confidentially. Other employees and VAs never see your answers.',
+  portals:['All portals'], depts:[]}]);
+
 /* <<< OCT24 MODULES <<< */
 </script>
 </body>

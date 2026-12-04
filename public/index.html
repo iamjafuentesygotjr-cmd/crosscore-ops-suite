@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 2';
+const BUILD_ID = '2026-12-05 · 3';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -50207,7 +50207,8 @@ function lgwEnableList(){ const L = CLIENTS.filter(c=>!isEnded(c) && typeof lgIs
 
 /* This week: today's sourcing, the week so far, and every lead with what the tracker does not hold */
 function lgwWeekHTML(cid){
-  const cfg = lgwCfg(cid), W = lgwWeek(), leads = lgwLeads(cid), S = lgwStats(cid, W, leads), today = manilaDate(), T = S.daily.find(d=>d.day===today) || {consulting:0, speaking:0, total:0, weekday:true};
+  if(!LGW.weekSet){ LGW.weekSet = true; if([6, 0].includes(lgwDow(manilaDate()))) LGW.week = lgwWeek(lgwAddDays(lgwWeek().from, -1)).to; }   /* weekend: last week is the one being reported */
+  const cfg = lgwCfg(cid), W = LGW.week ? lgwWeek(LGW.week) : lgwWeek(), leads = lgwLeads(cid), S = lgwStats(cid, W, leads), today = manilaDate(), T = S.daily.find(d=>d.day===today) || {consulting:0, speaking:0, total:0, weekday:true};
   const can = lgwCanTeam(cid); const tgt = cfg.daily.consulting + cfg.daily.speaking;
   const box = (label, v, t, c) => `<div><span class="hint">${esc(label)}</span><div><b>${v}</b> <span class="hint">/ ${t}</span></div><small>${v >= t ? 'Target met ✓' : `${t - v} to go today`}</small><div class="lgw-pb"><i style="width:${Math.min(100, lgwPct(v, t))}%;background:${c}"></i></div></div>`;
   const q = LGW.q.trim().toLowerCase(); let L = leads.filter(l=>(LGW.icp==='all' || l.icp===LGW.icp) && (LGW.stage==='all' || l.engage===LGW.stage) && (!q || `${l.name} ${l.company} ${l.note}`.toLowerCase().includes(q)));
@@ -50216,8 +50217,9 @@ function lgwWeekHTML(cid){
   return `<h3 style="font-size:14px;margin:4px 0 8px">Today’s ICP sourcing <span class="hint">· ${esc(lgwDayName(today))} ${esc(lgwFmt(today, true))} · profiles added, not outreach</span></h3>
     <div class="lgw-today">${box('Consulting profiles', T.consulting, cfg.daily.consulting, LGW_C.consulting)}${box('Speaking Engagement profiles', T.speaking, cfg.daily.speaking, LGW_C.speaking)}${box('Total today', T.total, tgt, '#1D8A52')}
       <div><span class="hint">This week so far</span><div><b>${S.sourcing.total}</b> <span class="hint">/ ${S.sourcing.target}</span></div><small>${S.sourcing.pct}% · daily targets met ${S.sourcing.met}/${S.sourcing.daysCounted}</small></div></div>
-    <div class="lgw-bar"><span><b>Outreach this week</b> (${esc(W.label)}): ${S.out.all.requests}/${S.reqTarget} connection requests (Consulting ${S.out.consulting.requests}/${cfg.weekReq.consulting}, Speaking ${S.out.speaking.requests}/${cfg.weekReq.speaking}) · ${S.out.all.dms} DMs · ${S.out.all.ongoing} ongoing · ${S.out.all.good} good leads (target ${cfg.good.min}–${cfg.good.max}) · ${S.out.all.ready} ready</span>
-      <span style="display:flex;gap:8px;flex-wrap:wrap">${can ? `<button class="btn" onclick="lgwInboxOpen('${cid}')">📥 Update from LinkedIn inbox</button>` : ''}<button class="btn ghost" onclick="go('leads')">Open the lead tracker</button>${can ? `<button class="btn primary" onclick="lgwGenNow('${cid}')">Generate this week’s report now</button>` : ''}</span></div>
+    <div class="lgw-tools" style="margin-bottom:6px"><span class="hint">Outreach for</span><select onchange="LGW.week=this.value||null;RENDER.lgweekly()" aria-label="Week">${[0,1,2,3,4,5].map(i=>{ const w = lgwWeek(lgwAddDays(lgwWeek().from, -7*i)); return `<option value="${i?w.to:''}" ${(LGW.week||'')===(i?w.to:'')?'selected':''}>${i===0?'This week':i===1?'Last week':''} ${esc(w.label.replace('Week of ', ''))}</option>`; }).join('')}</select></div>
+    <div class="lgw-bar"><span><b>Outreach</b> (${esc(W.label)}): ${S.out.all.accepted} accepted · ${S.out.all.replies} replies · ${S.out.all.requests}/${S.reqTarget} connection requests (Consulting ${S.out.consulting.requests}/${cfg.weekReq.consulting}, Speaking ${S.out.speaking.requests}/${cfg.weekReq.speaking}) · ${S.out.all.dms} DMs · ${S.out.all.ongoing} ongoing · ${S.out.all.good} good leads (target ${cfg.good.min}–${cfg.good.max}) · ${S.out.all.ready} ready</span>
+      <span style="display:flex;gap:8px;flex-wrap:wrap">${can ? `<button class="btn" onclick="lgwInboxOpen('${cid}')">📥 Update from LinkedIn inbox</button>` : ''}<button class="btn ghost" onclick="go('leads')">Open the lead tracker</button>${can ? `<button class="btn primary" onclick="lgwGenNow('${cid}')">${LGW.week ? (LGWEEK.some(r=>r.id===lgwRid(cid, W)) ? 'Refresh this week’s report' : 'Generate the report for this week') : 'Generate this week’s report now'}</button>` : ''}</span></div>
     <div class="lgw-tools"><select onchange="LGW.icp=this.value;LGW.page=0;RENDER.lgweekly()" aria-label="ICP"><option value="all">Both ICPs</option>${LGW_ICPS.map(i=>`<option value="${i.id}" ${LGW.icp===i.id?'selected':''}>${i.name}</option>`).join('')}</select>
       <select onchange="LGW.stage=this.value;LGW.page=0;RENDER.lgweekly()" aria-label="Status"><option value="all">Every status</option>${LGW_ENGAGE.map(s=>`<option ${LGW.stage===s?'selected':''}>${s}</option>`).join('')}</select>
       <input type="search" placeholder="Search leads" value="${esc(LGW.q)}" oninput="LGW.q=this.value;LGW.page=0;clearTimeout(LGW.t);LGW.t=setTimeout(()=>RENDER.lgweekly(),300)" id="lgwQ"><span class="hint">${L.length} of ${leads.length} leads in the two ICP lists</span></div>
@@ -50231,8 +50233,16 @@ function lgwWeekHTML(cid){
       <td><input type="checkbox" ${l.ready?'checked':''} ${can && !(l.idx===8||l.idx===9)?'':'disabled'} onchange="lgwReady('${cid}','${id}',this.checked)" aria-label="Ready for client"></td>
       <td>${can ? `<input type="text" value="${esc(l.note)}" placeholder="Add a note" onchange="lgwMarkSet('${cid}','${id}',{note:this.value.slice(0,500)})" aria-label="VA note" id="lgwn-${id}">` : esc(l.note)}${l.lastMsg ? `<small>${esc(lgwFmt(lgwDay(l.lastMsg.at)))} · ${l.lastMsg.from==='prospect' ? 'they wrote' : 'Chan wrote'}: “${esc(String(l.lastMsg.text).slice(0, 90))}”</small>` : ''}${l.tnotes ? `<small>${esc(l.tnotes.slice(0, 120))}</small>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="10" class="hint">No leads yet in the Consulting and Speaking Engagement lists.</td></tr>'}</tbody></table></div>
     ${pages > 1 ? `<div class="lgw-tools" style="margin-top:8px"><button class="btn ghost" ${LGW.page?'':'disabled'} onclick="LGW.page--;RENDER.lgweekly()">‹ Previous</button><span class="hint">Page ${LGW.page+1} of ${pages}</span><button class="btn ghost" ${LGW.page<pages-1?'':'disabled'} onclick="LGW.page++;RENDER.lgweekly()">Next ›</button></div>` : ''}
+    ${lgwDataCheck(cid, leads)}
     <p class="hint" style="margin-top:8px">Connection status and progress come from the tracker. DM, conversation, good lead, ready and notes are kept in Ops Suite for the report. A good lead must have been contacted and have a conversation going.</p>`;
 }
+function lgwDataCheck(cid, leads){ const raw = lgwRaw(cid); const X = typeof lgIsExt==='function' && lgIsExt(cid) ? lgxState(cid) : null; const by = {};
+  raw.forEach(l=>{ const k = l.listName || l.list || '(no list)'; const b = by[k] = by[k] || {n:0, icp:lgwIcpOf(cid, l.list, l.listName), st:{}}; b.n++; b.st[l.status] = (b.st[l.status]||0) + 1; });
+  const marks = LGWMARK.filter(m=>m.client===cid); const withLog = marks.filter(m=>(m.log||[]).length).length;
+  return `<details class="card" style="margin-top:12px"><summary style="cursor:pointer;font-weight:600;font-size:13px">Data check — what the report is counting</summary>
+    <p class="hint" style="margin:8px 0">${X ? `Outreach Tracker read ${X.at ? esc(dtstr(new Date(X.at).toISOString())) : 'not yet'}${X.err ? ` · ⚠ ${esc(X.err)}` : ''} · ` : ''}${raw.length} leads in all lists · ${leads.length} in the report’s two ICP lists · ${marks.length} with report details (${withLog} with LinkedIn messages)</p>
+    <table class="lgw-mini"><thead><tr><th>List / category</th><th>Leads</th><th>Counted as</th><th>Statuses</th></tr></thead><tbody>${Object.entries(by).sort((a, b)=>b[1].n-a[1].n).map(([k, b])=>`<tr><td>${esc(k)}</td><td>${b.n}</td><td>${b.icp ? esc(LGW_ICPS.find(i=>i.id===b.icp)?.name) : '<span class="lgw-n">not in the report</span>'}</td><td class="hint">${Object.entries(b.st).map(([s, n])=>`${esc(s)} ${n}`).join(' · ')}</td></tr>`).join('')}</tbody></table>
+    <p class="hint" style="margin-top:6px">If Consulting shows 0, check that Chan’s consulting leads are in the list mapped to Consulting (Settings → ICP lists).</p></details>`; }
 async function lgwSetStatus(cid, id, status){ const L = lgwRaw(cid).find(x=>x.id===id); if(!L) return;
   await lgSetStatus(cid, L.key, status); const m = lgwMarkOf(cid, id); const rec = {to:status, idx:TRK_STATUSES.indexOf(status), at:nowISO(), src:'ops'};
   lgwMarkSet(cid, id, {hist:[...(m?.hist||[]), rec].slice(-30), last:status}); RENDER.lgweekly(); }
@@ -50242,7 +50252,7 @@ function lgwQualify(cid, id, on){ const l = lgwLeads(cid).find(x=>x.id===id); if
 function lgwReady(cid, id, on){ const l = lgwLeads(cid).find(x=>x.id===id); if(!l) return;
   if(on && !l.qualified && !l.ongoing){ toast('Mark the lead as a good lead (or in an ongoing conversation) before handing it to the client'); RENDER.lgweekly(); return; }
   lgwMarkSet(cid, id, {ready:on, readyAt:on ? nowISO() : null}); RENDER.lgweekly(); }
-async function lgwGenNow(cid){ LGW.busy = 'Generating the report — reading the tracker…'; RENDER.lgweekly(); try{ const R = await lgwGenerate(cid, lgwWeek()); if(R){ LGW.rid = R.id; LGW.tab = 'reports'; toast('Report generated — review it before publishing'); } }catch(e){ toast('⚠ ' + e.message); } LGW.busy = ''; RENDER.lgweekly(); }
+async function lgwGenNow(cid){ LGW.busy = 'Generating the report — reading the tracker…'; RENDER.lgweekly(); try{ const R = await lgwGenerate(cid, LGW.week ? lgwWeek(LGW.week) : lgwWeek()); if(R){ LGW.rid = R.id; LGW.tab = 'reports'; toast('Report generated — review it before publishing'); } }catch(e){ toast('⚠ ' + e.message); } LGW.busy = ''; RENDER.lgweekly(); }
 
 /* Weekly reports: review, edit, publish, comments */
 function lgwReportsHTML(cid){
@@ -50412,16 +50422,28 @@ function lgwInboxDraw(){
       <td><small class="${r.check?'lgw-w':''}">${esc(r.why||'')}</small></td></tr>`).join('')}</tbody></table></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn ghost" onclick="lgwInboxOpen(LGWI.cid)">Back</button><button class="btn primary" id="lgwiApply" onclick="lgwInboxApply()">Update ${n('match') + n('new')} lead${n('match')+n('new')===1?'':'s'}</button></div>`, true); }
 const lgwNoon = ymd => new Date(lgwStartUtc(ymd || manilaDate()) + 12*3600e3).toISOString();
+function lgwImportResult(cid){ const I = LGW.lastImport; if(!I) return;
+  const reps = I.refreshed.map(id=>LGWEEK.find(x=>x.id===id)).filter(Boolean);
+  const cnt = (k, v) => I.done.filter(d=>d[k]===v).length;
+  openModal('LinkedIn inbox — leads updated', `<p style="font-size:13.5px;line-height:1.6"><b>${I.upd}</b> lead${I.upd===1?'':'s'} updated${I.added ? `, ${I.added} added to the lists` : ''}: ${cnt('convo','Ongoing')} in conversation, ${cnt('convo','Not interested')} not interested, ${I.done.filter(d=>d.dm==='Sent' && !d.convo).length} DM sent (no reply yet).</p>
+    ${I.trkFail ? `<p class="hint" style="margin-top:6px">⚠ ${I.trkFail} status change${I.trkFail===1?'':'s'} could not be written to the Outreach Tracker right now — they are saved in the report and will show there; try again later to update the tracker too.</p>` : ''}
+    ${I.failed ? `<p class="hint" style="margin-top:6px">⚠ Not updated: ${I.missed.map(esc).join(', ')}</p>` : ''}
+    ${reps.length ? `<h4 style="font-size:13px;margin:12px 0 6px">Reports refreshed</h4>${reps.map(r=>{ const o = r.stats.out.all; const e = Object.fromEntries((r.stats.engage||[]).map(x=>[x.engage, x]));
+      return `<div class="list-row"><div style="flex:1"><b>${esc(r.label)}</b> <span class="badge ${r.status==='Published'?'b-pending':'b-draft'}">${r.status==='Published' ? 'Published — publish the update' : 'Draft'}</span>
+        <div class="hint">${o.requests} requests · ${o.accepted} accepted · ${o.dms} DMs · ${o.replies} replies · ${e['In conversation']?.all ?? o.ongoing} in conversation · ${e['DM sent — no reply yet']?.all ?? 0} DM sent, no reply · ${e['Not interested']?.all ?? 0} not interested</div></div>
+        <button class="btn" onclick="closeModal();LGW.tab='reports';LGW.rid='${r.id}';RENDER.lgweekly()">Open</button></div>`; }).join('')}` : ''}
+    <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn primary" onclick="closeModal()">Done</button></div>`); }
 async function lgwInboxApply(){
   const cid = LGWI.cid, R = LGWI.rows.filter(r=>r.on && r.lead && (r.lead!=='+new' || r.icp)); if(!R.length) return toast('Nothing selected');
-  const b = el('lgwiApply'); if(b){ b.disabled = true; b.textContent = 'Updating…'; } let upd = 0, added = 0, failed = 0;
+  const b = el('lgwiApply'); if(b){ b.disabled = true; b.textContent = 'Updating…'; } let upd = 0, added = 0, failed = 0, trkFail = 0; const weeks = new Set(), done = [], missed = [];
   for(const r of R){
     try{
       let L = r.lead==='+new' ? null : lgwRaw(cid).find(x=>x.id===r.lead);
       if(r.lead==='+new'){ const res = await lgAddLeads(cid, [{name:String(r.name).split(',')[0].replace(/…/g, '').trim(), note:'Added from the LinkedIn inbox'}], {list:(lgwCfg(cid).lists[r.icp]||[r.icp])[0], source:'LinkedIn inbox'});
         if(res?.skipped && lgIsExt(cid)) throw new Error('not added'); L = lgwRaw(cid).find(x=>res?.ids?.includes(x.id)) || lgwRaw(cid).find(x=>lgwNameScore(r.name, x.name) >= 95); if(!L) throw new Error('not found after adding'); added++; }
       const at = lgwNoon(r.date), want = TRK_STATUSES.indexOf(r.status), cur = L.idx, m = lgwMarkOf(cid, L.id) || {};
-      if(want > cur){ await lgSetStatus(cid, L.key, r.status); }
+      if(want > cur){ try{ await lgSetStatus(cid, L.key, r.status); }catch(e){ trkFail++; console.warn('tracker status', r.name, e.message); } }
+      weeks.add(lgwWeek(r.date || manilaDate()).to); done.push({name:L.name, date:r.date, st:r.status, convo:r.convo, dm:r.dm});
       const hist = [...(m.hist||[])], push = (to, idx) => { if(!hist.some(h=>h.idx===idx && h.at===at)) hist.push({to, idx, at, src:'inbox'}); };
       if(cur < 1 && want >= 1) push(want===1||want===2 ? r.status : 'Connection Request Sent', 1);
       if(cur < 3 && want >= 3) push('Connected', 3);
@@ -50431,8 +50453,15 @@ async function lgwInboxApply(){
       if(r.dm!=='Not sent' && (m.dm!=='Replied' || r.dm==='Replied')){ patch.dm = r.dm; if(r.from==='ziba' && r.kind!=='inmail') patch.dmAt = m.dmAt && m.dmAt < at ? m.dmAt : at; }
       if(r.convo && !(m.convo==='Not interested' && r.convo!=='Not interested')) patch.convo = r.convo;
       lgwMarkSet(cid, L.id, patch); upd++;
-    }catch(e){ failed++; console.warn('inbox update', r.name, e.message); }
+    }catch(e){ failed++; missed.push(r.name); console.warn('inbox update', r.name, e.message); }
   }
+  /* the weekly reports of those weeks are refreshed at once, so the new numbers show without another step */
+  const refreshed = [];
+  for(const to of [...weeks].sort()){ const W = lgwWeek(to); const ex = LGWEEK.find(x=>x.id===lgwRid(cid, W)); const isPast = W.to < manilaDate();
+    if(ex || isPast){ try{ const Rr = await lgwGenerate(cid, W); if(Rr) refreshed.push(Rr); }catch(e){ console.warn('refresh', to, e.message); } } }
+  LGW.lastImport = {at:nowISO(), upd, added, failed, trkFail, missed, done, refreshed:refreshed.map(x=>x.id)};
+  if(refreshed.length){ LGW.rid = refreshed[refreshed.length-1].id; }
+  lgwImportResult(cid); RENDER.lgweekly(); return;
   closeModal(); toast(`Updated ${upd} lead${upd===1?'':'s'}${added ? `, ${added} added to the lists` : ''}${failed ? ` · ${failed} could not be updated` : ''}. Open Weekly reports → ↻ Refresh numbers to update the report.`);
   RENDER.lgweekly();
 }
@@ -50472,7 +50501,7 @@ window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {lgweekly:{steps:[
   {id:'lgw-link', run:"lgwStudioSeed(); LGW.tab='link'; RENDER.lgweekly()", wait:800, focus:'#v-lgweekly .card', title:'One link for the client',
    say:'Create the client link once and send it. The client sees every weekly report, opens each LinkedIn profile and comments; comments reach the VA, the PM and the heads.'}]}});
 
-window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-05 · 2', id:'lg-weekly-inbox', type:'feature', modules:['t63_lgweekly.js'], tour:'lgweekly',
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-05 · 3', id:'lg-weekly-inbox', type:'feature', modules:['t63_lgweekly.js'], tour:'lgweekly',
   title:'Ziba’s weekly lead report: update leads from the LinkedIn inbox, and status totals for every week', audience:{people:['christian','tricia','paul','ja']},
   text:'Weekly Report → This week → “Update from LinkedIn inbox”: paste Ziba’s Messaging list (or load the file) and every conversation is matched to its lead. Chan confirms each change — connected, DM sent, replied, ongoing conversation or not interested — and it is saved on the lead (tracker status, DM, conversation and the actual message), dated with the message date so it counts in the right week. People who are not Chan’s leads (vendors pitching Ziba, InMail, ads) are left out. The report now separates leads who only received a connection request from those in real conversations, lists each lead’s last interaction, and shows the totals by status and a week-by-week table. The report is generated every Friday at 5 PM and Ziba reads it on her own link.',
   portals:['VA portal','Project manager portal','CEO · full access','COO portal'], depts:['Lead Generation'], steps:['Weekly Report → This week → Update from LinkedIn inbox → paste → Match to leads → check → Update.', 'Weekly reports → ↻ Refresh numbers → Publish update.']}]);

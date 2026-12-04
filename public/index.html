@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 4';
+const BUILD_ID = '2026-12-05 · 8';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -49934,7 +49934,7 @@ function lgwStats(cid, W, leads){
     consulting:leads.filter(l=>l.engage===e && l.icp==='consulting').length, speaking:leads.filter(l=>l.engage===e && l.icp==='speaking').length}));
   const statusTotals = TRK_STATUSES.map(s=>({status:s, all:leads.filter(l=>l.status===s).length, week:leads.filter(l=>l.status===s && touched(l)).length})).filter(x=>x.all);
   return {cfg:{daily:cfg.daily, weekReq:cfg.weekReq, good:cfg.good, followDays:cfg.followDays}, daily, sourcing, out:o, reqTarget, reqPct:lgwPct(o.all.requests, reqTarget),
-    acceptRate:lgwPct(o.all.accepted, o.all.requests), replyRate:lgwPct(o.all.replies, o.all.dms), goodPct:lgwPct(o.all.good, cfg.good.min),
+    acceptRate:lgwPct(o.all.accepted, o.all.requests), replyRate:lgwPct(o.all.replies, Math.max(o.all.dms, o.all.replies)), goodPct:lgwPct(o.all.good, cfg.good.min),
     qualRate:lgwPct(o.all.goodAll, o.all.contacted), readyRate:lgwPct(o.all.ready, o.all.goodAll || o.all.ready), stages, engage, statusTotals, totalLeads:leads.length, asOf:nowISO()};
 }
 /* which leads the report lists: everything that moved this week, plus every open conversation */
@@ -49995,7 +49995,8 @@ async function lgwAI(cid, R){
 
 /* ---------- generating, saving, publishing ---------- */
 const lgwRid = (cid, W) => `LW-${cid}-${W.to}`;
-const lgwReports = cid => LGWEEK.filter(r=>r.client===cid).sort((a, b)=>String(b.to).localeCompare(String(a.to)));
+const lgwShareId = R => R.period==='month' ? `PS-LGW-${R.client}-M${R.ym || String(R.to).slice(0, 7)}` : `PS-LGW-${R.client}-${R.to}`;
+const lgwReports = cid => LGWEEK.filter(r=>r.client===cid && r.period!=='month').sort((a, b)=>String(b.to).localeCompare(String(a.to)));
 function lgwTrend(cid, upto, cur){ const prev = lgwReports(cid).filter(r=>r.to < upto).slice(0, 7).reverse();
   const row = (to, S) => ({to, requests:S?.out?.all?.requests||0, sourced:S?.sourcing?.total||0, good:S?.out?.all?.good||0, dms:S?.out?.all?.dms||0, accepted:S?.out?.all?.accepted||0, replies:S?.out?.all?.replies||0,
     ongoing:S?.out?.all?.ongoing||0, pending:S?.out?.all?.pending||0, ready:S?.out?.all?.ready||0, total:S?.totalLeads||0});
@@ -50037,12 +50038,12 @@ async function lgwPublish(rid){
   try{
     if(lgwLive()){ recordChange(); const t0 = Date.now(); while(Date.now() - t0 < 10000){ await SYNC.flush?.(); if(!SYNC.pending?.has?.('lgweek|'+rid)) break; await new Promise(r=>setTimeout(r, 400)); }
       const {data, error} = await BACKEND.sb.rpc('cc_lgw_publish', {p_report:rid}); if(error) throw new Error(error.message); toast(data?.rev>1 ? 'Update published to the client' : 'Published to the client'); }
-    else { const sid = `PS-LGW-${R.client}-${R.to}`; let ps = PERFSHARE.find(x=>x.id===sid); const rev = (ps?.rev||0) + 1;
+    else { const sid = lgwShareId(R); let ps = PERFSHARE.find(x=>x.id===sid); const rev = (ps?.rev||0) + 1;
       const snap = {...JSON.parse(JSON.stringify(R)), kind:'lgweekly', publishedAt:nowISO(), rev}; ['internal','history','shareId','publishedAt0','publishedBy','pubRev','status'].forEach(k=>delete snap[k]);
-      const rec = {id:sid, client:R.client, kind:'Weekly lead generation', label:R.label, from:R.from, to:R.to, status:'Shared', rev, sharedAt:nowISO(), sharedBy:PERSON, by:R.va||PERSON, snap, report:rid};
+      const rec = {id:sid, client:R.client, kind:R.period==='month' ? 'Monthly lead generation' : 'Weekly lead generation', label:R.label, from:R.from, to:R.to, status:'Shared', rev, sharedAt:nowISO(), sharedBy:PERSON, by:R.va||PERSON, snap, report:rid};
       if(ps) Object.assign(ps, rec); else PERFSHARE.push(rec);
       Object.assign(R, {status:'Published', shareId:sid, publishedAt:nowISO(), publishedBy:PERSON, pubRev:rev, history:[...(R.history||[]), {at:nowISO(), by:PERSON, act:rev===1?'Published to the client':`Republished (update ${rev})`}]});
-      notify(lgwTeam(R.client).filter(k=>k!==PERSON), 'assignment', `📊 The weekly lead generation report for <b>${esc(cname(R.client))}</b> (${esc(R.label)}) was ${rev===1?'published':'updated'} to the client.`, {view:'lgweekly', arg:R.client, report:rid});
+      notify(lgwTeam(R.client).filter(k=>k!==PERSON), 'assignment', `📊 The ${R.period==='month'?'monthly':'weekly'} lead generation report for <b>${esc(cname(R.client))}</b> (${esc(R.label)}) was ${rev===1?'published':'updated'} to the client.`, {view:'lgweekly', arg:R.client, report:rid});
       recordChange(); toast(rev>1 ? 'Update published to the client' : 'Published to the client'); }
   }catch(e){ toast('⚠ ' + e.message); }
   LGW.busy = ''; RENDER.lgweekly();
@@ -50144,12 +50145,12 @@ try{ const _rr = rpReportHTML; rpReportHTML = function(snap){ if(snap?.kind==='l
 try{ const _rd = rpDraw; rpDraw = function(snap){ if(snap?.kind==='lgweekly') return; return _rd.apply(this, arguments); }; }catch(e){}
 
 /* ---------- menu, workspace, notifications ---------- */
-{ if(!NAV.some(n=>n.id==='lgweekly')){ const at = NAV.findIndex(n=>n.id==='leads'); NAV.splice(at>=0 ? at+1 : NAV.length, 0, {id:'lgweekly', name:'Weekly Lead Report', roles:ALLR,
+{ if(!NAV.some(n=>n.id==='lgweekly')){ const at = NAV.findIndex(n=>n.id==='leads'); NAV.splice(at>=0 ? at+1 : NAV.length, 0, {id:'lgweekly', name:'Lead Reports (weekly & monthly)', roles:ALLR,
     ico:'M3 3v18h18M7 15l4-4 3 3 5-6'}); } }
 { const _na = navAllowed; navAllowed = function(n){ if(n?.id==='lgweekly') return !['client','applicant'].includes(ROLE) && (lgwClients().length > 0 || isHead(PERSON)); return _na.apply(this, arguments); }; }
-try{ const w = XW.find(x=>x.k==='leads'); if(w && !w.tabs.some(t=>t[0]==='lgweekly')) w.tabs.splice(1, 0, ['lgweekly', 'Weekly Report']); }catch(e){}
+try{ const w = XW.find(x=>x.k==='leads'); if(w && !w.tabs.some(t=>t[0]==='lgweekly')) w.tabs.splice(1, 0, ['lgweekly', 'Weekly & Monthly Report']); }catch(e){}
 if(!el('v-lgweekly')){ const v = document.createElement('div'); v.id = 'v-lgweekly'; v.className = 'view'; (el('v-dashboard')||document.querySelector('.content .view'))?.after(v); }
-{ const _fl = followLink; followLink = function(link){ if(link?.view==='lgweekly'){ closeOverlays?.(); LGW.cid = link.arg || LGW.cid; if(link.report){ LGW.rid = link.report; LGW.tab = 'reports'; } go('lgweekly'); return; } return _fl.apply(this, arguments); }; }
+{ const _fl = followLink; followLink = function(link){ if(link?.view==='lgweekly'){ closeOverlays?.(); LGW.cid = link.arg || LGW.cid; if(link.report){ LGW.rid = link.report; LGW.tab = /^LM-/.test(link.report) ? 'monthly' : 'reports'; } go('lgweekly'); return; } return _fl.apply(this, arguments); }; }
 
 /* ---------- styles ---------- */
 if(!el('lgwStyle')){ const st = document.createElement('style'); st.id = 'lgwStyle'; st.textContent = `
@@ -50190,18 +50191,18 @@ if(!el('lgwStyle')){ const st = document.createElement('style'); st.id = 'lgwSty
 /* ---------- the team's page ---------- */
 RENDER.lgweekly = () => {
   const v = el('v-lgweekly'); if(!v) return; const C = lgwClients();
-  if(!C.length){ v.innerHTML = `<div class="page-head"><div><h2>Weekly Lead Report</h2><p>Daily ICP sourcing, LinkedIn outreach and the Friday client report.</p></div></div><div class="empty">${isHead(PERSON) ? 'No client has the weekly lead report switched on. Open a lead generation client below to switch it on.' : 'None of your clients has the weekly lead report yet.'}</div>${isHead(PERSON) ? lgwEnableList() : ''}`; return; }
+  if(!C.length){ v.innerHTML = `<div class="page-head"><div><h2>Lead Generation Reports</h2><p>Daily ICP sourcing, LinkedIn outreach and the Friday client report.</p></div></div><div class="empty">${isHead(PERSON) ? 'No client has the weekly lead report switched on. Open a lead generation client below to switch it on.' : 'None of your clients has the weekly lead report yet.'}</div>${isHead(PERSON) ? lgwEnableList() : ''}`; return; }
   if(!LGW.cid || !C.some(c=>c.id===LGW.cid)) LGW.cid = C[0].id; const cid = LGW.cid;
   if(typeof lgWatch==='function') lgWatch(cid);
-  const tabs = [['week', 'This week'], ['reports', 'Weekly reports'], ['link', 'Client link'], ...(lgwCanManage(cid) ? [['settings', 'Settings']] : [])];
+  const tabs = [['week', 'This week'], ['reports', 'Weekly reports'], ...(typeof lgwMonthlyHTML==='function' ? [['monthly', 'Monthly reports']] : []), ['link', 'Client link'], ...(lgwCanManage(cid) ? [['settings', 'Settings']] : [])];
   if(!tabs.some(t=>t[0]===LGW.tab)) LGW.tab = 'week';
   const X = typeof lgIsExt==='function' && lgIsExt(cid) ? lgxState(cid) : null;
-  v.innerHTML = `<div class="page-head"><div><h2>Weekly Lead Report</h2><p>Daily ICP sourcing, LinkedIn outreach and the Friday report for ${esc(cname(cid))}. VA: ${esc(pname(lgwCfg(cid).va)||'—')}.</p></div>
+  v.innerHTML = `<div class="page-head"><div><h2>Lead Generation Reports</h2><p>Daily ICP sourcing, LinkedIn outreach and the Friday report for ${esc(cname(cid))}. VA: ${esc(pname(lgwCfg(cid).va)||'—')}.</p></div>
       <div style="display:flex;gap:8px;align-items:center">${C.length > 1 ? `<select onchange="LGW.cid=this.value;LGW.rid=null;RENDER.lgweekly()" aria-label="Client">${C.map(c=>`<option value="${c.id}" ${c.id===cid?'selected':''}>${esc(c.name)}</option>`).join('')}</select>` : ''}</div></div>
     ${X?.err ? `<div class="lgw-bar"><span>⚠ The Outreach Tracker could not be read: ${esc(X.err)} — figures use the last data the portal received.</span><button class="btn ghost" onclick="lgxRefresh('${cid}',true)">Try again</button></div>` : ''}
     ${LGW.busy ? `<div class="lgw-bar"><span>${esc(LGW.busy)}</span></div>` : ''}
-    <div class="tabs">${tabs.map(([k, l])=>`<button class="tab ${LGW.tab===k?'on':''}" onclick="LGW.tab='${k}';RENDER.lgweekly()">${esc(l)}${k==='reports' && lgwReports(cid).some(r=>r.status!=='Published') ? ' <span class="badge b-new">1</span>' : ''}</button>`).join('')}</div>
-    <div>${({week:lgwWeekHTML, reports:lgwReportsHTML, link:lgwLinkHTML, settings:lgwSettingsHTML}[LGW.tab])(cid)}</div>`;
+    <div class="tabs">${tabs.map(([k, l])=>`<button class="tab ${LGW.tab===k?'on':''}" onclick="LGW.tab='${k}';RENDER.lgweekly()">${esc(l)}${k==='reports' && lgwReports(cid).some(r=>r.status!=='Published') ? ' <span class="badge b-new">1</span>' : ''}${k==='monthly' && typeof lgwMReports==='function' && lgwMReports(cid).some(r=>r.status!=='Published') ? ' <span class="badge b-new">1</span>' : ''}</button>`).join('')}</div>
+    <div>${({week:lgwWeekHTML, reports:lgwReportsHTML, monthly:typeof lgwMonthlyHTML==='function' ? lgwMonthlyHTML : lgwReportsHTML, link:lgwLinkHTML, settings:lgwSettingsHTML}[LGW.tab])(cid)}</div>`;
 };
 function lgwEnableList(){ const L = CLIENTS.filter(c=>!isEnded(c) && typeof lgIsLeadGen==='function' && lgIsLeadGen(c)); if(!L.length) return '';
   return `<div class="card" style="margin-top:14px">${L.map(c=>`<div class="list-row"><div style="flex:1"><b>${esc(c.name)}</b></div><button class="btn" onclick="lgwSaveCfg('${c.id}',{enabled:true});LGW.cid='${c.id}';RENDER.lgweekly()">Switch on</button></div>`).join('')}</div>`; }
@@ -50239,7 +50240,7 @@ function lgwWeekHTML(cid){
 }
 function lgwDataCheck(cid, leads){ const raw = lgwRaw(cid); const X = typeof lgIsExt==='function' && lgIsExt(cid) ? lgxState(cid) : null; const by = {};
   raw.forEach(l=>{ const k = l.listName || l.list || '(no list)'; const b = by[k] = by[k] || {n:0, icp:lgwIcpOf(cid, l.list, l.listName), st:{}}; b.n++; b.st[l.status] = (b.st[l.status]||0) + 1; });
-  const marks = LGWMARK.filter(m=>m.client===cid); const withLog = marks.filter(m=>(m.log||[]).length).length;
+  const marks = LGWMARK.filter(m=>m.client===cid && m.kind!=='handoff'); const withLog = marks.filter(m=>(m.log||[]).length).length;
   return `<details class="card" style="margin-top:12px"><summary style="cursor:pointer;font-weight:600;font-size:13px">Data check — what the report is counting</summary>
     <p class="hint" style="margin:8px 0">${X ? `Outreach Tracker read ${X.at ? esc(dtstr(new Date(X.at).toISOString())) : 'not yet'}${X.err ? ` · ⚠ ${esc(X.err)}` : ''} · ` : ''}${raw.length} leads in all lists · ${leads.length} in the report’s two ICP lists · ${marks.length} with report details (${withLog} with LinkedIn messages)</p>
     <table class="lgw-mini"><thead><tr><th>List / category</th><th>Leads</th><th>Counted as</th><th>Statuses</th></tr></thead><tbody>${Object.entries(by).sort((a, b)=>b[1].n-a[1].n).map(([k, b])=>`<tr><td>${esc(k)}</td><td>${b.n}</td><td>${b.icp ? esc(LGW_ICPS.find(i=>i.id===b.icp)?.name) : '<span class="lgw-n">not in the report</span>'}</td><td class="hint">${Object.entries(b.st).map(([s, n])=>`${esc(s)} ${n}`).join(' · ')}</td></tr>`).join('')}</tbody></table>
@@ -50256,14 +50257,14 @@ function lgwReady(cid, id, on){ const l = lgwLeads(cid).find(x=>x.id===id); if(!
 async function lgwGenNow(cid){ LGW.busy = 'Generating the report — reading the tracker…'; RENDER.lgweekly(); try{ const R = await lgwGenerate(cid, LGW.week ? lgwWeek(LGW.week) : lgwWeek()); if(R){ LGW.rid = R.id; LGW.tab = 'reports'; toast('Report generated — review it before publishing'); } }catch(e){ toast('⚠ ' + e.message); } LGW.busy = ''; RENDER.lgweekly(); }
 
 /* Weekly reports: review, edit, publish, comments */
-function lgwReportsHTML(cid){
-  const R = lgwReports(cid); if(!R.length) return `<div class="empty">No weekly report yet. The first one is generated on Friday at 5 PM (Philippine time) — or click “Generate this week’s report now” on This week.</div>`;
+function lgwReportsHTML(cid, opt){
+  const R = opt?.list || lgwReports(cid); if(!R.length) return opt?.empty || `<div class="empty">No weekly report yet. The first one is generated on Friday at 5 PM (Philippine time) — or click “Generate this week’s report now” on This week.</div>`;
   if(!LGW.rid || !R.some(r=>r.id===LGW.rid)) LGW.rid = R[0].id; const r = R.find(x=>x.id===LGW.rid); const can = lgwCanTeam(cid);
   const ps = r.shareId ? PERFSHARE.find(x=>x.id===r.shareId) : null; const msgs = r.shareId ? CBMSG.filter(m=>m.item==='report:'+r.shareId).sort((a, b)=>String(a.at).localeCompare(String(b.at))) : [];
   const edit = LGW.edit===r.id && can; const f = r.findings || {answers:[], good:[], improve:[], recs:[]};
   const changed = r.status==='Published' && r.publishedAt && (r.history||[]).some(h=>h.at > r.publishedAt && /refreshed|edited/i.test(h.act));
   return `<div style="display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px" id="lgwRepGrid">
-    <div class="card" style="padding:8px;align-self:start">${R.map(x=>`<button class="list-row" style="width:100%;text-align:left;border:0;background:${x.id===r.id?'var(--panel-2)':'transparent'};border-radius:10px;cursor:pointer" onclick="LGW.rid='${x.id}';LGW.edit=null;RENDER.lgweekly()"><div style="flex:1"><b style="font-size:12.5px">${esc(x.label.replace('Week of ', ''))}</b><div class="hint">${x.stats?.out?.all?.requests ?? 0} requests · ${x.stats?.out?.all?.good ?? 0} good leads</div></div><span class="badge ${x.status==='Published'?'b-approved':'b-draft'}">${x.status==='Published'?'Published':'Draft'}</span></button>`).join('')}</div>
+    <div class="card" style="padding:8px;align-self:start">${R.map(x=>`<button class="list-row" style="width:100%;text-align:left;border:0;background:${x.id===r.id?'var(--panel-2)':'transparent'};border-radius:10px;cursor:pointer" onclick="LGW.rid='${x.id}';LGW.edit=null;RENDER.lgweekly()"><div style="flex:1"><b style="font-size:12.5px">${esc(String(x.label||'').replace('Week of ', ''))}</b><div class="hint">${x.stats?.out?.all?.requests ?? 0} requests · ${x.stats?.out?.all?.good ?? 0} good leads</div></div><span class="badge ${x.status==='Published'?'b-approved':'b-draft'}">${x.status==='Published'?'Published':'Draft'}</span></button>`).join('')}</div>
     <div>
       <div class="lgw-bar"><div><b>${esc(r.label)}</b> · <span class="badge ${r.status==='Published'?'b-approved':'b-draft'}">${r.status==='Published' ? `Published${(r.pubRev||1)>1?` · update ${r.pubRev}`:''}` : 'Draft — review before publishing'}</span>
           <div class="hint">Generated ${esc(r.generatedBy==='auto' ? 'automatically' : 'by ' + pname(r.generatedBy))} ${esc(dtstr(r.generatedAt))}${r.publishedAt ? ` · published ${esc(dtstr(r.publishedAt))} by ${esc(pname(r.publishedBy))}` : ''}${changed ? ' · <b>changed since publishing</b>' : ''}</div></div>
@@ -50282,9 +50283,9 @@ function lgwReportsHTML(cid){
     </div></div><style>@media (max-width:1000px){#lgwRepGrid{grid-template-columns:1fr!important}}</style>`;
 }
 async function lgwRefresh(rid){ const r = LGWEEK.find(x=>x.id===rid); if(!r) return; LGW.busy = 'Refreshing the numbers…'; RENDER.lgweekly();
-  try{ await lgwGenerate(r.client, lgwWeek(r.to)); toast('Numbers refreshed' + (r.findingsEdited || r.aiEdited ? ' — your edited analysis was kept' : '')); }catch(e){ toast('⚠ ' + e.message); } LGW.busy = ''; RENDER.lgweekly(); }
+  try{ if(r.period==='month') await lgwGenMonth(r.client, r.ym); else await lgwGenerate(r.client, lgwWeek(r.to)); toast('Numbers refreshed' + (r.findingsEdited || r.aiEdited ? ' — your edited analysis was kept' : '')); }catch(e){ toast('⚠ ' + e.message); } LGW.busy = ''; RENDER.lgweekly(); }
 async function lgwRewrite(rid){ const r = LGWEEK.find(x=>x.id===rid); if(!r) return; LGW.busy = 'Rewriting the analysis…'; RENDER.lgweekly();
-  try{ await lgwGenerate(r.client, lgwWeek(r.to), {rewrite:true}); toast(r.ai?.ok ? 'Analysis rewritten' : 'Data-based analysis rewritten — AI: ' + (r.ai?.note||'not available')); }catch(e){ toast('⚠ ' + e.message); } LGW.busy = ''; RENDER.lgweekly(); }
+  try{ if(r.period==='month') await lgwGenMonth(r.client, r.ym, {rewrite:true}); else await lgwGenerate(r.client, lgwWeek(r.to), {rewrite:true}); toast(r.ai?.ok ? 'Analysis rewritten' : 'Data-based analysis rewritten — AI: ' + (r.ai?.note||'not available')); }catch(e){ toast('⚠ ' + e.message); } LGW.busy = ''; RENDER.lgweekly(); }
 function lgwSaveEdits(rid){ const r = LGWEEK.find(x=>x.id===rid); if(!r) return; const f = r.findings || {answers:[]};
   const ai = el('lgwAiTxt')?.value.trim() || ''; if(ai !== (r.ai?.text||'')){ r.ai = {...(r.ai||{}), text:ai, ok:!!ai, at:nowISO()}; r.aiEdited = true; }
   document.querySelectorAll('.lgwAns').forEach(t=>{ const i = +t.dataset.i; if(f.answers[i] && f.answers[i].a !== t.value.trim()){ f.answers[i].a = t.value.trim(); r.findingsEdited = true; } });
@@ -50295,7 +50296,7 @@ function lgwPublishAsk(rid){ const r = LGWEEK.find(x=>x.id===rid); if(!r) return
   confirmModal(r.status==='Published' ? 'Publish the update?' : 'Publish to the client?', `<p style="font-size:13.5px;line-height:1.6">${esc(cname(r.client))} will see this report — the numbers, graphs, every lead with its LinkedIn link, the analysis${r.vaNote?' and your note':''} — on their report link, together with earlier weeks.</p>
     ${url ? '' : '<p class="hint" style="margin-top:8px">There is no client link yet: after publishing, open the Client link tab and copy it for the client.</p>'}`, r.status==='Published' ? 'Publish update' : 'Publish', ()=>lgwPublish(rid)); }
 function lgwPrint(rid){ const r = LGWEEK.find(x=>x.id===rid); if(!r) return; const w = window.open('', '_blank'); if(!w) return toast('Allow pop-ups to save the PDF');
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc((r.clientName||'').split('·')[0].trim())} weekly lead generation report ${esc(r.to)}</title><style>${el('lgwStyle').textContent}body{font-family:Inter,system-ui,sans-serif;margin:24px;color:#141414}@page{margin:12mm}</style></head><body>${lgwDocHTML(r, 'client')}<script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); }
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc((r.clientName||'').split('·')[0].trim())} ${r.period==='month'?'monthly':'weekly'} lead generation report ${esc(r.period==='month' ? r.label : r.to)}</title><style>${el('lgwStyle').textContent}body{font-family:Inter,system-ui,sans-serif;margin:24px;color:#141414}@page{margin:12mm}</style></head><body>${lgwDocHTML(r, 'client')}<script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); }
 
 /* Client link */
 function lgwLinkHTML(cid){ const url = lgwLinkUrl(cid); const rec = LGWLINK.find(x=>x.client===cid); const l = rec && CBLINKS.find(x=>x.id===rec.link); const pub = lgwReports(cid).filter(r=>r.status==='Published').length;
@@ -50591,6 +50592,422 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-05 · 4', 
   title:'Ziba’s weekly lead report: update leads from LinkedIn screenshots, and status totals for every week', audience:{people:['christian','tricia','paul','ja']},
   text:'Weekly Report → This week → “Update from LinkedIn screenshots”: paste (Ctrl+V), drop or upload screenshots of Ziba’s LinkedIn Messaging — PNG, JPG, PDF, several at once — and every conversation is read, and is matched to its lead. Chan confirms each change — connected, DM sent, replied, ongoing conversation or not interested — and it is saved on the lead (tracker status, DM, conversation and the actual message), dated with the message date so it counts in the right week. People who are not Chan’s leads (vendors pitching Ziba, InMail, ads) are left out. The report now separates leads who only received a connection request from those in real conversations, lists each lead’s last interaction, and shows the totals by status and a week-by-week table. The report is generated every Friday at 5 PM and Ziba reads it on her own link.',
   portals:['VA portal','Project manager portal','CEO · full access','COO portal'], depts:['Lead Generation'], steps:['Weekly Report → This week → Update from LinkedIn screenshots → paste or upload the screenshots → Match to leads → check → Update.', 'The week’s report refreshes by itself → Publish update.']}]);
+
+/* ===== t64_relvideo — What's New: the walkthrough video (MP4) works every time, and can be posted to group chats =====
+   Fixes:
+   • the AI voice no longer stops the video — if the voice service fails or is not set up, the video is made with captions and a soft chime track
+   • file size kept under 40 MB (bit rate set from the video length) so it uploads to Supabase and plays on phones
+   • H.264 MP4 is chosen first (plays on iPhone, Android, Windows, Mac); WebM only when the browser cannot record MP4
+   • if the private "release-media" storage is missing, files are kept in the portal's file storage instead (no new SQL)
+   New: 💬 Send to group chat — posts the announcement and the video into the team group chats you pick. */
+
+/* 1. the AI voice never stops the video */
+{ const _tts = relTts;
+  relTts = async function(text){ try{ return await _tts(text); }catch(e){ REL.ttsWarn = String(e?.message||e||'AI voice failed'); console.warn('AI voice skipped:', REL.ttsWarn); return null; } }; }
+
+/* 2. H.264 MP4 first */
+relMime = function(){ const L = ['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.4D4028,mp4a.40.2','video/mp4;codecs=avc1.42E028,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4;codecs=avc1,opus','video/mp4;codecs=avc1',
+    'video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  return L.find(m=>window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || ''; };
+
+/* 3. storage: "release-media" when it exists, otherwise the portal's file storage (relmedia/…) */
+{ const _put = RELAPI.put, _get = RELAPI.get;
+  RELAPI.put = async function(path, blob, type){ try{ return await _put.call(this, path, blob, type); }
+    catch(e){ if(!this.live()) throw e; const {error} = await BACKEND.sb.storage.from('cc-files').upload('relmedia/' + path, blob, {contentType:type, upsert:true}); if(error) throw new Error('Upload failed: ' + error.message + ' (first try: ' + e.message + ')'); } };
+  RELAPI.get = async function(path){ try{ return await _get.call(this, path); }
+    catch(e){ if(!this.live()) throw e; const {data, error} = await BACKEND.sb.storage.from('cc-files').download('relmedia/' + path); if(error) throw e; return data; } }; }
+
+/* 4. the walkthrough video */
+const REL_MAX_MB = 40;
+function relBitrate(total){ return Math.round(Math.max(0.8e6, Math.min(5e6, (REL_MAX_MB*1048576*8*0.88)/Math.max(10, total) - 128000))); }
+function relChime(AC, dest, at, hi){ try{ [0, .09].forEach((d, n)=>{ const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.value = (hi ? 880 : 660) * (n ? 1.5 : 1);
+    g.gain.setValueAtTime(0, at + d); g.gain.linearRampToValueAtTime(0.09, at + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0005, at + d + 0.9); o.connect(g); g.connect(dest); o.start(at + d); o.stop(at + d + 1); }); }catch(e){} }
+function relPad(AC, dest, at, len){ try{ const g = AC.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.018, at + 2); g.gain.setValueAtTime(0.018, at + Math.max(2, len - 2)); g.gain.linearRampToValueAtTime(0, at + len); g.connect(dest);
+    [220, 277.18, 329.63].forEach(f=>{ const o = AC.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.connect(g); o.start(at); o.stop(at + len + .1); }); }catch(e){} }
+relMakeVideo = async function(id){ const r = relOf(id); if(!r || r.status==='published' || REL.busy) return; const prog = m => { REL.busy = m; relRefresh(); };
+  const mime = relMime(); if(!mime) return toast('This browser cannot record video — use Chrome or Edge on a computer');
+  let ov = null, AC = null; REL.ttsWarn = ''; REL.lastError = '';
+  try{ prog('Opening the studio (demo data)…'); const caps = await relCaptureAll(r, prog);
+    const segs = [{kind:'intro', say:`What's new in Ops Suite. ${r.title}.`}, ...caps.map((c, i)=>({kind:'step', i, of:caps.length, cap:c, say:c.say})), {kind:'outro', say:`That's everything in this update. If you have questions, message System Ops Support.`}];
+    let voice = null; for(let i=0;i<segs.length;i++){ prog(`AI voice-over ${i+1} of ${segs.length}…`); const a = await relTts(segs[i].say); if(a?.b64){ segs[i].audio = a; voice = a.voice || 'AI voice'; } else if(REL.ttsWarn) break; }
+    AC = new (window.AudioContext || window.webkitAudioContext)(); await AC.resume?.(); const dest = AC.createMediaStreamDestination();
+    for(const s of segs){ if(s.audio){ try{ const bin = Uint8Array.from(atob(s.audio.b64), ch=>ch.charCodeAt(0)); s.buf = await AC.decodeAudioData(bin.buffer.slice(0)); }catch(e){ s.buf = null; } }
+      const words = String(s.say||'').split(/\s+/).length; s.dur = Math.max(s.kind==='step' ? 5.2 : 3.6, (s.buf?.duration||0) + 0.9, s.buf ? 0 : Math.min(12, words/2.6 + 1.2)); }   /* captions only: time to read */
+    if(!segs.some(s=>s.buf)) voice = null;
+    let t = 0.4; segs.forEach(s=>{ s.t0 = t; t += s.dur; }); const total = t + 0.5, vbps = relBitrate(total);
+    const cv = document.createElement('canvas'); cv.width = 1920; cv.height = 1080; const x = cv.getContext('2d');
+    ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;z-index:99;background:rgba(10,7,4,.86);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;font:600 14px Inter,sans-serif';
+    cv.style.cssText = 'width:min(80vw,960px);aspect-ratio:16/9;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.5)'; ov.appendChild(cv); const info = document.createElement('div'); ov.appendChild(info); document.body.appendChild(ov);
+    relFrame(x, segs, 0, r);
+    const vt = cv.captureStream(30).getVideoTracks()[0], stream = new MediaStream([vt, ...dest.stream.getAudioTracks()]);   /* always an audio track: voice, or chimes */
+    const rec = new MediaRecorder(stream, {mimeType:mime, videoBitsPerSecond:vbps, audioBitsPerSecond:128000}), chunks = []; rec.ondataavailable = e=>{ if(e.data.size) chunks.push(e.data); };
+    let recErr = null; rec.onerror = e=>{ recErr = e.error || new Error('the recorder stopped'); };
+    const done = new Promise(res=>rec.onstop = res); const start = AC.currentTime + 0.25;
+    segs.forEach(s=>{ if(s.buf){ const src = AC.createBufferSource(); src.buffer = s.buf; src.connect(dest); src.start(start + s.t0 + 0.35); } else if(!voice) relChime(AC, dest, start + s.t0 + 0.1, s.kind!=='step'); });
+    if(!voice) relPad(AC, dest, start, total);
+    rec.start(1000); let raf = 0, last = -1;
+    await new Promise(resolve=>{ const tick = () => { if(recErr){ resolve(); return; } const now = AC.currentTime - start; if(now >= total){ resolve(); return; } if(now >= 0 && Math.abs(now - last) > 1/60){ last = now; relFrame(x, segs, now, r); info.textContent = `Recording the walkthrough… ${Math.floor(now)} / ${Math.ceil(total)} s — keep this tab open`; } raf = requestAnimationFrame(tick); };
+      raf = requestAnimationFrame(tick); const iv = setInterval(()=>{ const now = AC.currentTime - start; if(document.hidden) relFrame(x, segs, Math.max(0, now), r); if(now >= total || recErr){ clearInterval(iv); resolve(); } }, 33); });
+    cancelAnimationFrame(raf); if(rec.state!=='inactive') rec.stop(); await done; vt.stop();
+    if(recErr) throw new Error('recording stopped: ' + (recErr.message||recErr));
+    const type = mime.split(';')[0], blob = new Blob(chunks, {type}); prog('Checking the video plays…');
+    if(blob.size > 49*1048576) throw new Error(`the file is ${(blob.size/1048576).toFixed(0)} MB — over the 50 MB upload limit. Split the walkthrough into fewer steps.`);
+    const vf = await relVerify(blob, total, false); if(!vf.ok) throw new Error('Video check failed: ' + vf.why);
+    const ext = type==='video/mp4' ? 'mp4' : 'webm', file = `OpsSuite_WhatsNew_${(r.version||'').replace(/[^\w.\-]+/g,'')}_${manilaDate()}.${ext}`.replace(/__+/g, '_'), path = `${r.id}/walkthrough-${Date.now()}.${ext}`;
+    prog(`Uploading the video (${(blob.size/1048576).toFixed(1)} MB)…`); await RELAPI.put(path, blob, type);
+    const h264 = /avc1/.test(mime) ? true : (type==='video/mp4' ? null : false);
+    r.media = {...(r.media||{}), video:{path, file, size:blob.size, mime:type, codec:mime, h264, duration:vf.duration, w:1920, h:1080, voice:voice||null, voiceNote:voice ? '' : (REL.ttsWarn || 'AI voice not set up'), steps:caps.length, verified:true, verifiedAt:nowISO(), mp4:type==='video/mp4'}};
+    r.history = [...(r.history||[]), {at:nowISO(), by:PERSON, act:`walkthrough video generated and verified (${Math.round(vf.duration)} s, ${(blob.size/1048576).toFixed(1)} MB, ${ext.toUpperCase()}${voice?', AI voice':', captions + chime'})`}]; upsertRel(r);
+    REL.blobs = REL.blobs || {}; if(!RELAPI.live()) REL.blobs[path] = blob; REL.lastVideo = {id:r.id, blob};
+    toast(`🎬 Walkthrough video ready — ${ext.toUpperCase()}, ${Math.round(vf.duration)} s${voice ? ', AI voice' : ' · captions only (' + (REL.ttsWarn ? 'AI voice failed: ' + REL.ttsWarn : 'AI voice not set up') + ')'}`); }
+  catch(e){ REL.lastError = String(e?.stack||e); toast('⚠ Video failed: ' + (e.message||e)); console.warn(e); }
+  finally{ ov?.remove(); try{ AC?.close(); }catch(e){} REL.busy = ''; relRefresh(); } };
+
+/* the video card: what it is, and the group-chat button */
+{ const _mh = relMediaHTML;
+  relMediaHTML = function(r){ let h = _mh(r); const v = r.media?.video;
+    if(v?.verified){ const note = v.voice ? '' : `<div class="hint" style="margin-top:4px">🔇 No AI voice in this video — captions and a soft chime instead${v.voiceNote ? ` (${esc(v.voiceNote)})` : ''}. Set it up in <a href="#" onclick="relTtsSettings();return false">🎙 Voice settings</a>, then regenerate.</div>`;
+      const fmt = v.h264===false ? `<div class="hint">⚠ This browser saved WebM, not MP4 — it plays in Chrome, Edge and Android, but not on older iPhones. Generate it again in Chrome or Edge for an MP4.</div>` : '';
+      h += note + fmt; }
+    if(REL.lastError && !REL.busy) h += `<div class="hint" style="margin-top:6px;color:var(--danger,#b42318)">Last attempt failed: ${esc(String(REL.lastError).split('\n')[0])}</div>`;
+    if(relAdmin()) h += `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="relGcBtn" onclick="relGcOpen('${r.id}')">💬 Send to group chat</button>${(r.gcPosts||[]).length ? `<span class="hint" style="align-self:center">Posted to ${uniq(r.gcPosts.map(g=>g.chat)).map(c=>esc(chatTitle(CHATS.find(x=>x.id===c)||{name:c}))).join(', ')}</span>` : ''}</div>`;
+    return h; }; }
+
+/* 5. 💬 send the announcement (and the video) to group chats */
+function relGcChats(){ return CHATS.filter(c=>c.kind==='group' && !c.archived && (c.members||[]).length && ((c.members||[]).includes(PERSON) || relAdmin())).sort((a, b)=>chatTitle(a).localeCompare(chatTitle(b))); }
+function relGcOpen(id){ const r = relOf(id); if(!r || !relAdmin()) return; const v = r.media?.video?.verified ? r.media.video : null, C = relGcChats(), prev = new Set((r.gcPosts||[]).map(g=>g.chat));
+  if(!C.length) return toast('No team group chats found');
+  openModal('💬 Send to group chat', `<div class="hint" style="margin-bottom:8px">Posts this update into the team group chats you pick${v ? ', with the walkthrough video attached' : ''}. Client group chats are never offered.</div>
+    <div class="rec-pick" id="relGcList" style="max-height:220px;overflow:auto">${C.map(c=>`<label><input type="checkbox" class="relGc" value="${esc(c.id)}"> ${esc(chatTitle(c))} <span class="hint">· ${(c.members||[]).length}${prev.has(c.id) ? ' · already posted' : ''}</span></label>`).join('')}</div>
+    ${v ? `<label style="display:block;margin:10px 0"><input type="checkbox" id="relGcVid" checked> Attach the walkthrough video (${esc(v.file)} · ${(v.size/1048576).toFixed(1)} MB)</label>` : `<div class="hint" style="margin:10px 0">No verified video yet — only the text will be posted. Generate the video first if you want it in the chat.</div>`}
+    <div class="field"><label>Message</label><textarea id="relGcText" rows="9" style="width:100%">${esc(relGcText(r))}</textarea></div>
+    <div id="relGcProg" class="hint"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" id="relGcSend" onclick="relGcSend('${r.id}')">Send</button></div>`); }
+function relGcText(r){ return relMessage(r).replace(/\n🖼 \d+ screenshots? attached/, '').replace(/^For: .*\n/m, '') + `\n\nFull details: What's New in Ops Suite.`; }
+async function relGcSend(id){ const r = relOf(id); if(!r || !relAdmin()) return; const ids = [...document.querySelectorAll('.relGc:checked')].map(x=>x.value), text = (el('relGcText')?.value||'').trim(), withVid = !!el('relGcVid')?.checked && r.media?.video?.verified;
+  if(!ids.length) return toast('Pick at least one group chat'); if(!text) return toast('The message is empty');
+  const b = el('relGcSend'), pr = m => { const n = el('relGcProg'); if(n) n.textContent = m; }; if(b){ b.disabled = true; b.textContent = 'Sending…'; }
+  let blob = null; const v = r.media?.video;
+  try{ if(withVid){ pr('Getting the video…'); blob = REL.lastVideo?.id===r.id ? REL.lastVideo.blob : await RELAPI.get(v.path); }
+    const done = [];
+    for(const cid of ids){ const c = CHATS.find(x=>x.id===cid); if(!c) continue; let files = [];
+      if(blob){ pr(`Uploading the video to ${chatTitle(c)}…`); files = [await relGcUpload(c, new File([blob], v.file, {type:v.mime||blob.type||'video/mp4'}), p=>pr(`Uploading the video to ${chatTitle(c)}… ${Math.round(p*100)}%`))].filter(Boolean); }
+      const m = bxPost(c.id, text, files, {where:'What\'s New'}); if(m) done.push({chat:c.id, msg:m.id, at:m.at, by:PERSON, video:!!files.length}); }
+    r.gcPosts = [...(r.gcPosts||[]), ...done]; r.history = [...(r.history||[]), {at:nowISO(), by:PERSON, act:`posted to ${done.map(d=>chatTitle(CHATS.find(x=>x.id===d.chat))).join(', ')}${blob?' with the video':''}`}]; upsertRel(r);
+    closeModal(); toast(`💬 Posted to ${done.length} group chat${done.length===1?'':'s'}${blob && done.some(d=>!d.video) ? ' — the video could not be attached in demo mode (it is in the live portal)' : ''}`); relRefresh(); }
+  catch(e){ pr('⚠ ' + (e.message||e)); toast('⚠ Could not send: ' + (e.message||e)); if(b){ b.disabled = false; b.textContent = 'Send'; } } }
+async function relGcUpload(c, f, onp){
+  if(BACKEND.mode!=='live'){ if(f.size > 1.4*1048576) return null; const ref = await BACKEND.upload(f); return {...ref, type:ref.type||f.type}; }   /* demo keeps files in the browser: big videos only in live */
+  const p = {id:uid('U'), chat:c.id, file:f, name:f.name, size:f.size, type:f.type, kind:'video', prog:0, state:'up', onp};
+  return await bxUpload(p); }
+
+/* after publishing, offer the group chats right away */
+{ const _pub = relPublish;
+  relPublish = async function(id){ const before = relOf(id)?.status; const out = await _pub.apply(this, arguments); const r = relOf(id);
+    if(before!=='published' && r?.status==='published' && relAdmin() && relGcChats().length) setTimeout(()=>relGcOpen(id), 300); return out; }; }
+
+/* ---------- release notes for this update ---------- */
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'whatsnew-video-gc', build:'2026-12-05 · 5', type:'fix', modules:['t64_relvideo'], internal:true,
+  title:'What\'s New: the walkthrough video works every time, and can be sent to group chats',
+  text:'The MP4 walkthrough is made even when the AI voice is unavailable (captions and a soft chime instead), stays under 40 MB, and can be posted into team group chats with the announcement.',
+  audience:{people:['ja','yam']}});
+
+/* ===== t65_lgmonthly — Monthly lead generation report (whole calendar month, Philippine time) =====
+   Same data as the weekly report (Outreach Tracker + the VA's marks), for a whole month:
+   ICP sourcing per day, connection requests vs the month's target, DMs, conversations, good leads, ready for the client,
+   week-by-week inside the month, every lead and its status, AI analysis. The VA reviews, edits and publishes it to the
+   client's report link, like the weekly one. Generated automatically on the 1st of each month for the month before. */
+
+const LGW_MONTH_SINCE = '2026-11';                         /* the first month offered and generated automatically */
+const lgwYm = ymd => String(ymd||manilaDate()).slice(0, 7);
+const lgwYmAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+const lgwYmLabel = ym => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', {month:'long', year:'numeric', timeZone:'UTC'}); };
+function lgwMonth(ym){ const [y, m] = ym.split('-').map(Number); const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const from = `${ym}-01`, to = `${ym}-${String(last).padStart(2, '0')}`;
+  return {kind:'month', ym, from, to, t0:lgwStartUtc(from), t1:lgwStartUtc(lgwAddDays(to, 1)), days:[...Array(last)].map((_, i)=>lgwAddDays(from, i)), label:lgwYmLabel(ym)}; }
+/* the Saturday–Friday weeks inside the month (the first and last are cut at the month's edges) */
+function lgwMonthWeeks(M){ const out = []; let d = M.from;
+  while(d <= M.to){ const W = lgwWeek(d), from = W.from < M.from ? M.from : W.from, to = W.to > M.to ? M.to : W.to;
+    out.push({from, to, t0:lgwStartUtc(from), t1:lgwStartUtc(lgwAddDays(to, 1)), days:W.days.filter(x=>x >= from && x <= to), label:`${lgwFmt(from)} – ${lgwFmt(to)}`}); d = lgwAddDays(W.to, 1); }
+  return out; }
+const lgwMRid = (cid, ym) => `LM-${cid}-${ym}`;
+const lgwMReports = cid => LGWEEK.filter(r=>r.client===cid && r.period==='month').sort((a, b)=>String(b.ym).localeCompare(String(a.ym)));
+
+/* figures: the weekly targets are scaled to the month's working days (Mon–Fri) */
+/* figures: built from the saved WEEKLY reports (the numbers already reviewed by the VA); the Outreach Tracker fills only
+   the days / weeks that have no weekly report. Weekly targets are scaled to the month's working days (Mon–Fri). */
+const lgwWkReportFor = (cid, W) => LGWEEK.find(r=>r.client===cid && r.period!=='month' && r.from===W.from && r.to===W.to && r.stats);
+function lgwMonthStats(cid, M, leads){
+  const S = lgwStats(cid, M, leads), wk = {weekReq:{...S.cfg.weekReq}, good:{...S.cfg.good}}, cfg = S.cfg;
+  const ICP = ['consulting', 'speaking'], FLOW = ['requests', 'accepted', 'dms', 'replies', 'good', 'readyWeek'];
+  /* 1. daily sourcing: the weekly report's own day rows where one exists */
+  const dayRow = {}; LGWEEK.filter(r=>r.client===cid && r.period!=='month' && r.stats?.daily).forEach(r=>r.stats.daily.forEach(d=>{ if(d.day >= M.from && d.day <= M.to) dayRow[d.day] = {...d, src:'weekly'}; }));
+  S.daily = S.daily.map(d=>dayRow[d.day] ? {...d, consulting:dayRow[d.day].consulting, speaking:dayRow[d.day].speaking, total:dayRow[d.day].consulting + dayRow[d.day].speaking,
+    met:d.weekday && dayRow[d.day].consulting >= cfg.daily.consulting && dayRow[d.day].speaking >= cfg.daily.speaking, src:'weekly'} : {...d, src:'tracker'});
+  const wdays = S.daily.filter(d=>d.weekday), past = wdays.filter(d=>!d.future);
+  Object.assign(S.sourcing, {consulting:S.daily.reduce((a, d)=>a + d.consulting, 0), speaking:S.daily.reduce((a, d)=>a + d.speaking, 0)});
+  S.sourcing.total = S.sourcing.consulting + S.sourcing.speaking; S.sourcing.met = past.filter(d=>d.met).length; S.sourcing.missed = past.filter(d=>!d.met).length;
+  S.sourcing.avg = past.length ? Math.round(past.reduce((a, d)=>a + d.total, 0) / past.length * 10) / 10 : 0; S.sourcing.pct = lgwPct(S.sourcing.total, S.sourcing.target);
+  /* 2. outreach per week: the saved weekly report for full weeks, the tracker for the rest */
+  const weeks = lgwMonthWeeks(M).map(W=>{ const full = W.days.length===7, R = full ? lgwWkReportFor(cid, W) : null, x = R ? R.stats : lgwStats(cid, W, leads);
+    const per = k => Object.fromEntries(FLOW.map(f=>[f, x.out?.[k]?.[f] || 0]));
+    const days = S.daily.filter(d=>d.day >= W.from && d.day <= W.to);
+    return {from:W.from, to:W.to, label:W.label, src:R ? 'weekly report' : 'tracker', report:R?.id || null, published:R?.status==='Published',
+      sourced:days.reduce((a, d)=>a + d.total, 0), sourcedC:days.reduce((a, d)=>a + d.consulting, 0), sourcedS:days.reduce((a, d)=>a + d.speaking, 0),
+      all:per('all'), consulting:per('consulting'), speaking:per('speaking'), workdays:days.filter(d=>d.weekday).length}; });
+  ['all', ...ICP].forEach(k=>FLOW.forEach(f=>{ S.out[k][f] = weeks.reduce((a, w)=>a + (w[k][f]||0), 0); }));
+  S.out.all.good = weeks.reduce((a, w)=>a + w.all.good, 0);
+  S.weeks = weeks.map(w=>({from:w.from, to:w.to, label:w.label, src:w.src, report:w.report, published:w.published, sourced:w.sourced, sourcedC:w.sourcedC, sourcedS:w.sourcedS,
+    requests:w.all.requests, accepted:w.all.accepted, dms:w.all.dms, replies:w.all.replies, good:w.all.good, ready:w.all.readyWeek, ongoing:null, pending:null, workdays:w.workdays}));
+  S.basis = {weekly:weeks.filter(w=>w.src==='weekly report').map(w=>w.label), tracker:weeks.filter(w=>w.src!=='weekly report').map(w=>w.label)};
+  /* 3. targets for the month and the rates */
+  const f = wdays.length / 5;
+  S.cfg = {...cfg, weekReq:{consulting:Math.round(wk.weekReq.consulting * f), speaking:Math.round(wk.weekReq.speaking * f)}, good:{min:Math.round(wk.good.min * f), max:Math.round(wk.good.max * f)}};
+  S.reqTarget = S.cfg.weekReq.consulting + S.cfg.weekReq.speaking; S.reqPct = lgwPct(S.out.all.requests, S.reqTarget); S.goodPct = lgwPct(S.out.all.good, S.cfg.good.min);
+  S.acceptRate = lgwPct(S.out.all.accepted, S.out.all.requests); S.replyRate = lgwPct(S.out.all.replies, Math.max(S.out.all.dms, S.out.all.replies));
+  S.period = 'month'; S.workdays = wdays.length; S.weekly = wk;
+  return S; }
+const lgwMonthize = v => typeof v==='string' ? v.replace(/\bthis week\b/g, 'this month').replace(/\bThis week\b/g, 'This month').replace(/\bnext week\b/g, 'next month').replace(/\bNext week\b/g, 'Next month').replace(/\bweekly\b/g, 'monthly')
+  : Array.isArray(v) ? v.map(lgwMonthize) : v && typeof v==='object' ? Object.fromEntries(Object.entries(v).map(([k, x])=>[k, lgwMonthize(x)])) : v;
+function lgwMonthFindings(S, leads, name){
+  const f = lgwMonthize(lgwFindings(S, leads, name)); const W = (S.weeks||[]).filter(w=>w.workdays);
+  if(W.length){ const best = W.slice().sort((a, b)=>(b.requests + b.dms + b.good*5) - (a.requests + a.dms + a.good*5))[0], low = W.filter(w=>w.requests===0 && w.dms===0);
+    f.answers.splice(f.answers.length - 1, 0, {q:'How did the month go week by week?', a:`${W.map(w=>`${w.label}: ${lgwN(w.requests, 'request')}, ${lgwN(w.dms, 'DM')}, ${lgwN(w.good, 'good lead')}`).join('; ')}. Strongest week: ${best.label}.${low.length ? ` No outreach was recorded in ${low.map(w=>w.label).join(' and ')}.` : ''}`}); }
+  f.answers[0].a += ` (Monthly target = the weekly target × ${S.workdays} working days ÷ 5.)`;
+  return f; }
+async function lgwMonthAI(cid, R){
+  if(!lgwLive()) return {ok:false, note:'AI writing runs on the live portal (not in demo mode).'};
+  const S = R.stats; const facts = {client:cname(cid), month:R.label, workingDays:S.workdays, targets:{connectionRequestsThisMonth:S.cfg.weekReq, perWeek:S.weekly.weekReq, profilesPerDay:S.cfg.daily, goodLeadsThisMonth:`${S.cfg.good.min}-${S.cfg.good.max}`},
+    sourcing:S.sourcing, outreach:S.out, rates:{requestTargetPct:S.reqPct, acceptance:S.acceptRate, replyRate:S.replyRate}, weeks:S.weeks,
+    readyLeads:R.leads.filter(l=>l.ready).map(l=>l.name), qualifiedLeads:R.leads.filter(l=>l.qualified).map(l=>l.name), awaitingFollowUp:R.leads.filter(l=>l.awaiting).map(l=>l.name).slice(0, 15), findings:R.findings};
+  try{ const {data, error} = await BACKEND.sb.functions.invoke('cc-admin', {body:{action:'ai_draft', system:'You write the MONTHLY LinkedIn lead-generation performance summary that a virtual assistant sends to their client. Use ONLY the numbers and names in the JSON — never invent, estimate or round differently; if a figure is missing, say it is not available. Keep ICP lead sourcing (profiles added) and outreach (connection requests, DMs) separate. Cover, in this order: the month against its targets; good leads and leads ready for the client; whether DMs turned into conversations; which ICP (Consulting or Speaking Engagements) performed better; how the weeks compared; the follow-up backlog; the two or three priorities for next month. 200–280 words, plain warm professional sentences, no greeting, no headings, no bullet points.', prompt:JSON.stringify(facts)}});
+    if(error || !data?.configured || !data?.text) return {ok:false, note:error?.message || (data?.configured===false ? 'AI is not set up on the server (Settings → AI).' : 'The AI service did not answer.')};
+    return {ok:true, text:String(data.text).trim(), at:nowISO()}; }
+  catch(e){ return {ok:false, note:e.message}; } }
+
+async function lgwGenMonth(cid, ym, opts={}){
+  const key = cid + 'M' + ym; if(LGW.gen[key]) return; LGW.gen[key] = true;
+  try{
+    if(typeof lgIsExt==='function' && lgIsExt(cid)){ try{ await lgxRefresh(cid, true); }catch(e){} lgwSeeTracker(cid); }
+    const M = lgwMonth(ym), cfg = lgwCfg(cid), leads = lgwLeads(cid), stats = lgwMonthStats(cid, M, leads), list = lgwReportLeads(leads, M);
+    let R = LGWEEK.find(r=>r.id===lgwMRid(cid, ym)); const fresh = !R;
+    if(fresh){ R = {id:lgwMRid(cid, ym), client:cid, va:cfg.va, period:'month', ym, from:M.from, to:M.to, label:M.label, status:'Draft', vaNote:'', history:[]}; LGWEEK.push(R); }
+    const partial = M.to >= manilaDate();
+    Object.assign(R, {stats, daily:stats.daily, trend:stats.weeks, leads:list, generatedAt:nowISO(), generatedBy:opts.auto ? 'auto' : PERSON, clientName:cname(cid), partial});
+    if(!R.findingsEdited || opts.rewrite){ R.findings = lgwMonthFindings(stats, leads, cname(cid)); R.findingsEdited = false; }
+    R.history = [...(R.history||[]), {at:nowISO(), by:opts.auto ? 'auto' : PERSON, act:fresh ? (opts.auto ? 'Generated automatically (1st of the month)' : 'Generated') : 'Numbers refreshed'}].slice(-40);
+    recordChange();
+    if(!R.aiEdited || opts.rewrite){ const ai = await lgwMonthAI(cid, R); R.ai = ai.ok ? {text:ai.text, at:ai.at, ok:true} : {text:'', ok:false, note:ai.note}; R.aiEdited = false; recordChange(); }
+    if(fresh && opts.auto) notify(uniq([cfg.va, ...lgVAs(cid)]).filter(Boolean), 'assignment', `📅 The monthly lead generation report for <b>${esc(cname(cid))}</b> (${esc(M.label)}) is ready — review it and publish it to the client.`, {view:'lgweekly', arg:cid, report:R.id});
+    return R;
+  } finally { delete LGW.gen[key]; } }
+
+/* the 1st of every month: last month's report (first open portal of the client's team) */
+{ const _tick = lgwAutoTick;
+  lgwAutoTick = async function(){ await _tick.apply(this, arguments);
+    if(!PEOPLE[PERSON] || !SYNC.ready || ['client','applicant'].includes(ROLE) || (typeof CC_STUDIO!=='undefined' && CC_STUDIO)) return;
+    const prev = lgwYmAdd(lgwYm(), -1);
+    for(const c of lgwClients()){ const cfg = lgwCfg(c.id); if(!lgwTeam(c.id).includes(PERSON)) continue;
+      if(prev < (cfg.monthSince || LGW_MONTH_SINCE) || LGWEEK.some(r=>r.id===lgwMRid(c.id, prev))) continue;
+      try{ await lgwGenMonth(c.id, prev, {auto:true}); }catch(e){ console.warn('monthly lead report', e.message); } } }; }
+
+/* the report page: the weekly layout with monthly wording and a 30-day chart */
+{ const _dc = lgwDailyChart;
+  lgwDailyChart = function(daily, cfg){ if((daily||[]).length <= 7) return _dc.apply(this, arguments);
+    const W = 640, H = 220, pad = 28, bw = (W - pad*2) / daily.length, tgt = cfg.daily.consulting + cfg.daily.speaking; const max = Math.max(20, ...daily.map(d=>d.total), tgt) * 1.15; const y = v => H - 26 - (v / max) * (H - 46);
+    return `<svg class="lgw-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Profiles sourced per day this month">${[0, .5, 1].map(f=>`<line x1="${pad}" x2="${W-pad}" y1="${y(max/1.15*f)}" y2="${y(max/1.15*f)}" stroke="${LGW_C.grid}"/>`).join('')}
+      <line x1="${pad}" x2="${W-pad}" y1="${y(tgt)}" y2="${y(tgt)}" stroke="${LGW_C.target}" stroke-dasharray="5 4" stroke-width="1.4"/>
+      ${daily.map((d, i)=>{ const x = pad + i*bw + bw*.15, w = bw*.7, hc = H - 26 - y(d.consulting), hs = H - 26 - y(d.speaking), dn = +d.day.slice(8);
+        return `<rect x="${x}" y="${y(d.consulting)}" width="${w}" height="${Math.max(0, hc)}" rx="2" fill="${LGW_C.consulting}" opacity="${d.weekday?1:.4}"><title>${d.name} ${d.day}: Consulting ${d.consulting}</title></rect>
+          <rect x="${x}" y="${y(d.consulting) - Math.max(0, hs)}" width="${w}" height="${Math.max(0, hs)}" rx="2" fill="${LGW_C.speaking}" opacity="${d.weekday?1:.4}"><title>${d.name} ${d.day}: Speaking ${d.speaking}</title></rect>
+          ${d.total ? `<text x="${x+w/2}" y="${y(d.total)-4}" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor">${d.total}</text>` : ''}
+          <text x="${x+w/2}" y="${H-12}" text-anchor="middle" font-size="9" fill="currentColor" opacity="${d.weekday?1:.5}">${dn}</text>${d.weekday && !d.future ? `<circle cx="${x+w/2}" cy="${H-4}" r="2.2" fill="${d.met?LGW_C.ok:LGW_C.bad}"/>` : ''}`; }).join('')}</svg>
+      <div class="hint">Dashed line: daily target ${tgt} (Mon–Fri) · green dot: both daily targets met · red dot: missed · faded bars: weekends.</div>`; }; }
+function lgwWeeksChart(T){ if(!T?.length) return ''; const W = 560, H = 190, pad = 30, gw = (W - pad*2) / T.length; const keys = [['requests', LGW_C.consulting, 'Connection requests'], ['dms', LGW_C.speaking, 'DMs sent'], ['good', LGW_C.ok, 'Good leads']];
+  const max = Math.max(4, ...T.flatMap(t=>keys.map(k=>t[k[0]]||0))) * 1.15, y = v => H - 26 - v / max * (H - 46), bw = gw * .8 / keys.length;
+  return `<svg class="lgw-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Week by week">${T.map((t, i)=>keys.map(([k, c], j)=>{ const x = pad + i*gw + gw*.1 + j*bw, v = t[k]||0;
+      return `<rect x="${x}" y="${y(v)}" width="${bw*.9}" height="${Math.max(0, H - 26 - y(v))}" rx="2" fill="${c}"><title>${t.label}: ${v}</title></rect>${v ? `<text x="${x + bw*.45}" y="${y(v)-3}" text-anchor="middle" font-size="9.5" fill="currentColor">${v}</text>` : ''}`; }).join('') + `<text x="${pad + i*gw + gw/2}" y="${H-8}" text-anchor="middle" font-size="10" fill="currentColor">${esc(t.label)}</text>`).join('')}</svg>
+    <div class="lgw-legend">${keys.map(([, c, l])=>`<span style="--c:${c}">${l}</span>`).join('')}</div>`; }
+{ const _doc = lgwDocHTML;
+  lgwDocHTML = function(snap, mode){ const h = _doc.apply(this, arguments); if(snap?.period!=='month' || !snap.stats) return h;
+    const cut = h.indexOf('<div id="lgwLeadsBox">'); let a = cut > 0 ? h.slice(0, cut) : h; const b = cut > 0 ? h.slice(cut) : '';
+    [['Weekly Lead Generation & LinkedIn Outreach Report', 'Monthly Lead Generation & LinkedIn Outreach Report'], ['this week</small>', 'this month</small>'], ['Outreach this week', 'Outreach this month'], ['Changed this week', 'Changed this month'],
+     [' this week)', ' this month)'], ["from this week's numbers", "from this month's numbers"], ['new this week', 'new this month'], ['<p class="hint">Week: ', '<p class="hint">Month: '], ['<h4>Next week</h4>', '<h4>Next month</h4>'],
+     ['>Week ending<', '>Week (in the month)<'], ['Daily ICP sourcing <small>', 'Daily ICP sourcing <small>every day of the month · ']].forEach(([x, z])=>{ a = a.split(x).join(z); });
+    const S = snap.stats;
+    a = a.replace(/<section><h3>Weekly trend<\/h3>[\s\S]*?<table class="lgw-mini" style="margin-top:10px">/, `<section><h3>Week by week <small>Saturday–Friday weeks inside ${esc(snap.label)}</small></h3>${lgwWeeksChart(snap.trend)}<table class="lgw-mini" style="margin-top:10px">`);
+    { const i = a.indexOf('Week (in the month)<'), t0 = i > 0 ? a.indexOf('<tbody>', i) : -1, t1 = t0 > 0 ? a.indexOf('</tbody>', t0) : -1;
+      if(t1 > 0) a = a.slice(0, t0 + 7) + (snap.trend||[]).map(t=>`<tr><td>${esc(t.label)}${t.src ? `<small style="display:block;color:var(--ink-3,#8a8377);font-size:10.5px">${t.src==='weekly report' ? '📊 weekly report' : '🔗 tracker'}</small>` : ''}</td><td>${t.sourced}</td><td>${t.requests}</td><td>${t.accepted}</td><td>${t.dms}</td><td>${t.replies}</td><td>—</td><td>${t.good}</td><td>${t.ready}</td><td>—</td></tr>`).join('')
+        + `<tr style="font-weight:700"><td>${esc(snap.label)}</td><td>${S.sourcing.total}</td><td>${S.out.all.requests}</td><td>${S.out.all.accepted}</td><td>${S.out.all.dms}</td><td>${S.out.all.replies}</td><td>${S.out.all.ongoing}</td><td>${S.out.all.good}</td><td>${S.out.all.readyWeek}</td><td>${S.out.all.pending}</td></tr>` + a.slice(t1); }
+    const note = `<div class="hint" style="margin:-6px 0 12px">${S.workdays} working days · monthly targets: ${S.reqTarget} connection requests (${S.weekly.weekReq.consulting + S.weekly.weekReq.speaking} a week), ${S.sourcing.target} profiles (${S.cfg.daily.consulting + S.cfg.daily.speaking} a working day), ${S.cfg.good.min}–${S.cfg.good.max} good leads.${snap.partial ? ' <b>The month is not over yet — figures so far.</b>' : ''}${S.basis ? `<br>Built from the weekly reports${S.basis.weekly.length ? ` (${esc(S.basis.weekly.join(', '))})` : ''}${S.basis.tracker.length ? `${S.basis.weekly.length ? '; ' : ' — '}${S.basis.tracker.length} week${S.basis.tracker.length===1?'':'s'} without a saved weekly report taken from the Outreach Tracker (${esc(S.basis.tracker.join(', '))})` : ''}.` : ''}</div>`;
+    a = a.replace('<div class="lgw-rings">', note + '<div class="lgw-rings">');
+    return a + b; }; }
+
+/* the Monthly reports tab */
+function lgwMonthOptions(){ const out = []; let ym = lgwYm(); const first = LGW_MONTH_SINCE < '2026-06' ? LGW_MONTH_SINCE : '2026-06';
+  for(let i=0;i<18 && ym >= first;i++){ out.push(ym); ym = lgwYmAdd(ym, -1); } return out; }
+function lgwMonthlyHTML(cid){ const can = lgwCanTeam(cid), opts = lgwMonthOptions(); if(!LGW.month || !opts.includes(LGW.month)) LGW.month = lgwYmAdd(lgwYm(), -1) >= opts[opts.length-1] ? lgwYmAdd(lgwYm(), -1) : opts[0];
+  const ex = LGWEEK.find(r=>r.id===lgwMRid(cid, LGW.month)), L = lgwMReports(cid);
+  if(LGW.rid && !L.some(r=>r.id===LGW.rid)) LGW.rid = null;
+  const bar = `<div class="lgw-bar"><div><b>📅 Monthly report</b> <span class="hint">· the whole calendar month: sourcing, outreach, conversations, good leads, week by week, every lead</span>
+      <div class="hint">Made automatically on the 1st of each month for the month before. Review it, then publish it to ${esc(cname(cid))}'s report link.</div></div>
+    ${can ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select id="lgwMonthSel" onchange="LGW.month=this.value;RENDER.lgweekly()" aria-label="Month">${opts.map(m=>`<option value="${m}" ${m===LGW.month?'selected':''}>${esc(lgwYmLabel(m))}${m===lgwYm()?' (so far)':''}${LGWEEK.some(r=>r.id===lgwMRid(cid, m))?' ✓':''}</option>`).join('')}</select>
+      <button class="btn primary" id="lgwMonthGen" onclick="lgwMonthNow('${cid}')">${ex ? '↻ Refresh' : 'Generate'} ${esc(lgwYmLabel(LGW.month))}</button></div>` : ''}</div>`;
+  const M = lgwMonth(LGW.month);
+  return bar + (typeof lgwHoPanel==='function' ? lgwHoPanel(cid, M.from, M.to, M.label) : '') + lgwReportsHTML(cid, {list:L, empty:`<div class="empty">No monthly report yet. Choose a month above and click <b>Generate</b>.</div>`}); }
+async function lgwMonthNow(cid){ const ym = LGW.month || lgwYmAdd(lgwYm(), -1); LGW.busy = `Generating the ${lgwYmLabel(ym)} report — reading the tracker…`; RENDER.lgweekly();
+  try{ const R = await lgwGenMonth(cid, ym); if(R){ LGW.rid = R.id; LGW.tab = 'monthly'; toast(`${lgwYmLabel(ym)} report ready — review it before publishing`); } }catch(e){ toast('⚠ ' + e.message); }
+  LGW.busy = ''; RENDER.lgweekly(); }
+
+/* the monthly report is one click away from the weekly pages */
+function lgwMonthBanner(cid){ const ym = lgwYmAdd(lgwYm(), -1) >= LGW_MONTH_SINCE ? lgwYmAdd(lgwYm(), -1) : lgwYm(), r = LGWEEK.find(x=>x.id===lgwMRid(cid, ym));
+  const st = r ? (r.status==='Published' ? '✅ published to the client' : '📝 draft — review and publish') : 'not generated yet';
+  const ho = typeof lgwHandoffs==='function' ? lgwHandoffs(cid).filter(h=>h.date.slice(0, 7)===ym) : [];
+  return `<div class="lgw-bar" style="background:#FFF8EC;border-color:#F5DEB0"><div><b>📅 Monthly report — ${esc(lgwYmLabel(ym))}</b> <span class="hint">· ${st}${ho.length ? ` · ${ho.length} passed to ${esc(lgwShort(cname(cid)))} (${ho.filter(h=>h.call).length} call / meeting)` : ''}</span>
+    <div class="hint">Built from the weekly reports of the month, plus the calls, meetings & opportunities passed to the client.</div></div>
+    <button class="btn primary" onclick="LGW.tab='monthly';LGW.month='${ym}';LGW.rid=${r ? `'${r.id}'` : 'null'};RENDER.lgweekly()">Open the monthly report</button></div>`; }
+{ const _w = lgwWeekHTML; lgwWeekHTML = function(cid){ return lgwMonthBanner(cid) + _w.apply(this, arguments); }; }
+{ const _r = lgwReportsHTML; lgwReportsHTML = function(cid, opt){ const h = _r.apply(this, arguments); return opt ? h : lgwMonthBanner(cid) + h; }; }
+
+/* ---------- release notes ---------- */
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'lg-monthly-report', build:'2026-12-05 · 6', type:'feature', modules:['t65_lgmonthly'],
+  title:'Monthly lead generation report', text:'Weekly Lead Report → Monthly reports: the whole month in one report (sourcing per day, outreach against the month\'s target, week by week, every lead and its status, AI analysis). Made automatically on the 1st; the VA reviews and publishes it to the client link.',
+  steps:['Work → Leads → Weekly Report → Monthly reports', 'Choose the month → Generate', 'Review and edit the analysis → Publish to client'], audience:{people:['christian','tricia','ja','paul','yam']}});
+
+/* ===== t66_lghandoff — Opportunities passed to the client (calls, meetings, speaking, podcasts, features) =====
+   The VA pastes the update they sent to the client (e.g. "1. John Chen – Meeting Opportunity • …") → each opportunity
+   is read (name, type, links, email, next step, priority, paid), matched to the lead in the tracker, and saved.
+   Weekly and monthly reports show "Passed to <client>": the total, how many are calls / meetings, by type, and every
+   opportunity with its links. Matched leads count as "Ready for client" on that date.
+   Stored in the lead-report marks (lgwmark, kind "handoff") — no new SQL. */
+
+const LGW_HO_TYPES = [['meeting', '📞 Call / meeting'], ['speaking', '🎤 Speaking'], ['podcast', '🎙 Podcast guest'], ['media', '📰 Media feature'], ['networking', '🤝 Networking / event'], ['consulting', '💼 Consulting / staffing'], ['other', '• Other']];
+const LGW_HO_STATUS = ['Passed to client', 'Client responded', 'Call / meeting booked', 'In discussion', 'Won', 'Closed — not moving forward'];
+const lgwHoType = k => (LGW_HO_TYPES.find(t=>t[0]===k) || LGW_HO_TYPES[LGW_HO_TYPES.length-1])[1];
+const lgwHandoffs = cid => LGWMARK.filter(m=>m.client===cid && m.kind==='handoff' && !m.removed).sort((a, b)=>String(a.date).localeCompare(String(b.date)) || (a.n||0)-(b.n||0));
+const lgwHoIn = (h, from, to) => h.date >= from && h.date <= to;
+
+/* reading the pasted update */
+function lgwHoClassify(t){ const s = t.toLowerCase();
+  const type = /podcast|show host|guest on|episode/.test(s) ? 'podcast' : /magazine|feature|interview|article|editor|publication/.test(s) ? 'media'
+    : /speak|speaker|keynote|conference|panel|summit|workshop/.test(s) ? 'speaking' : /calendar|meeting|book a call|schedule a call|call with|zoom|discovery call/.test(s) ? 'meeting'
+    : /networking|attending|event|collaborationx|meet up|meetup|connect if you/.test(s) ? 'networking' : /consult|staffing|recruit|hire|client project|proposal/.test(s) ? 'consulting' : 'other';
+  const call = /calendar link|calendar|meeting|interested in meeting|book a call|schedule a call|call with|discovery call|zoom|connect with [a-z]+ to discuss|meet you/.test(s);
+  const paid = /\bpaid\b|pays (its |their )?speakers|honorarium|speaker fee/.test(s) && !/complimentary|unpaid|free of charge/.test(s.replace(/confirm compensation/, ''));
+  return {type, call, paid}; }
+function lgwHoParse(text){
+  const src = String(text||'').replace(/\r/g, ''); const lines = src.split('\n'); const items = []; let cur = null; const tail = [];
+  const head = /^\s*(?:\*\*)?\s*(\d{1,2})[.)]\s*(.+?)\s*(?:\*\*)?\s*$/;
+  for(const raw of lines){ const ln = raw.trim(); const m = head.exec(ln);
+    if(m && /[–—-]/.test(m[2]) || m && !cur){ const [nm, ...rest] = m[2].replace(/\*\*/g, '').split(/\s+[–—-]\s+/); cur = {n:+m[1], name:nm.trim(), title:rest.join(' – ').trim() || nm.trim(), lines:[]}; items.push(cur); continue; }
+    if(!ln){ continue; }
+    if(cur && /^[•\-*·▪]/.test(ln)) cur.lines.push(ln.replace(/^[•\-*·▪]\s*/, '')); else if(cur && !/^(i'?d recommend|i will|i'll|just wanted|thank you|thanks|best|regards)/i.test(ln) && cur.lines.length && !/^\d/.test(ln) && tail.length===0) cur.lines.push(ln); else if(items.length) tail.push(ln); }
+  const rec = tail.join(' '); const recM = /recommend prioriti[sz]ing (.+?)(?:\.|$)/i.exec(rec);
+  const prioText = recM ? recM[1].toLowerCase() : '';
+  return items.map(it=>{ const body = it.lines.join('\n'), all = it.title + '\n' + body;
+    const url = rx => (all.match(rx)||[])[0] || '';
+    const li = (/LinkedIn Profile:\s*(https?:\/\/\S+)/i.exec(body)||[])[1] || url(/https?:\/\/(?:[a-z]+\.)?linkedin\.com\/\S+/i);
+    const email = (body.match(/[\w.+-]+@[\w-]+\.[\w.-]+/)||[])[0] || '';
+    const links = [...new Set((body.match(/https?:\/\/\S+/g)||[]).map(u=>u.replace(/[)\].,]+$/, '')))].filter(u=>u!==li).map(u=>({label:(new RegExp('([A-Za-z ]{3,30}):\\s*' + u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).exec(body)||[])[1]?.trim() || 'Link', url:u}));
+    const next = (/Next step:\s*(.+)/i.exec(body)||[])[1] || '';
+    const c = lgwHoClassify(all);
+    const keys = [it.name, ...it.title.split(/\s+/).filter(w=>w.length > 3)].map(x=>x.toLowerCase());
+    const priority = !!prioText && (prioText.includes(it.name.toLowerCase().split(' ')[0]) || it.title.toLowerCase().split(/[\s–-]+/).filter(w=>w.length > 4 && !/opportunity|speaking|speaker|invitation|feature/.test(w)).some(w=>prioText.includes(w)));
+    return {n:it.n, name:it.name, title:it.title, type:c.type, call:c.call, paid:c.paid, priority, linkedin:lgwSafeUrl(li) || li, email, links, next:next.trim(), summary:it.lines.filter(l=>!/^(LinkedIn Profile|Email|Calendar Link|Speaker Form|Next step):/i.test(l)).join(' ').slice(0, 900)}; }); }
+
+/* the dialog */
+const LGWH = {cid:null, rows:[], date:''};
+function lgwHoOpen(cid, date){ LGWH.cid = cid; LGWH.rows = []; LGWH.date = date || manilaDate();
+  openModal(`🤝 Opportunities passed to ${esc(lgwShort(cname(cid)))}`, `<div class="hint" style="margin-bottom:8px">Paste the update you sent to ${esc(lgwShort(cname(cid)))} (numbered list: “1. Name – Opportunity” with • bullets). Each opportunity is counted in the weekly and monthly reports, with the calls / meetings shown separately.</div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label class="hint">Date passed to the client <input type="date" id="lgwhDate" value="${esc(LGWH.date)}" onchange="LGWH.date=this.value;LGWH.rows.forEach(r=>{ if(!r.dateSet) r.date=this.value; });lgwHoDraw()"></label></div>
+    <textarea class="lgw-ta" id="lgwhTxt" rows="9" placeholder="1. John Chen – Meeting Opportunity&#10;• Shared John Chen’s calendar link…&#10;• LinkedIn Profile: https://www.linkedin.com/in/…"></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn" onclick="lgwHoRead()">Read the list</button></div><div id="lgwhRows"></div>`, true); }
+function lgwHoRead(){ const items = lgwHoParse(el('lgwhTxt')?.value); if(!items.length) return toast('No numbered opportunities found — each one should start with “1. Name – …”');
+  const ex = lgwHandoffs(LGWH.cid);
+  LGWH.rows = items.map(it=>{ const m = lgwMatch(LGWH.cid, it.name)[0]; const dup = ex.find(h=>h.name.toLowerCase()===it.name.toLowerCase() && h.title.toLowerCase()===it.title.toLowerCase());
+    return {...it, date:LGWH.date, lead:m && m.s >= 70 ? m.l.id : '', leadName:m && m.s >= 70 ? m.l.name : '', on:!dup, dup:dup?.id || null}; });
+  lgwHoDraw(); }
+function lgwHoDraw(){ const box = el('lgwhRows'); if(!box) return; const R = LGWH.rows; if(!R.length){ box.innerHTML = ''; return; }
+  const on = R.filter(r=>r.on);
+  box.innerHTML = `<div class="hint" style="margin:10px 0 6px"><b>${on.length}</b> opportunit${on.length===1?'y':'ies'} · <b>${on.filter(r=>r.call).length}</b> call / meeting · <b>${on.filter(r=>r.priority).length}</b> priority · <b>${on.filter(r=>r.paid).length}</b> paid${R.some(r=>r.dup)?' · already saved ones are unticked':''}</div>
+    <div class="lgw-tw"><table class="lgw-t" style="min-width:820px"><thead><tr><th></th><th>Opportunity</th><th>Type</th><th>Call / meeting</th><th>Priority</th><th>Paid</th><th>Date</th><th>Lead in the tracker</th></tr></thead><tbody>
+    ${R.map((r, i)=>`<tr><td><input type="checkbox" ${r.on?'checked':''} onchange="LGWH.rows[${i}].on=this.checked;lgwHoDraw()"></td>
+      <td><b>${esc(r.name)}</b><small>${esc(r.title)}</small>${r.linkedin?`<small><a href="${esc(r.linkedin)}" target="_blank" rel="noopener">LinkedIn</a></small>`:''}${r.email?`<small>${esc(r.email)}</small>`:''}${r.dup?'<small class="lgw-w">already saved</small>':''}</td>
+      <td><select onchange="LGWH.rows[${i}].type=this.value">${LGW_HO_TYPES.map(([k, l])=>`<option value="${k}" ${r.type===k?'selected':''}>${l}</option>`).join('')}</select></td>
+      <td><input type="checkbox" ${r.call?'checked':''} onchange="LGWH.rows[${i}].call=this.checked;lgwHoDraw()"></td><td><input type="checkbox" ${r.priority?'checked':''} onchange="LGWH.rows[${i}].priority=this.checked;lgwHoDraw()"></td><td><input type="checkbox" ${r.paid?'checked':''} onchange="LGWH.rows[${i}].paid=this.checked;lgwHoDraw()"></td>
+      <td><input type="date" value="${esc(r.date)}" onchange="LGWH.rows[${i}].date=this.value;LGWH.rows[${i}].dateSet=true"></td>
+      <td>${r.lead ? `${esc(r.leadName)} <a href="#" class="hint" onclick="event.preventDefault();LGWH.rows[${i}].lead='';lgwHoDraw()">unlink</a>` : '<span class="hint">not in the tracker — counted, not linked</span>'}</td></tr>`).join('')}</tbody></table></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" id="lgwhSave" onclick="lgwHoSave()">Save ${on.length}</button></div>`; }
+function lgwHoStore(cid, rows, batch, idOf){ const t = nowISO();
+  rows.forEach((r, i)=>{ const id = idOf ? idOf(r, i) : `${cid}|${uid('HO')}`; if(LGWMARK.some(m=>m.id===id)) return;
+    if(lgwHandoffs(cid).some(h=>h.name.toLowerCase()===r.name.toLowerCase() && h.title.toLowerCase()===r.title.toLowerCase() && h.date.slice(0, 7)===r.date.slice(0, 7))) return;   /* already logged this month */
+    LGWMARK.push({id, client:cid, kind:'handoff', lead:r.lead || null, n:r.n, name:r.name, title:r.title, type:r.type, call:!!r.call, priority:!!r.priority, paid:!!r.paid, linkedin:r.linkedin || '', email:r.email || '', links:r.links || [], next:r.next || '', summary:r.summary || '',
+      date:r.date, status:'Passed to client', by:PERSON, at:t, batch, hist:[]});
+    if(r.lead){ const at = new Date(lgwStartUtc(r.date) + 12*3600e3).toISOString(), m = lgwMarkOf(cid, r.lead);
+      lgwMarkSet(cid, r.lead, {ready:true, readyAt:m?.readyAt && m.readyAt < at ? m.readyAt : at, qualified:true, qualAt:m?.qualAt && m.qualAt < at ? m.qualAt : at, hist:[...(m?.hist||[]), {at:t, by:PERSON, act:`passed to the client: ${r.title}`}].slice(-30)}); } });
+  recordChange(); }
+function lgwHoSave(){ const cid = LGWH.cid, rows = LGWH.rows.filter(r=>r.on); if(!rows.length) return toast('Nothing ticked');
+  lgwHoStore(cid, rows, uid('HB')); closeModal();
+  const months = [...new Set(rows.map(r=>r.date.slice(0, 7)))], weeks = [...new Set(rows.map(r=>lgwWeek(r.date).to))];
+  toast(`Saved ${rows.length} opportunit${rows.length===1?'y':'ies'} (${rows.filter(r=>r.call).length} call / meeting) — refreshing the reports…`);
+  (async()=>{ for(const ym of months) if(LGWEEK.some(x=>x.id===lgwMRid(cid, ym)) || ym < lgwYm()) try{ await lgwGenMonth(cid, ym); }catch(e){}
+    for(const to of weeks) if(LGWEEK.some(x=>x.id===lgwRid(cid, lgwWeek(to)))) try{ await lgwGenerate(cid, lgwWeek(to)); }catch(e){}
+    RENDER.lgweekly(); })(); }
+/* Ziba, November 2026: the update Chan sent (given by JA on Dec 5) is loaded once, dated Nov 30 — fixed IDs, so it is never added twice */
+const LGW_HO_SEED = {ym:'2026-11', date:'2026-11-30', batch:'seed-ziba-2026-11', text:"**1. John Chen – Meeting Opportunity**\n• Shared John Chen’s calendar link so you can select a date and time that works best for you.\n• LinkedIn Profile: https://www.linkedin.com/in/ACoAAAABjqwBRjopHDR_LPk0qzr4xfutb6t6R-I/\n• Calendar Link: https://engagingvirtualmeetings.com/meet\n\n**2. Sharona Hutton – Women of AI Speaker Opportunity**\n• Sharona invited you to complete the Women of AI – Speaker Form.\n• Shared her LinkedIn profile and the application form.\n• Once completed, the form should be sent to Sharona via email.\n• LinkedIn Profile: https://www.linkedin.com/in/sharona-hutton-b41605128/\n• Speaker Form: https://forms.monday.com/forms/3caee1d367335dedd5bef954a4052a09?r=euc1\n• Email: sharona.hutton@woaiagency.com\n\n**3. David Wilson – Podcast Guest Invitation**\n• David, recruiter and host of The Ring of Hire Show, invited you to be a podcast guest to share your staffing and leadership expertise.\n• I reached out to request more details about the proposed topics, format, schedule, and recording setup.\n• We shared the conversation with you for your review and to confirm your interest.\n• LinkedIn Profile: https://www.linkedin.com/in/davidwilson77/\n\n**4. Brad Rowley – SIA CollaborationX Networking Opportunity**\n• Brad reached out to ask whether you would be attending SIA CollaborationX in Dallas again this year.\n• He mentioned that he would be attending with the HireIQX team and would love to connect if you are there.\n• Shared his LinkedIn profile so you can respond directly.\n• LinkedIn Profile: https://www.linkedin.com/in/bradrowley/\n\n**5. Momina Ishtiaq – Executives Diary Magazine Feature**\n• Momina shared a potential feature opportunity with Executives Diary Magazine, highlighting your career journey, leadership insights, and professional achievements.\n• She confirmed that the feature is completely complimentary.\n• They are requesting your preferred email address to introduce you to their editor and discuss the next steps.\n\n**6. Kim Henderson – New Jersey Conference Paid Speaking Opportunity**\n• Kim referred you to Michael Menzer, who is interested in meeting you regarding the upcoming New Jersey conference in April 2027.\n• Kim confirmed that the conference pays its speakers and that Michael was actively evaluating candidates in November.\n• Next step: Connect with Michael to discuss potential speaking topics, fees, and event details.\n• LinkedIn Profile: https://www.linkedin.com/in/michael-menzer-csp-105aa913/\n\n**7. Amy Orlov – Forté Foundation Speaking Opportunity**\n• Amy expressed interest in learning more about your speaking topics and invited you to contact her via email.\n• I shared three of your speaking topics, your speaker profile, and testimonials via LinkedIn.\n• Next step: Follow up via email to explore upcoming speaking opportunities and confirm compensation.\n• Email: amy@fortefoundation.org\n\nI'd recommend prioritizing the New Jersey conference, Forté Foundation, and Women of AI, particularly the New Jersey conference, as Kim confirmed that they pay their speakers. These opportunities are still subject to further discussion and confirmation.\n\nI'll continue nurturing these relationships and identifying relevant opportunities that align with your speaking, staffing, and consulting goals.\n\nJust wanted to keep you updated on these opportunities for your review and consideration.\n\nThank you, Ziba! 😊\n"};
+function lgwHoSeed(cid){ if(!lgwZiba(client(cid)) || !lgwCanTeam(cid) || ['client','applicant'].includes(ROLE)) return 0;
+  if(LGWMARK.some(m=>m.client===cid && m.batch===LGW_HO_SEED.batch)) return 0;
+  const rows = lgwHoParse(LGW_HO_SEED.text).map(it=>{ const m = lgwMatch(cid, it.name)[0]; return {...it, date:LGW_HO_SEED.date, lead:m && m.s >= 70 ? m.l.id : ''}; });
+  lgwHoStore(cid, rows, LGW_HO_SEED.batch, r=>`${cid}|HO-${LGW_HO_SEED.ym}-${r.n}`); return rows.length; }
+function lgwHoSet(id, k, v){ const h = LGWMARK.find(m=>m.id===id); if(!h || !lgwCanTeam(h.client)) return; h[k] = v; h.hist = [...(h.hist||[]), {at:nowISO(), by:PERSON, act:`${k}: ${v}`}].slice(-30); recordChange(); RENDER.lgweekly(); }
+function lgwHoRemove(id){ const h = LGWMARK.find(m=>m.id===id); if(!h) return; confirmModal('Remove this opportunity?', `<p>${esc(h.name)} — ${esc(h.title)} will no longer be counted. Refresh the report afterwards.</p>`, 'Remove', ()=>lgwHoSet(id, 'removed', true)); }
+
+/* the list the team manages (Monthly reports and This week tabs) */
+function lgwHoPanel(cid, from, to, label){ const H = lgwHandoffs(cid).filter(h=>lgwHoIn(h, from, to)), can = lgwCanTeam(cid);
+  return `<div class="card" style="margin-bottom:14px"><div class="card-h" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="font-size:14px">🤝 Passed to ${esc(lgwShort(cname(cid)))} · ${esc(label)} <span class="hint">· ${H.length} total · ${H.filter(h=>h.call).length} call / meeting</span></h3>
+    ${can ? `<button class="btn" onclick="lgwHoOpen('${cid}','${to < manilaDate() ? to : manilaDate()}')">🤝 Add opportunities passed to the client</button>` : ''}</div>
+    ${H.length ? `<div class="lgw-tw" style="margin-top:8px"><table class="lgw-t" style="min-width:760px"><thead><tr><th>Date</th><th>Opportunity</th><th>Type</th><th>Status</th><th></th></tr></thead><tbody>${H.map(h=>`<tr><td>${esc(lgwFmt(h.date))}</td>
+      <td><b>${esc(h.name)}</b>${h.priority?' <span class="lgw-c c-pending">priority</span>':''}${h.paid?' <span class="lgw-c c-accepted">paid</span>':''}<small>${esc(h.title)}</small></td><td>${esc(lgwHoType(h.type))}${h.call?'<small>call / meeting</small>':''}</td>
+      <td>${can ? `<select onchange="lgwHoSet('${h.id}','status',this.value)">${LGW_HO_STATUS.map(s=>`<option ${h.status===s?'selected':''}>${esc(s)}</option>`).join('')}</select>` : esc(h.status)}</td>
+      <td>${can ? `<a href="#" class="hint" onclick="event.preventDefault();lgwHoRemove('${h.id}')">remove</a>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="hint" style="margin-top:6px">None logged for ${esc(label)} yet.</div>`}</div>`; }
+
+/* in the report */
+function lgwHoSnap(cid, from, to){ const H = lgwHandoffs(cid).filter(h=>lgwHoIn(h, from, to)); const by = {}; H.forEach(h=>{ by[h.type] = (by[h.type]||0) + 1; });
+  return {total:H.length, calls:H.filter(h=>h.call).length, priority:H.filter(h=>h.priority).length, paid:H.filter(h=>h.paid).length, byType:by,
+    items:H.map(h=>({date:h.date, name:h.name, title:h.title, type:h.type, call:!!h.call, priority:!!h.priority, paid:!!h.paid, status:h.status, linkedin:lgwSafeUrl(h.linkedin), email:h.email, links:(h.links||[]).filter(x=>/^https?:\/\//.test(x.url)).slice(0, 4), next:h.next, summary:h.summary}))}; }
+function lgwHoAnswer(R){ const X = R.handoffs, who = lgwShort(R.clientName || cname(R.client)), per = R.period==='month' ? 'this month' : 'this week';
+  if(!X?.total) return {q:`What was passed to ${who}?`, a:`No new call, meeting or opportunity was passed to ${who} ${per}.`};
+  const types = LGW_HO_TYPES.filter(([k])=>X.byType[k]).map(([k, l])=>`${X.byType[k]} ${l.replace(/^\S+\s/, '').toLowerCase()}`).join(', ');
+  return {q:`What was passed to ${who}?`, a:`${lgwN(X.total, 'opportunity', 'opportunities')} ${per}: ${types}. ${X.calls ? `${`${X.calls} ${X.calls===1?'is a call / meeting':'are calls / meetings'}`} to book: ${X.items.filter(i=>i.call).map(i=>i.name).join(', ')}. ` : 'No call or meeting to book. '}${X.priority ? `Priority: ${X.items.filter(i=>i.priority).map(i=>`${i.name} (${i.title})`).join(', ')}.` : ''}${X.paid ? ` Paid: ${X.items.filter(i=>i.paid).map(i=>i.name).join(', ')}.` : ''}`.trim()}; }
+function lgwHoAttach(R){ if(!R) return R; R.handoffs = lgwHoSnap(R.client, R.from, R.to);
+  const f = R.findings; if(f && !R.findingsEdited){ f.answers = (f.answers||[]).filter(a=>!/^What was passed to /.test(a.q)); f.answers.splice(Math.max(0, f.answers.length - 1), 0, lgwHoAnswer(R));
+    if(R.handoffs.total){ f.good = (f.good||[]).filter(x=>!/passed to /.test(x)); f.good.unshift(`${lgwN(R.handoffs.total, 'opportunity', 'opportunities')} passed to ${lgwShort(R.clientName)} (${lgwN(R.handoffs.calls, 'call / meeting', 'calls / meetings')}).`); } }
+  recordChange(); return R; }
+{ const _g = lgwGenerate; lgwGenerate = async function(cid, W){ if(W && W.from <= LGW_HO_SEED.date && W.to >= LGW_HO_SEED.date) try{ lgwHoSeed(cid); }catch(e){} return lgwHoAttach(await _g.apply(this, arguments)); }; }
+{ const _m = lgwGenMonth; lgwGenMonth = async function(cid, ym){ if(ym===LGW_HO_SEED.ym) try{ lgwHoSeed(cid); }catch(e){} return lgwHoAttach(await _m.apply(this, arguments)); }; }
+function lgwHoSection(snap){ const X = snap.handoffs; if(!X) return ''; const who = esc(lgwShort(snap.clientName)), per = snap.period==='month' ? esc(snap.label) : 'this week';
+  return `<section class="lgw-ho"><h3>🤝 Calls, meetings & opportunities passed to ${who} <small>${per}</small></h3>
+    <div class="lgw-tiles" style="margin-bottom:10px"><div><b>${X.total}</b><span>Passed to ${who}</span><small>${per}</small></div><div><b>${X.calls}</b><span>Calls / meetings</span><small>to book or attend</small></div><div><b>${X.priority}</b><span>Priority</span><small>recommended first</small></div><div><b>${X.paid}</b><span>Paid</span><small>confirmed paid</small></div>
+      ${LGW_HO_TYPES.filter(([k])=>X.byType[k] && k!=='meeting').map(([k, l])=>`<div><b>${X.byType[k]}</b><span>${esc(l.replace(/^\S+\s/, ''))}</span><small>opportunities</small></div>`).join('')}</div>
+    ${X.items.length ? `<div class="lgw-hol">${X.items.map((i, n)=>`<div class="lgw-hoi"><div class="lgw-hoh"><b>${n+1}. ${esc(i.name)}</b> — ${esc(i.title)} ${i.priority?'<span class="lgw-c c-pending">priority</span>':''}${i.paid?' <span class="lgw-c c-accepted">paid</span>':''}<span class="lgw-hot">${esc(lgwHoType(i.type))}${i.call && i.type!=='meeting' ? ' · call / meeting' : ''} · ${esc(lgwFmt(i.date))} · ${esc(i.status)}</span></div>
+      ${i.summary ? `<p>${esc(i.summary)}</p>` : ''}${i.next ? `<p><b>Next step:</b> ${esc(i.next)}</p>` : ''}
+      <div class="lgw-hok">${i.linkedin ? `<a href="${esc(i.linkedin)}" target="_blank" rel="noopener">LinkedIn profile</a>` : ''}${(i.links||[]).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('')}${i.email ? `<a href="mailto:${esc(i.email)}">${esc(i.email)}</a>` : ''}</div></div>`).join('')}</div>` : `<div class="hint">Nothing was passed to ${who} ${per}.</div>`}</section>`; }
+{ const _doc = lgwDocHTML;
+  lgwDocHTML = function(snap, mode){ const h = _doc.apply(this, arguments); if(!snap?.handoffs) return h;
+    const at = h.indexOf('<section class="lgw-ai">'); return at > 0 ? h.slice(0, at) + lgwHoSection(snap) + h.slice(at) : h; }; }
+
+/* the panels on the team's page */
+{ const _wh = lgwWeekHTML;
+  lgwWeekHTML = function(cid){ const h = _wh.apply(this, arguments); const W = LGW.week ? lgwWeek(LGW.week) : lgwWeek(); return h + lgwHoPanel(cid, W.from, W.to, W.label.replace('Week of ', 'week of ')); }; }
+
+if(!el('lgwHoStyle')){ const st = document.createElement('style'); st.id = 'lgwHoStyle'; st.textContent = `
+.lgw-hol{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}.lgw-hoi{border:1px solid var(--line,#ece7de);border-radius:12px;padding:10px 12px}.lgw-hoi p{margin:6px 0 0;font-size:12.5px;line-height:1.5;color:var(--ink-2,#5c564c)}
+.lgw-hoh b{font-size:13px}.lgw-hot{display:block;font-size:11.5px;color:var(--ink-3,#8a8377);margin-top:2px}.lgw-hok{display:flex;gap:10px;flex-wrap:wrap;margin-top:7px;font-size:12px}.lgw-hok a{color:#0A66C2;text-decoration:none}.lgw-hok a:hover{text-decoration:underline}
+.lgw-ho .lgw-tiles div:nth-child(2){background:#FFF8EC;border-color:#F5DEB0}`; document.head.appendChild(st); }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'lg-handoffs', build:'2026-12-05 · 7', type:'feature', modules:['t66_lghandoff'],
+  title:'Calls, meetings & opportunities passed to the client — counted in the reports', text:'Paste the update sent to the client; each opportunity is counted (total, calls / meetings, by type, priority, paid) in the weekly and monthly reports, with its links and next step.',
+  steps:['Weekly Report → Monthly reports (or This week)', '🤝 Add opportunities passed to the client → paste the update → Read the list → Save', 'Refresh / publish the report'], audience:{people:['christian','tricia','ja','paul','yam']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

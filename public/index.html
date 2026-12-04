@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 10';
+const BUILD_ID = '2026-12-05 · 11';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -49821,7 +49821,7 @@ COLL.lgwmark = {get:()=>LGWMARK, set:v=>LGWMARK=v, aud:r=>lgwTeam(r.client)};
 COLL.lgweek  = {get:()=>LGWEEK,  set:v=>LGWEEK=v,  aud:r=>lgwTeam(r.client)};
 COLL.lgwlink = {get:()=>LGWLINK, set:v=>LGWLINK=v, aud:r=>lgwTeam(r.client)};
 
-const LGW_ICPS = [{id:'consulting', name:'Consulting / Staffing', short:'Consulting'}, {id:'speaking', name:'Speaking Engagement', short:'Speaking'}];
+const LGW_ICPS = [{id:'consulting', name:'Consulting (Staffing)', short:'Consulting'}, {id:'speaking', name:'Speaking Engagement', short:'Speaking'}];
 const LGW_DEF = {enabled:false, lists:{consulting:['consulting', 'staffing'], speaking:['speaking']}, daily:{consulting:10, speaking:10}, weekReq:{consulting:10, speaking:10}, good:{min:3, max:5}, genHour:17, followDays:5, va:null};
 const LGW = {cid:null, tab:'week', rid:null, q:'', icp:'all', stage:'all', page:0, busy:'', gen:{}, edit:null, v:{}};
 const lgwLive = () => BACKEND?.mode==='live';
@@ -51108,11 +51108,11 @@ function lgwFixOpen(cid){ LGWF.cid = cid; const cfg = lgwCfg(cid), X = lgxState(
   lgwFixDraw(); }
 function lgwFixDraw(){ const cid = LGWF.cid, R = LGWF.rows, cfg = lgwCfg(cid); const byCur = k => R.filter(r=>r.cur===k).length;
   const groups = {}; R.forEach(r=>{ const k = (r.added||'') + ' · ' + (r.src || 'added by hand / tracker'); (groups[k] = groups[k] || []).push(r); });
-  const target = el('lgwFixTo')?.value || 'consulting', on = R.filter(r=>r.on).length;
+  const sel = el('lgwFixTo')?.value || ((cfg.lists.consulting||[]).includes('staffing') ? 'staffing' : (cfg.lists.consulting||['consulting'])[0]), on = R.filter(r=>r.on).length;
   openModal('Fix ICP lists', `<div class="hint" style="margin-bottom:8px">Leads added since <input type="date" value="${esc(LGWF.since)}" onchange="LGWF.since=this.value;lgwFixOpen('${cid}')">: <b>${byCur('consulting')}</b> in Consulting · <b>${byCur('speaking')}</b> in Speaking · <b>${byCur(null)}</b> in lists not in the report.
       Ticked = suggested to move (from the title, company, event or import file). Check them, then move. The move is saved in the Outreach Tracker.</div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><span class="hint">Move ticked leads to</span><select id="lgwFixTo">${TRK_CATS.map(c=>`<option value="${c.id}" ${c.id===((cfg.lists[target]||[])[0]||target)?'selected':''}>${esc(c.short)}</option>`).join('')}</select>
-      <button class="btn ghost" onclick="LGWF.rows.forEach(r=>r.on=r.guess==='consulting' && r.cur!=='consulting');lgwFixDraw()">Tick suggested Consulting</button><button class="btn ghost" onclick="LGWF.rows.forEach(r=>r.on=false);lgwFixDraw()">Untick all</button></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><span class="hint">Move ticked leads to</span><select id="lgwFixTo">${TRK_CATS.map(c=>`<option value="${c.id}" ${c.id===sel?'selected':''}>${esc(c.short)}</option>`).join('')}</select>
+      <button class="btn ghost" onclick="LGWF.rows.forEach(r=>r.on=r.guess==='consulting' && r.cur!=='consulting');lgwFixDraw()">Tick suggested Consulting / Staffing</button><button class="btn ghost" onclick="LGWF.rows.forEach(r=>r.on=false);lgwFixDraw()">Untick all</button></div>
     <div class="lgw-tw" style="max-height:52vh;overflow:auto"><table class="lgw-t" style="min-width:760px"><thead><tr><th></th><th>Lead</th><th>Now in</th><th>Suggested</th></tr></thead><tbody>
     ${Object.entries(groups).sort((a, b)=>b[0].localeCompare(a[0])).map(([g, rows])=>`<tr><td colspan="4" style="background:var(--panel-2,#faf8f4)"><label><input type="checkbox" onchange="LGWF.rows.filter(r=>((r.added||'') + ' · ' + (r.src || 'added by hand / tracker'))===${esc(JSON.stringify(g))}).forEach(r=>r.on=this.checked);lgwFixDraw()"> <b>${esc(g)}</b> <span class="hint">· ${rows.length} leads · ${rows.filter(r=>r.guess==='consulting').length} look like Consulting</span></label></td></tr>
       ${rows.slice(0, 80).map(r=>{ const i = R.indexOf(r); return `<tr><td><input type="checkbox" ${r.on?'checked':''} onchange="LGWF.rows[${i}].on=this.checked;lgwFixCount()"></td><td><b>${esc(r.name)}</b><small>${esc([r.title, r.company].filter(Boolean).join(' · '))}</small></td><td>${esc(TRK_CATS.find(c=>c.id===r.list)?.short || r.list || '—')}</td><td>${r.guess ? esc(LGW_ICPS.find(x=>x.id===r.guess)?.short) : '<span class="hint">?</span>'} <small>${esc(r.why)}</small></td></tr>`; }).join('')}${rows.length > 80 ? `<tr><td colspan="4" class="hint">… ${rows.length - 80} more in this group (the group tick includes them)</td></tr>` : ''}`).join('')}</tbody></table></div>

@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 8';
+const BUILD_ID = '2026-12-05 · 9';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -50736,7 +50736,7 @@ const lgwMReports = cid => LGWEEK.filter(r=>r.client===cid && r.period==='month'
 /* figures: the weekly targets are scaled to the month's working days (Mon–Fri) */
 /* figures: built from the saved WEEKLY reports (the numbers already reviewed by the VA); the Outreach Tracker fills only
    the days / weeks that have no weekly report. Weekly targets are scaled to the month's working days (Mon–Fri). */
-const lgwWkReportFor = (cid, W) => LGWEEK.find(r=>r.client===cid && r.period!=='month' && r.from===W.from && r.to===W.to && r.stats);
+const lgwWkReportFor = (cid, W) => LGWEEK.find(r=>r.client===cid && r.period!=='month' && r.from===W.from && r.to===W.to && r.stats && (r.stats.v||0) >= 2);   /* reports made before the tracker-sync fix are recounted */
 function lgwMonthStats(cid, M, leads){
   const S = lgwStats(cid, M, leads), wk = {weekReq:{...S.cfg.weekReq}, good:{...S.cfg.good}}, cfg = S.cfg;
   const ICP = ['consulting', 'speaking'], FLOW = ['requests', 'accepted', 'dms', 'replies', 'good', 'readyWeek'];
@@ -51008,6 +51008,137 @@ if(!el('lgwHoStyle')){ const st = document.createElement('style'); st.id = 'lgwH
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'lg-handoffs', build:'2026-12-05 · 7', type:'feature', modules:['t66_lghandoff'],
   title:'Calls, meetings & opportunities passed to the client — counted in the reports', text:'Paste the update sent to the client; each opportunity is counted (total, calls / meetings, by type, priority, paid) in the weekly and monthly reports, with its links and next step.',
   steps:['Weekly Report → Monthly reports (or This week)', '🤝 Add opportunities passed to the client → paste the update → Read the list → Save', 'Refresh / publish the report'], audience:{people:['christian','tricia','ja','paul','yam']}});
+
+/* ===== t67_lgsync — Lead reports follow the Outreach Tracker: real dates for connected / DM / replies, and the right ICP =====
+   1. Status history from the tracker's own activity log ("Name: Connection Request Sent → Connected", with the time)
+      and its daily counters (requests, connections, follow-ups, replies per day) — so Accepted, DMs and Replies are counted
+      on the day they happened, not only when Ops Suite saw them.
+   2. A lead in a conversation was messaged: it counts as a DM sent (on the day of the first reply if no DM date is known).
+   3. ICP lists: leads added from Ops Suite without a list went into "Speaking Engagements" — the VA now picks the list
+      every time, and "Fix ICP lists" moves misfiled leads (suggested from title / company / import file) to the right list. */
+
+/* ---------- 1a. the tracker keeps the source file and event fields: pass them on ---------- */
+{ const A = ADAPTERS.tracker, _n = A.normalize;
+  A.normalize = function(d, cid){ const L = _n.apply(this, arguments); const P = d.prospects||[];
+    L.forEach((l, i)=>{ const p = P[i]; if(p && p.id===l.extId){ l.source = p.source||''; l.eventName = p.eventName||''; l.eventType = p.eventType||''; l.industry = p.industry||''; l.roleEvent = p.roleEvent||''; } }); return L; };
+  A.ops.category = function(d, op){ const ids = new Set(op.extIds||[op.extId]); let n = 0;
+    d.prospects.forEach(p=>{ if(ids.has(p.id) && p.category!==op.list){ p.category = op.list; n++; } });
+    if(n) trkAct(d, 'category', `${n} lead${n===1?'':'s'} moved to <b>${esc(TRK_CATS.find(x=>x.id===op.list)?.short||op.list)}</b>`, op.ts); return n ? n : false; };
+  const _v = A.verify; A.verify = function(d, op){ if(op.kind==='category'){ const ids = new Set(op.extIds||[op.extId]); return d.prospects.filter(p=>ids.has(p.id)).every(p=>p.category===op.list) ? 'ok' : 'lost'; } return _v.apply(this, arguments); }; }
+
+/* ---------- 1b. status history from the tracker's activity log ---------- */
+const LGWS = {hist:{}, ver:{}};
+const lgwStripTags = s => String(s||'').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"');
+function lgwTrkHistory(cid){
+  const X = typeof lgIsExt==='function' && lgIsExt(cid) ? lgxState(cid) : null; if(!X?.data) return {};
+  const key = String(X.ver||'') + '|' + (X.data.activity||[]).length; if(LGWS.ver[cid]===key) return LGWS.hist[cid]; LGWS.ver[cid] = key;
+  const byName = {}; (X.leads||[]).forEach(l=>{ const k = String(l.name||'').toLowerCase().trim(); if(k) (byName[k] = byName[k] || []).push(l.extId); });
+  const out = {}, add = (ext, idx, at) => { if(idx==null || idx < 0 || !at) return; (out[ext] = out[ext] || []).push({idx, at}); };
+  const stRx = TRK_STATUSES.slice().sort((a, b)=>b.length - a.length);
+  (X.data.activity||[]).forEach(a=>{ const t = lgwStripTags(a.text || [a.action, a.detail].filter(Boolean).join(' ')); if(!t) return; const ts = a.ts || a.at || a.time; if(!ts) return;
+    const at = new Date(typeof ts==='number' ? ts : Date.parse(ts)).toISOString(); if(at.startsWith('Invalid')) return;
+    const found = stRx.map(s=>({s, i:t.toLowerCase().lastIndexOf(s.toLowerCase())})).filter(x=>x.i >= 0).sort((x, y)=>y.i - x.i);
+    if(!found.length) return; const idx = TRK_STATUSES.indexOf(found[0].s), from = found.length > 1 ? TRK_STATUSES.indexOf(found[found.length-1].s) : -1;
+    let ids = a.prospectId ? [a.prospectId] : null;
+    if(!ids){ const nm = (/^(.+?)\s*(?::|—|–|-|moved|changed|marked|is now|status)/i.exec(t)||[])[1]; const k = String(nm||'').toLowerCase().replace(/^(marked|moved)\s+/, '').trim();
+      ids = byName[k] || Object.entries(byName).find(([n])=>n.length > 4 && t.toLowerCase().includes(n))?.[1] || null; }
+    (ids||[]).forEach(ext=>{ add(ext, idx, at); if(from >= 1 && from <= 2 && from < idx) (out[ext] = out[ext] || []).push({idx:from, at, from:true}); }); });
+  return LGWS.hist[cid] = out; }
+{ const _ev = lgwEvents;
+  lgwEvents = function(cid, L, m){ const E = _ev.apply(this, arguments); if(!L.ext) return E;
+    const ext = String(L.id||''); const h = (lgwTrkHistory(cid)[ext] || []).filter(e=>!E.some(x=>x.idx===e.idx && x.at===e.at));
+    if(!h.length) return E;
+    /* the tracker's dated history wins: an earlier guess that the lead had already reached a status the log shows it reaching later is dropped */
+    const seen = E.filter(e=>!h.some(x=>!x.from && x.at > e.at && x.idx >= e.idx) && !h.some(x=>x.idx===e.idx && x.at < e.at));
+    /* "from" statuses (e.g. Connection Request Sent → Connected): the lead was at least there since it was added */
+    const out = h.map(x=>x.from ? {idx:x.idx, at:[L.sourcedAt, L.updatedAt, x.at].filter(Boolean).sort()[0]} : {idx:x.idx, at:x.at});
+    return [...seen, ...out].sort((a, b)=>String(a.at).localeCompare(String(b.at))); }; }
+
+/* ---------- 2. a conversation means a DM was sent ---------- */
+{ const _l = lgwLead;
+  lgwLead = function(){ const l = _l.apply(this, arguments);
+    if(!l.dmAt && !(l.log||[]).length && (l.replyAt || l.ongoing || l.dm==='Replied')){   /* no LinkedIn messages imported for this lead: a conversation means it was messaged */ l.dmAt = l.replyAt || l.accAt || null; l.dmInferred = true; if(l.dm==='Not sent') l.dm = 'Sent'; }
+    if(!l.accAt && l.dmAt && l.conn==='Accepted') l.accAt = l.dmAt;
+    return l; }; }
+
+/* ---------- 1c. the tracker's daily counters (no lead is missed when the history is short) ---------- */
+function lgwTrkDaily(cid, W){ const X = typeof lgIsExt==='function' && lgIsExt(cid) ? lgxState(cid) : null; const dc = X?.data?.dailyCounts; if(!dc) return null;
+  const s = {requests:0, connections:0, followups:0, replies:0, days:0};
+  Object.entries(dc).forEach(([k, v])=>{ const day = /^\d{4}-\d{2}-\d{2}$/.test(k) ? k : (()=>{ const t = Date.parse(k); return isNaN(t) ? null : manilaDate(new Date(t)); })();
+    if(!day || day < W.from || day > W.to || !v) return; s.days++; ['requests', 'connections', 'followups', 'replies'].forEach(f=>{ s[f] += +v[f] || 0; }); });
+  return s; }
+{ const _s = lgwStats;
+  lgwStats = function(cid, W, leads){ const S = _s.apply(this, arguments); S.v = 2; const T = lgwTrkDaily(cid, W); if(!T) return S; S.trk = T; const o = S.out.all;
+    const up = (f, v) => { if(v > o[f]){ S.trkUsed = [...(S.trkUsed||[]), f]; o[f] = v; } };
+    up('requests', T.requests); up('accepted', T.connections); up('dms', T.followups); up('replies', T.replies);
+    S.reqPct = lgwPct(o.requests, S.reqTarget); S.acceptRate = lgwPct(o.accepted, o.requests); S.replyRate = lgwPct(o.replies, Math.max(o.dms, o.replies));
+    return S; }; }
+
+/* ---------- 3a. adding leads to the tracker: always into a chosen list ---------- */
+{ const _add = lgAddLeads;
+  lgAddLeads = async function(cid, cands, meta={}){
+    if(lgIsExt(cid) && lgPortal(cid).type==='tracker' && !meta.list && (cands||[]).length){
+      const list = await lgwAskList(cid, cands.length); if(!list) return {added:0, dups:0, ids:[], skipped:true};
+      meta = {...meta, list}; }
+    return _add.call(this, cid, cands, meta); }; }
+function lgwAskList(cid, n){ return new Promise(res=>{ let done = false; const fin = v => { if(done) return; done = true; res(v); };
+  const sugg = (lgwCfg(cid).lists||{}); window.__lgwPick = v => { fin(v); closeModal(); };
+  openModal('Which list are these leads for?', `<p style="font-size:13.5px;margin-bottom:10px">${n} lead${n===1?'':'s'} will be added to ${esc(cname(cid))}'s Outreach Tracker. Pick the ICP list — the weekly and monthly reports count each list separately.</p>
+    <div style="display:grid;gap:8px">${TRK_CATS.map(c=>{ const icp = Object.keys(sugg).find(k=>(sugg[k]||[]).includes(c.id)); return `<button class="btn ${icp?'primary':''}" style="justify-content:flex-start" onclick="__lgwPick('${c.id}')">${esc(c.short)}${icp ? ` <span class="hint" style="color:inherit;opacity:.8">· counted as ${esc(LGW_ICPS.find(i=>i.id===icp)?.name||icp)}</span>` : ''}</button>`; }).join('')}</div>`);
+  const t = setInterval(()=>{ if(!el('modal')?.classList.contains('open')){ clearInterval(t); fin(null); } }, 400); }); }
+
+/* ---------- 3b. Fix ICP lists: move misfiled leads ---------- */
+const LGW_CONSULT_RX = /consult|advis|strateg|partner\b|principal|managing director|\bfirm\b|management group|solutions|staffing|recruit|talent|human resources|\bhr\b|workforce|people officer|chro|chief people|ceo|founder|owner|president/i;
+const LGW_SPEAK_RX = /event|conference|summit|program|association|society|chapter|speaker|meeting planner|planner|education|summit|forum|council|chamber|shrm|expo|webinar|podcast|host|community|network|alliance|federation|institute|university|college|club/i;
+function lgwIcpGuess(l){ const t = [l.title, l.company, l.eventName, l.eventType, l.roleEvent, l.industry].filter(Boolean).join(' '), f = String(l.source||'').toLowerCase();
+  if(/consult/.test(f)) return {icp:'consulting', why:'import file'}; if(/speak|event|conference/.test(f)) return {icp:'speaking', why:'import file'};
+  if(l.eventName || l.eventType) return {icp:'speaking', why:'has an event'};
+  const c = (t.match(new RegExp(LGW_CONSULT_RX.source, 'gi'))||[]).length, s = (t.match(new RegExp(LGW_SPEAK_RX.source, 'gi'))||[]).length;
+  return c > s ? {icp:'consulting', why:'title / company'} : s > c ? {icp:'speaking', why:'title / company'} : {icp:null, why:'unclear'}; }
+const LGWF = {cid:null, rows:[], since:''};
+function lgwFixOpen(cid){ LGWF.cid = cid; const cfg = lgwCfg(cid), X = lgxState(cid), cons = (cfg.lists.consulting||[])[0] || 'consulting';
+  LGWF.since = LGWF.since || lgwAddDays(manilaDate(), -45);
+  const L = (X.leads||[]).filter(l=>l.addedAt >= LGWF.since + 'T00:00:00' || l.addedAt?.slice(0, 10) >= LGWF.since);
+  LGWF.rows = L.map(l=>{ const cur = lgwIcpOf(cid, l.list, l.listName), g = lgwIcpGuess(l); return {extId:l.extId, name:l.name, title:l.title, company:l.company, added:l.addedAt?.slice(0, 10), src:String(l.source||'').replace(/^Cross Core upload:\s*/, ''), list:l.list, cur, guess:g.icp, why:g.why, on:!!g.icp && g.icp!==cur && g.icp==='consulting'}; });
+  lgwFixDraw(); }
+function lgwFixDraw(){ const cid = LGWF.cid, R = LGWF.rows, cfg = lgwCfg(cid); const byCur = k => R.filter(r=>r.cur===k).length;
+  const groups = {}; R.forEach(r=>{ const k = (r.added||'') + ' · ' + (r.src || 'added by hand / tracker'); (groups[k] = groups[k] || []).push(r); });
+  const target = el('lgwFixTo')?.value || 'consulting', on = R.filter(r=>r.on).length;
+  openModal('Fix ICP lists', `<div class="hint" style="margin-bottom:8px">Leads added since <input type="date" value="${esc(LGWF.since)}" onchange="LGWF.since=this.value;lgwFixOpen('${cid}')">: <b>${byCur('consulting')}</b> in Consulting · <b>${byCur('speaking')}</b> in Speaking · <b>${byCur(null)}</b> in lists not in the report.
+      Ticked = suggested to move (from the title, company, event or import file). Check them, then move. The move is saved in the Outreach Tracker.</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><span class="hint">Move ticked leads to</span><select id="lgwFixTo">${TRK_CATS.map(c=>`<option value="${c.id}" ${c.id===((cfg.lists[target]||[])[0]||target)?'selected':''}>${esc(c.short)}</option>`).join('')}</select>
+      <button class="btn ghost" onclick="LGWF.rows.forEach(r=>r.on=r.guess==='consulting' && r.cur!=='consulting');lgwFixDraw()">Tick suggested Consulting</button><button class="btn ghost" onclick="LGWF.rows.forEach(r=>r.on=false);lgwFixDraw()">Untick all</button></div>
+    <div class="lgw-tw" style="max-height:52vh;overflow:auto"><table class="lgw-t" style="min-width:760px"><thead><tr><th></th><th>Lead</th><th>Now in</th><th>Suggested</th></tr></thead><tbody>
+    ${Object.entries(groups).sort((a, b)=>b[0].localeCompare(a[0])).map(([g, rows])=>`<tr><td colspan="4" style="background:var(--panel-2,#faf8f4)"><label><input type="checkbox" onchange="LGWF.rows.filter(r=>((r.added||'') + ' · ' + (r.src || 'added by hand / tracker'))===${esc(JSON.stringify(g))}).forEach(r=>r.on=this.checked);lgwFixDraw()"> <b>${esc(g)}</b> <span class="hint">· ${rows.length} leads · ${rows.filter(r=>r.guess==='consulting').length} look like Consulting</span></label></td></tr>
+      ${rows.slice(0, 80).map(r=>{ const i = R.indexOf(r); return `<tr><td><input type="checkbox" ${r.on?'checked':''} onchange="LGWF.rows[${i}].on=this.checked;lgwFixCount()"></td><td><b>${esc(r.name)}</b><small>${esc([r.title, r.company].filter(Boolean).join(' · '))}</small></td><td>${esc(TRK_CATS.find(c=>c.id===r.list)?.short || r.list || '—')}</td><td>${r.guess ? esc(LGW_ICPS.find(x=>x.id===r.guess)?.short) : '<span class="hint">?</span>'} <small>${esc(r.why)}</small></td></tr>`; }).join('')}${rows.length > 80 ? `<tr><td colspan="4" class="hint">… ${rows.length - 80} more in this group (the group tick includes them)</td></tr>` : ''}`).join('')}</tbody></table></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" id="lgwFixGo" onclick="lgwFixApply()">Move <span id="lgwFixN">${on}</span> leads</button></div>`, true); }
+function lgwFixCount(){ const n = el('lgwFixN'); if(n) n.textContent = LGWF.rows.filter(r=>r.on).length; }
+async function lgwFixApply(){ const cid = LGWF.cid, to = el('lgwFixTo')?.value, ids = LGWF.rows.filter(r=>r.on && r.list!==to).map(r=>r.extId); if(!ids.length) return toast('No leads ticked');
+  const b = el('lgwFixGo'); if(b){ b.disabled = true; b.textContent = 'Moving…'; }
+  try{ for(let i=0;i<ids.length;i+=500) await lgxOp(cid, {kind:'category', extIds:ids.slice(i, i+500), list:to});
+    closeModal(); toast(`${ids.length} lead${ids.length===1?'':'s'} moved to ${TRK_CATS.find(c=>c.id===to)?.short||to} — refresh the reports to recount`); RENDER.lgweekly(); }
+  catch(e){ toast('⚠ ' + e.message); if(b){ b.disabled = false; b.textContent = 'Move'; } } }
+
+/* ---------- the warnings on the report page ---------- */
+function lgwSyncNote(cid){ const leads = lgwLeads(cid), raw = lgwRaw(cid); const c = leads.filter(l=>l.icp==='consulting').length, s = leads.filter(l=>l.icp==='speaking').length;
+  const ext = typeof lgIsExt==='function' && lgIsExt(cid) && lgPortal(cid).type==='tracker';
+  const hist = ext ? Object.keys(lgwTrkHistory(cid)).length : 0, dc = ext ? Object.keys(lgxState(cid).data?.dailyCounts||{}).length : 0;
+  const warn = ext && ((c===0 && s > 20) || (s===0 && c > 20));
+  return `${warn ? `<div class="lgw-bar" style="background:#FFF1F0;border-color:#F5C2BD"><div><b>⚠ ${c===0 ? 'No lead is in the Consulting list' : 'No lead is in the Speaking list'}</b> — ${c===0 ? s : c} leads are counted as ${c===0 ? 'Speaking' : 'Consulting'}.
+      <div class="hint">Leads added from Ops Suite without a list went into “Speaking Engagements”. Move the consulting ones, then refresh the reports.</div></div>${lgwCanTeam(cid) ? `<button class="btn primary" onclick="lgwFixOpen('${cid}')">Fix ICP lists</button>` : ''}</div>` : ''}
+    ${ext ? `<div class="hint" style="margin:-6px 0 12px">Synced with the Outreach Tracker: status history for ${hist} lead${hist===1?'':'s'} from the tracker's activity log${dc ? ` · daily counters for ${dc} day${dc===1?'':'s'}` : ''} · ${raw.length} leads. ${lgwCanTeam(cid) && !warn ? `<a href="#" onclick="event.preventDefault();lgwFixOpen('${cid}')">Fix ICP lists</a>` : ''}</div>` : ''}`; }
+{ const _w = lgwWeekHTML; lgwWeekHTML = function(cid){ return lgwSyncNote(cid) + _w.apply(this, arguments); }; }
+{ const _m = lgwMonthlyHTML; lgwMonthlyHTML = function(cid){ return lgwSyncNote(cid) + _m.apply(this, arguments); }; }
+{ const _r = lgwReportsHTML; lgwReportsHTML = function(cid, opt){ const h = _r.apply(this, arguments); return opt ? h : lgwSyncNote(cid) + h; }; }
+/* in the report: where the numbers came from */
+{ const _doc = lgwDocHTML;
+  lgwDocHTML = function(snap, mode){ const h = _doc.apply(this, arguments); const T = snap?.stats?.trk; if(!T || !(snap.stats.trkUsed||[]).length) return h;
+    const n = `<p class="hint" style="margin-top:8px">Outreach totals include the Outreach Tracker's daily counters for this period (${T.requests} requests, ${T.connections} connections, ${T.followups} follow-ups, ${T.replies} replies); the ICP split counts the leads whose dates are known.</p>`;
+    const at = h.indexOf('<h3 style="margin-top:18px">Consulting vs Speaking Engagements</h3>'); return at > 0 ? h.slice(0, at) + n + h.slice(at) : h; }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'lg-sync', build:'2026-12-05 · 9', type:'fix', modules:['t67_lgsync'],
+  title:'Lead reports follow the Outreach Tracker (connected, DMs, replies) and the right ICP list', text:'Accepted, DMs and replies are dated from the tracker\'s own history and daily counters; leads in a conversation count as messaged; new leads always go into a chosen list, and “Fix ICP lists” moves misfiled leads.',
+  audience:{people:['christian','tricia','ja','paul','yam']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

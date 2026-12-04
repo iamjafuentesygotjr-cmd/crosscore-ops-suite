@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 1';
+const BUILD_ID = '2026-12-05 · 2';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -49873,19 +49873,23 @@ function lgwEvents(cid, L, m){
 function lgwLead(cid, L, cfg){
   const m = lgwMarkOf(cid, L.id) || {}; const E = lgwEvents(cid, L, m); const first = f => E.find(f)?.at || null;
   const reqAt = first(e=>e.idx>=1), accAt = first(e=>e.idx>=3), replyAt = first(e=>LGW_REPLIED.has(e.idx));
-  const dmAt = m.dmAt || first(e=>e.idx>=4);
+  const dmAt = m.dmAt || first(e=>e.idx===5);   /* a reply is not a DM we sent — only “Follow-Up Sent” or the VA's DM date count */
   const conn = L.idx<=0 ? (L.idx<0 ? 'Closed' : 'Not sent') : L.idx<=2 ? 'Pending' : 'Accepted';
   const dm = m.dm==='Replied' || LGW_REPLIED.has(L.idx) ? 'Replied' : (m.dm==='Sent' || dmAt) ? 'Sent' : 'Not sent';
   const contacted = L.idx>=1 || dm!=='Not sent';
-  const ongoing = m.convo==='Ongoing' || [4, 7, 8].includes(L.idx);
+  const closed = ['Not interested', 'Closed'].includes(m.convo);
+  const ongoing = !closed && (m.convo==='Ongoing' || [4, 7, 8].includes(L.idx));
   const ready = !!m.ready || L.idx===9 || L.idx===8;
   const lastAt = [L.updatedAt, m.actAt, m.dmAt, ...E.map(e=>e.at)].filter(Boolean).sort().pop() || L.sourcedAt;
   const idle = lastAt ? (Date.now() - Date.parse(lastAt)) / 864e5 : 0;
-  const awaiting = m.convo==='Awaiting follow-up' || L.idx===6 || (!ready && !ongoing && m.convo!=='Closed' && (dm==='Sent' || [3, 5].includes(L.idx)) && idle >= (cfg.followDays||5));
+  const awaiting = !closed && (m.convo==='Awaiting follow-up' || L.idx===6) || (!ready && !ongoing && !closed && (dm==='Sent' || [3, 5].includes(L.idx)) && idle >= (cfg.followDays||5));
   const qualified = !!m.qualified;
-  const stage = ready ? 'Ready for client' : qualified ? 'Qualified & engaged' : ongoing ? 'Ongoing conversation' : contacted ? 'Contacted' : 'Newly sourced';
+  const stage = m.convo==='Not interested' ? 'Not interested' : ready ? 'Ready for client' : qualified ? 'Qualified & engaged' : ongoing ? 'Ongoing conversation' : contacted ? 'Contacted' : 'Newly sourced';
+  const log = (m.log||[]).slice().sort((a, b)=>String(a.at).localeCompare(String(b.at))); const lastMsg = log[log.length-1] || null;
+  const engage = m.convo==='Not interested' ? 'Not interested' : ready ? 'Ready for client' : qualified ? 'Qualified & engaged' : (ongoing || dm==='Replied') ? 'In conversation'
+    : dm==='Sent' ? 'DM sent — no reply yet' : conn==='Accepted' ? 'Connected — no DM yet' : conn==='Pending' ? 'Request sent — not accepted yet' : 'Not contacted yet';
   return {id:L.id, key:L.key, name:L.name, title:L.title, company:L.company, linkedin:L.linkedin, icp:lgwIcpOf(cid, L.list, L.listName), sourcedAt:L.sourcedAt, preloaded:L.preloaded,
-    status:L.status, idx:L.idx, conn, dm, contacted, ongoing, awaiting, ready, qualified, stage, convo:m.convo||'', note:m.note||'', tnotes:L.tnotes,
+    status:L.status, idx:L.idx, conn, dm, contacted, ongoing, awaiting, ready, qualified, stage, engage, convo:m.convo||'', note:m.note||'', tnotes:L.tnotes, log, lastMsg,
     reqAt, accAt, dmAt, replyAt, qualAt:m.qualAt||null, readyAt:m.readyAt || (ready ? first(e=>e.idx===9||e.idx===8) : null), lastAt, idleDays:Math.floor(idle)};
 }
 const lgwLeads = cid => { const cfg = lgwCfg(cid); return lgwRaw(cid).map(L=>lgwLead(cid, L, cfg)).filter(l=>l.icp); };
@@ -49924,17 +49928,23 @@ function lgwStats(cid, W, leads){
     contacted:L.filter(l=>l.contacted).length, newly:L.filter(l=>l.stage==='Newly sourced').length, total:L.length }; };
   const o = {all:per(null), consulting:per('consulting'), speaking:per('speaking')};
   const reqTarget = cfg.weekReq.consulting + cfg.weekReq.speaking;
-  const stages = ['Newly sourced', 'Contacted', 'Ongoing conversation', 'Qualified & engaged', 'Ready for client'].map(s=>({stage:s, n:leads.filter(l=>l.stage===s).length}));
+  const stages = ['Newly sourced', 'Contacted', 'Ongoing conversation', 'Qualified & engaged', 'Ready for client', 'Not interested'].map(s=>({stage:s, n:leads.filter(l=>l.stage===s).length}));
+  const touched = l => [l.reqAt, l.accAt, l.dmAt, l.replyAt, l.qualAt, l.readyAt, ...(l.log||[]).map(x=>x.at)].some(t=>lgwIn(t, W));
+  const engage = LGW_ENGAGE.map(e=>({engage:e, week:leads.filter(l=>l.engage===e && touched(l)).length, all:leads.filter(l=>l.engage===e).length,
+    consulting:leads.filter(l=>l.engage===e && l.icp==='consulting').length, speaking:leads.filter(l=>l.engage===e && l.icp==='speaking').length}));
+  const statusTotals = TRK_STATUSES.map(s=>({status:s, all:leads.filter(l=>l.status===s).length, week:leads.filter(l=>l.status===s && touched(l)).length})).filter(x=>x.all);
   return {cfg:{daily:cfg.daily, weekReq:cfg.weekReq, good:cfg.good, followDays:cfg.followDays}, daily, sourcing, out:o, reqTarget, reqPct:lgwPct(o.all.requests, reqTarget),
     acceptRate:lgwPct(o.all.accepted, o.all.requests), replyRate:lgwPct(o.all.replies, o.all.dms), goodPct:lgwPct(o.all.good, cfg.good.min),
-    qualRate:lgwPct(o.all.goodAll, o.all.contacted), readyRate:lgwPct(o.all.ready, o.all.goodAll || o.all.ready), stages, asOf:nowISO()};
+    qualRate:lgwPct(o.all.goodAll, o.all.contacted), readyRate:lgwPct(o.all.ready, o.all.goodAll || o.all.ready), stages, engage, statusTotals, totalLeads:leads.length, asOf:nowISO()};
 }
 /* which leads the report lists: everything that moved this week, plus every open conversation */
-function lgwReportLeads(leads, W){ return leads.filter(l=>(!l.preloaded && lgwIn(l.sourcedAt, W)) || [l.reqAt, l.accAt, l.dmAt, l.replyAt, l.qualAt, l.readyAt].some(t=>lgwIn(t, W)) || l.ongoing || l.awaiting || l.ready || l.qualified || l.conn==='Pending')
+function lgwReportLeads(leads, W){ return leads.filter(l=>(!l.preloaded && lgwIn(l.sourcedAt, W)) || [l.reqAt, l.accAt, l.dmAt, l.replyAt, l.qualAt, l.readyAt].some(t=>lgwIn(t, W)) || (l.log||[]).some(x=>lgwIn(x.at, W)) || l.ongoing || l.awaiting || l.ready || l.qualified || l.conn==='Pending' || l.dm!=='Not sent')
   .sort((a, b)=>LGW_STAGE_ORDER[b.stage]-LGW_STAGE_ORDER[a.stage] || String(b.lastAt||'').localeCompare(String(a.lastAt||''))).slice(0, 500)
   .map(l=>({id:l.id, name:l.name, title:l.title, company:l.company, linkedin:lgwSafeUrl(l.linkedin), icp:l.icp, sourced:l.sourcedAt ? lgwDay(l.sourcedAt) : '', conn:l.conn, dm:l.dm, status:l.status,
-    contacted:l.contacted, ongoing:l.ongoing, awaiting:l.awaiting, ready:l.ready, qualified:l.qualified, stage:l.stage, note:[l.note, l.tnotes].filter(Boolean).join(' · ').slice(0, 600), last:l.lastAt ? lgwDay(l.lastAt) : ''})); }
-const LGW_STAGE_ORDER = {'Newly sourced':0, 'Contacted':1, 'Ongoing conversation':2, 'Qualified & engaged':3, 'Ready for client':4};
+    contacted:l.contacted, ongoing:l.ongoing, awaiting:l.awaiting, ready:l.ready, qualified:l.qualified, stage:l.stage, engage:l.engage, note:[l.note, l.tnotes].filter(Boolean).join(' · ').slice(0, 600), last:l.lastAt ? lgwDay(l.lastAt) : '',
+    lastMsg:l.lastMsg ? {at:lgwDay(l.lastMsg.at), from:l.lastMsg.from, text:String(l.lastMsg.text||'').slice(0, 240)} : null, msgs:(l.log||[]).length})); }
+const LGW_STAGE_ORDER = {'Not interested':-1, 'Newly sourced':0, 'Contacted':1, 'Ongoing conversation':2, 'Qualified & engaged':3, 'Ready for client':4};
+const LGW_ENGAGE = ['Request sent — not accepted yet', 'Connected — no DM yet', 'DM sent — no reply yet', 'In conversation', 'Qualified & engaged', 'Ready for client', 'Not interested'];
 const lgwSafeUrl = u => /^https?:\/\/([a-z0-9-]+\.)*linkedin\.com\//i.test(String(u||'').trim()) ? String(u).trim() : (/^(www\.)?linkedin\.com\//i.test(String(u||'').trim()) ? 'https://' + String(u).trim() : '');
 
 /* ---------- the analysis: every sentence comes from the numbers and the lead statuses ---------- */
@@ -49987,7 +49997,9 @@ async function lgwAI(cid, R){
 const lgwRid = (cid, W) => `LW-${cid}-${W.to}`;
 const lgwReports = cid => LGWEEK.filter(r=>r.client===cid).sort((a, b)=>String(b.to).localeCompare(String(a.to)));
 function lgwTrend(cid, upto, cur){ const prev = lgwReports(cid).filter(r=>r.to < upto).slice(0, 7).reverse();
-  return [...prev.map(r=>({to:r.to, requests:r.stats?.out?.all?.requests||0, sourced:r.stats?.sourcing?.total||0, good:r.stats?.out?.all?.good||0, dms:r.stats?.out?.all?.dms||0})), {to:upto, requests:cur.out.all.requests, sourced:cur.sourcing.total, good:cur.out.all.good, dms:cur.out.all.dms}]; }
+  const row = (to, S) => ({to, requests:S?.out?.all?.requests||0, sourced:S?.sourcing?.total||0, good:S?.out?.all?.good||0, dms:S?.out?.all?.dms||0, accepted:S?.out?.all?.accepted||0, replies:S?.out?.all?.replies||0,
+    ongoing:S?.out?.all?.ongoing||0, pending:S?.out?.all?.pending||0, ready:S?.out?.all?.ready||0, total:S?.totalLeads||0});
+  return [...prev.map(r=>row(r.to, r.stats)), row(upto, cur)]; }
 async function lgwGenerate(cid, W, opts={}){
   if(LGW.gen[cid+W.to]) return; LGW.gen[cid+W.to] = true;
   try{
@@ -50085,14 +50097,14 @@ function lgwTrendChart(T){ if(!T || T.length < 2) return '<div class="hint">The 
 const LGWV = {snap:null, icp:'all', stage:'all', q:''};
 const lgwYes = v => v ? '<span class="lgw-y">Yes</span>' : '<span class="lgw-n">No</span>';
 function lgwLeadRows(snap){ const q = LGWV.q.trim().toLowerCase();
-  const L = (snap.leads||[]).filter(l=>(LGWV.icp==='all' || l.icp===LGWV.icp) && (LGWV.stage==='all' || l.stage===LGWV.stage) && (!q || `${l.name} ${l.company} ${l.title} ${l.note}`.toLowerCase().includes(q)));
+  const L = (snap.leads||[]).filter(l=>(LGWV.icp==='all' || l.icp===LGWV.icp) && (LGWV.stage==='all' || (l.engage||l.stage)===LGWV.stage || l.stage===LGWV.stage) && (!q || `${l.name} ${l.company} ${l.title} ${l.note}`.toLowerCase().includes(q)));
   return `<div class="lgw-tools"><select onchange="LGWV.icp=this.value;lgwRedrawLeads()" aria-label="ICP"><option value="all">Both ICPs</option>${LGW_ICPS.map(i=>`<option value="${i.id}" ${LGWV.icp===i.id?'selected':''}>${i.name}</option>`).join('')}</select>
-    <select onchange="LGWV.stage=this.value;lgwRedrawLeads()" aria-label="Stage"><option value="all">Every stage</option>${Object.keys(LGW_STAGE_ORDER).map(s=>`<option ${LGWV.stage===s?'selected':''}>${s}</option>`).join('')}</select>
+    <select onchange="LGWV.stage=this.value;lgwRedrawLeads()" aria-label="Status"><option value="all">Every status</option>${LGW_ENGAGE.map(s=>`<option ${LGWV.stage===s?'selected':''}>${s}</option>`).join('')}</select>
     <input type="search" placeholder="Search leads" value="${esc(LGWV.q)}" oninput="LGWV.q=this.value;clearTimeout(LGWV.t);LGWV.t=setTimeout(lgwRedrawLeads,250)" aria-label="Search leads"><span class="hint">${L.length} lead${L.length===1?'':'s'}</span></div>
-    <div class="lgw-tw"><table class="lgw-t"><thead><tr><th>Lead</th><th>ICP</th><th>Sourced</th><th>Connection</th><th>DM</th><th>Progress</th><th>Contacted</th><th>Conversation</th><th>Ready for ${esc(lgwShort(snap.clientName))}</th><th>Notes</th></tr></thead><tbody>
-    ${L.slice(0, 300).map(l=>`<tr><td><b>${l.linkedin ? `<a href="${esc(l.linkedin)}" target="_blank" rel="noopener noreferrer">${esc(l.name)} ↗</a>` : esc(l.name)}</b>${l.title||l.company ? `<small>${esc([l.title, l.company].filter(Boolean).join(' · '))}</small>` : ''}<span class="lgw-st s${LGW_STAGE_ORDER[l.stage]}">${esc(l.stage)}</span></td>
+    <div class="lgw-tw"><table class="lgw-t"><thead><tr><th>Lead</th><th>ICP</th><th>Sourced</th><th>Connection</th><th>DM</th><th>Progress</th><th>Contacted</th><th>Conversation</th><th>Ready for ${esc(lgwShort(snap.clientName))}</th><th>Last interaction</th><th>Notes</th></tr></thead><tbody>
+    ${L.slice(0, 300).map(l=>`<tr><td><b>${l.linkedin ? `<a href="${esc(l.linkedin)}" target="_blank" rel="noopener noreferrer">${esc(l.name)} ↗</a>` : esc(l.name)}</b>${l.title||l.company ? `<small>${esc([l.title, l.company].filter(Boolean).join(' · '))}</small>` : ''}<span class="lgw-st s${LGW_STAGE_ORDER[l.stage]}">${esc(l.engage || l.stage)}</span></td>
       <td>${esc(LGW_ICPS.find(i=>i.id===l.icp)?.short||'')}</td><td>${esc(l.sourced ? lgwFmt(l.sourced) : '—')}</td><td><span class="lgw-c c-${esc(l.conn).toLowerCase().replace(/\s+/g,'')}">${esc(l.conn)}</span></td><td>${esc(l.dm)}</td><td>${esc(l.status||'')}</td>
-      <td>${lgwYes(l.contacted)}</td><td>${l.ongoing ? '<span class="lgw-y">Ongoing</span>' : l.awaiting ? '<span class="lgw-w">Awaiting follow-up</span>' : '—'}</td><td>${l.ready ? '<span class="lgw-y">Ready</span>' : l.qualified ? '<span class="lgw-w">Qualified</span>' : '—'}</td><td class="lgw-note">${esc(l.note||'')}</td></tr>`).join('') || '<tr><td colspan="10" class="hint">No leads match.</td></tr>'}</tbody></table></div>`; }
+      <td>${lgwYes(l.contacted)}</td><td>${l.ongoing ? '<span class="lgw-y">Ongoing</span>' : l.awaiting ? '<span class="lgw-w">Awaiting follow-up</span>' : '—'}</td><td>${l.ready ? '<span class="lgw-y">Ready</span>' : l.qualified ? '<span class="lgw-w">Qualified</span>' : '—'}</td><td class="lgw-note">${l.lastMsg ? `<b>${esc(lgwFmt(l.lastMsg.at))} · ${l.lastMsg.from==='prospect' ? esc(String(l.name).split(' ')[0]) + ' wrote' : esc(lgwShort(snap.clientName)) + '’s account wrote'}</b><br>“${esc(l.lastMsg.text)}”` : '—'}</td><td class="lgw-note">${esc(l.note||'')}</td></tr>`).join('') || '<tr><td colspan="11" class="hint">No leads match.</td></tr>'}</tbody></table></div>`; }
 function lgwRedrawLeads(){ const b = document.getElementById('lgwLeadsBox'); if(b && LGWV.snap) b.innerHTML = lgwLeadRows(LGWV.snap); }
 function lgwDocHTML(snap, mode){
   LGWV.snap = snap; const S = snap.stats; if(!S) return '<div class="hint">This report has no figures.</div>'; const f = snap.findings || {answers:[], good:[], improve:[], recs:[]}; const o = S.out;
@@ -50113,7 +50125,13 @@ function lgwDocHTML(snap, mode){
     </div>
     <section><h3>Lead pipeline <small>where every lead stands now</small></h3><div class="lgw-pipe">${S.stages.map((s, i)=>`<div class="s${i}"><b>${s.n}</b><span>${esc(s.stage)}</span></div>`).join('')}</div>
       <p class="hint">Qualification: ${S.qualRate}% of contacted leads are qualified · ${o.all.ready} ready for the client's direct follow-up.</p></section>
-    <section><h3>Weekly trend</h3>${lgwTrendChart(snap.trend)}</section>
+    ${S.engage ? `<section><h3>Lead statuses <small>connection request only vs real conversations · ${S.totalLeads} leads in the two ICP lists</small></h3>
+      <table class="lgw-mini"><thead><tr><th>Status</th><th>Changed this week</th><th>All leads now</th><th>Consulting</th><th>Speaking</th></tr></thead><tbody>
+      ${S.engage.map(e=>`<tr><td><span class="lgw-st s${LGW_STAGE_ORDER[{'In conversation':'Ongoing conversation','Qualified & engaged':'Qualified & engaged','Ready for client':'Ready for client','Not interested':'Not interested'}[e.engage]] ?? 1}">${esc(e.engage)}</span></td><td><b>${e.week}</b></td><td>${e.all}</td><td>${e.consulting}</td><td>${e.speaking}</td></tr>`).join('')}</tbody></table>
+      ${(S.statusTotals||[]).length ? `<p class="hint" style="margin-top:8px">Outreach Tracker status: ${S.statusTotals.map(s=>`${esc(s.status)} ${s.all}${s.week ? ` (${s.week} this week)` : ''}`).join(' · ')}</p>` : ''}</section>` : ''}
+    <section><h3>Weekly trend</h3>${lgwTrendChart(snap.trend)}
+      ${(snap.trend||[]).length ? `<table class="lgw-mini" style="margin-top:10px"><thead><tr><th>Week ending</th><th>Profiles sourced</th><th>Requests</th><th>Accepted</th><th>DMs</th><th>Replies</th><th>Conversations</th><th>Good leads</th><th>Ready</th><th>Pending</th></tr></thead><tbody>
+        ${snap.trend.slice().reverse().map(t=>`<tr><td>${esc(lgwFmt(t.to, true))}</td><td>${t.sourced}</td><td>${t.requests}</td><td>${t.accepted ?? '—'}</td><td>${t.dms}</td><td>${t.replies ?? '—'}</td><td>${t.ongoing ?? '—'}</td><td>${t.good}</td><td>${t.ready ?? '—'}</td><td>${t.pending ?? '—'}</td></tr>`).join('')}</tbody></table>` : ''}</section>
     <section class="lgw-ai"><h3>Performance analysis</h3>
       ${snap.ai?.ok && snap.ai.text ? `<div class="lgw-aitext">${esc(snap.ai.text).replace(/\n/g, '<br>')}</div><div class="lgw-src">Written by AI from this week's numbers${snap.aiEdited ? ', reviewed and edited by the VA' : ', reviewed by the VA'}.</div>` : ''}
       <div class="lgw-qa">${(f.answers||[]).map(a=>`<div><b>${esc(a.q)}</b><p>${esc(a.a)}</p></div>`).join('')}</div>
@@ -50147,7 +50165,7 @@ if(!el('lgwStyle')){ const st = document.createElement('style'); st.id = 'lgwSty
 .lgw-mini{width:100%;border-collapse:collapse;font-size:12px}.lgw-mini th,.lgw-mini td{padding:5px 6px;border-bottom:1px solid var(--line-2,#f2eee7);text-align:left}.lgw-mini th{color:var(--ink-3,#8a8377);font-weight:600;font-size:11px}.lgw-mini tr.we td{color:var(--ink-3,#8a8377)}
 .lgw-tb{display:grid;grid-template-columns:90px 1fr 52px;gap:10px;align-items:center;margin-bottom:9px;font-size:12.5px}.lgw-tbar{position:relative;height:12px;border-radius:9px;background:var(--line-2,#f2eee7);overflow:visible}.lgw-tbar i{display:block;height:100%;border-radius:9px}.lgw-tb b{text-align:right}
 .lgw-fn{display:grid;grid-template-columns:150px 1fr 34px;gap:8px;align-items:center;font-size:12px;margin-bottom:5px}.lgw-fn div{height:16px;background:var(--line-2,#f2eee7);border-radius:6px;overflow:hidden}.lgw-fn i{display:block;height:100%;background:linear-gradient(90deg,#E39312,#F2B440);border-radius:6px}.lgw-fn b{text-align:right}
-.lgw-pipe{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.lgw-pipe div{border-radius:12px;padding:10px 12px;background:var(--line-2,#f2eee7)}.lgw-pipe b{display:block;font-size:20px}.lgw-pipe span{font-size:11.5px;color:var(--ink-2,#5c564c)}
+.lgw-pipe{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.lgw-pipe div{border-radius:12px;padding:10px 12px;background:var(--line-2,#f2eee7)}.lgw-pipe b{display:block;font-size:20px}.lgw-pipe span{font-size:11.5px;color:var(--ink-2,#5c564c)}
 .lgw-pipe .s3{background:#FFF4E0}.lgw-pipe .s4{background:#E7F6EE}
 .lgw-ai .lgw-aitext{font-size:13.5px;line-height:1.65;background:linear-gradient(135deg,#FFFBF2,#FFF4E0);border:1px solid #F5DEB0;border-radius:12px;padding:12px 14px}.lgw-src{font-size:11px;color:var(--ink-3,#8a8377);margin:5px 0 12px}
 .lgw-qa{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin:10px 0}.lgw-qa div{border:1px solid var(--line,#ece7de);border-radius:12px;padding:10px 12px}.lgw-qa b{font-size:12.5px}.lgw-qa p{margin:5px 0 0;font-size:12.5px;line-height:1.55;color:var(--ink-2,#5c564c)}
@@ -50192,26 +50210,26 @@ function lgwWeekHTML(cid){
   const cfg = lgwCfg(cid), W = lgwWeek(), leads = lgwLeads(cid), S = lgwStats(cid, W, leads), today = manilaDate(), T = S.daily.find(d=>d.day===today) || {consulting:0, speaking:0, total:0, weekday:true};
   const can = lgwCanTeam(cid); const tgt = cfg.daily.consulting + cfg.daily.speaking;
   const box = (label, v, t, c) => `<div><span class="hint">${esc(label)}</span><div><b>${v}</b> <span class="hint">/ ${t}</span></div><small>${v >= t ? 'Target met ✓' : `${t - v} to go today`}</small><div class="lgw-pb"><i style="width:${Math.min(100, lgwPct(v, t))}%;background:${c}"></i></div></div>`;
-  const q = LGW.q.trim().toLowerCase(); let L = leads.filter(l=>(LGW.icp==='all' || l.icp===LGW.icp) && (LGW.stage==='all' || l.stage===LGW.stage) && (!q || `${l.name} ${l.company} ${l.note}`.toLowerCase().includes(q)));
+  const q = LGW.q.trim().toLowerCase(); let L = leads.filter(l=>(LGW.icp==='all' || l.icp===LGW.icp) && (LGW.stage==='all' || l.engage===LGW.stage) && (!q || `${l.name} ${l.company} ${l.note}`.toLowerCase().includes(q)));
   L.sort((a, b)=>LGW_STAGE_ORDER[b.stage]-LGW_STAGE_ORDER[a.stage] || String(b.lastAt||'').localeCompare(String(a.lastAt||''))); const per = 40, pages = Math.max(1, Math.ceil(L.length/per)); LGW.page = Math.min(LGW.page, pages-1);
   const statuses = typeof lgIsExt==='function' && lgIsExt(cid) ? TRK_STATUSES : null;
   return `<h3 style="font-size:14px;margin:4px 0 8px">Today’s ICP sourcing <span class="hint">· ${esc(lgwDayName(today))} ${esc(lgwFmt(today, true))} · profiles added, not outreach</span></h3>
     <div class="lgw-today">${box('Consulting profiles', T.consulting, cfg.daily.consulting, LGW_C.consulting)}${box('Speaking Engagement profiles', T.speaking, cfg.daily.speaking, LGW_C.speaking)}${box('Total today', T.total, tgt, '#1D8A52')}
       <div><span class="hint">This week so far</span><div><b>${S.sourcing.total}</b> <span class="hint">/ ${S.sourcing.target}</span></div><small>${S.sourcing.pct}% · daily targets met ${S.sourcing.met}/${S.sourcing.daysCounted}</small></div></div>
     <div class="lgw-bar"><span><b>Outreach this week</b> (${esc(W.label)}): ${S.out.all.requests}/${S.reqTarget} connection requests (Consulting ${S.out.consulting.requests}/${cfg.weekReq.consulting}, Speaking ${S.out.speaking.requests}/${cfg.weekReq.speaking}) · ${S.out.all.dms} DMs · ${S.out.all.ongoing} ongoing · ${S.out.all.good} good leads (target ${cfg.good.min}–${cfg.good.max}) · ${S.out.all.ready} ready</span>
-      <span style="display:flex;gap:8px"><button class="btn ghost" onclick="go('leads')">Open the lead tracker</button>${can ? `<button class="btn primary" onclick="lgwGenNow('${cid}')">Generate this week’s report now</button>` : ''}</span></div>
+      <span style="display:flex;gap:8px;flex-wrap:wrap">${can ? `<button class="btn" onclick="lgwInboxOpen('${cid}')">📥 Update from LinkedIn inbox</button>` : ''}<button class="btn ghost" onclick="go('leads')">Open the lead tracker</button>${can ? `<button class="btn primary" onclick="lgwGenNow('${cid}')">Generate this week’s report now</button>` : ''}</span></div>
     <div class="lgw-tools"><select onchange="LGW.icp=this.value;LGW.page=0;RENDER.lgweekly()" aria-label="ICP"><option value="all">Both ICPs</option>${LGW_ICPS.map(i=>`<option value="${i.id}" ${LGW.icp===i.id?'selected':''}>${i.name}</option>`).join('')}</select>
-      <select onchange="LGW.stage=this.value;LGW.page=0;RENDER.lgweekly()" aria-label="Stage"><option value="all">Every stage</option>${Object.keys(LGW_STAGE_ORDER).map(s=>`<option ${LGW.stage===s?'selected':''}>${s}</option>`).join('')}</select>
+      <select onchange="LGW.stage=this.value;LGW.page=0;RENDER.lgweekly()" aria-label="Status"><option value="all">Every status</option>${LGW_ENGAGE.map(s=>`<option ${LGW.stage===s?'selected':''}>${s}</option>`).join('')}</select>
       <input type="search" placeholder="Search leads" value="${esc(LGW.q)}" oninput="LGW.q=this.value;LGW.page=0;clearTimeout(LGW.t);LGW.t=setTimeout(()=>RENDER.lgweekly(),300)" id="lgwQ"><span class="hint">${L.length} of ${leads.length} leads in the two ICP lists</span></div>
     <div class="lgw-tw"><table class="lgw-t lgw-ed"><thead><tr><th>Lead</th><th>ICP</th><th>Sourced</th><th>Connection</th><th>Progress (tracker)</th><th>DM</th><th>Conversation</th><th>Good lead</th><th>Ready for client</th><th>VA note</th></tr></thead><tbody>
-    ${L.slice(LGW.page*per, LGW.page*per+per).map(l=>{ const id = esc(l.id).replace(/'/g, ''); return `<tr><td><b>${lgwSafeUrl(l.linkedin) ? `<a href="${esc(lgwSafeUrl(l.linkedin))}" target="_blank" rel="noopener noreferrer">${esc(l.name)} ↗</a>` : esc(l.name)}</b>${l.title||l.company ? `<small>${esc([l.title, l.company].filter(Boolean).join(' · '))}</small>` : ''}<span class="lgw-st s${LGW_STAGE_ORDER[l.stage]}">${esc(l.stage)}</span></td>
+    ${L.slice(LGW.page*per, LGW.page*per+per).map(l=>{ const id = esc(l.id).replace(/'/g, ''); return `<tr><td><b>${lgwSafeUrl(l.linkedin) ? `<a href="${esc(lgwSafeUrl(l.linkedin))}" target="_blank" rel="noopener noreferrer">${esc(l.name)} ↗</a>` : esc(l.name)}</b>${l.title||l.company ? `<small>${esc([l.title, l.company].filter(Boolean).join(' · '))}</small>` : ''}<span class="lgw-st s${LGW_STAGE_ORDER[l.stage]}">${esc(l.engage)}</span></td>
       <td>${esc(LGW_ICPS.find(i=>i.id===l.icp)?.short||'')}</td><td>${l.preloaded ? '<span class="hint">preloaded</span>' : esc(l.sourcedAt ? lgwFmt(lgwDay(l.sourcedAt)) : '—')}</td><td><span class="lgw-c c-${l.conn.toLowerCase().replace(/\s+/g,'')}">${esc(l.conn)}</span></td>
       <td>${can && statuses ? `<select onchange="lgwSetStatus('${cid}','${id}',this.value)" aria-label="Tracker status">${statuses.map(s=>`<option ${s===l.status?'selected':''}>${esc(s)}</option>`).join('')}</select>` : esc(l.status)}</td>
       <td>${can ? `<select onchange="lgwMarkSet('${cid}','${id}',{dm:this.value, dmAt:this.value==='Not sent'?null:(lgwMarkOf('${cid}','${id}')?.dmAt||nowISO())});RENDER.lgweekly()" aria-label="DM status">${['Not sent','Sent','Replied'].map(s=>`<option ${s===l.dm?'selected':''}>${s}</option>`).join('')}</select>` : esc(l.dm)}</td>
-      <td>${can ? `<select onchange="lgwMarkSet('${cid}','${id}',{convo:this.value});RENDER.lgweekly()" aria-label="Conversation">${[['','—'],['Ongoing','Ongoing'],['Awaiting follow-up','Awaiting follow-up'],['Closed','Closed']].map(([k, t])=>`<option value="${k}" ${k===(l.convo||'')?'selected':''}>${t}</option>`).join('')}</select>${l.awaiting && !l.convo ? `<small class="lgw-w">no update ${l.idleDays} days</small>` : ''}` : (l.ongoing ? 'Ongoing' : l.awaiting ? 'Awaiting follow-up' : '—')}</td>
+      <td>${can ? `<select onchange="lgwMarkSet('${cid}','${id}',{convo:this.value});RENDER.lgweekly()" aria-label="Conversation">${[['','—'],['Ongoing','Ongoing'],['Awaiting follow-up','Awaiting follow-up'],['Not interested','Not interested'],['Closed','Closed']].map(([k, t])=>`<option value="${k}" ${k===(l.convo||'')?'selected':''}>${t}</option>`).join('')}</select>${l.awaiting && !l.convo ? `<small class="lgw-w">no update ${l.idleDays} days</small>` : ''}` : (l.ongoing ? 'Ongoing' : l.awaiting ? 'Awaiting follow-up' : '—')}</td>
       <td><input type="checkbox" ${l.qualified?'checked':''} ${can?'':'disabled'} onchange="lgwQualify('${cid}','${id}',this.checked)" aria-label="Good lead"></td>
       <td><input type="checkbox" ${l.ready?'checked':''} ${can && !(l.idx===8||l.idx===9)?'':'disabled'} onchange="lgwReady('${cid}','${id}',this.checked)" aria-label="Ready for client"></td>
-      <td>${can ? `<input type="text" value="${esc(l.note)}" placeholder="Add a note" onchange="lgwMarkSet('${cid}','${id}',{note:this.value.slice(0,500)})" aria-label="VA note" id="lgwn-${id}">` : esc(l.note)}${l.tnotes ? `<small>${esc(l.tnotes.slice(0, 120))}</small>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="10" class="hint">No leads yet in the Consulting and Speaking Engagement lists.</td></tr>'}</tbody></table></div>
+      <td>${can ? `<input type="text" value="${esc(l.note)}" placeholder="Add a note" onchange="lgwMarkSet('${cid}','${id}',{note:this.value.slice(0,500)})" aria-label="VA note" id="lgwn-${id}">` : esc(l.note)}${l.lastMsg ? `<small>${esc(lgwFmt(lgwDay(l.lastMsg.at)))} · ${l.lastMsg.from==='prospect' ? 'they wrote' : 'Chan wrote'}: “${esc(String(l.lastMsg.text).slice(0, 90))}”</small>` : ''}${l.tnotes ? `<small>${esc(l.tnotes.slice(0, 120))}</small>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="10" class="hint">No leads yet in the Consulting and Speaking Engagement lists.</td></tr>'}</tbody></table></div>
     ${pages > 1 ? `<div class="lgw-tools" style="margin-top:8px"><button class="btn ghost" ${LGW.page?'':'disabled'} onclick="LGW.page--;RENDER.lgweekly()">‹ Previous</button><span class="hint">Page ${LGW.page+1} of ${pages}</span><button class="btn ghost" ${LGW.page<pages-1?'':'disabled'} onclick="LGW.page++;RENDER.lgweekly()">Next ›</button></div>` : ''}
     <p class="hint" style="margin-top:8px">Connection status and progress come from the tracker. DM, conversation, good lead, ready and notes are kept in Ops Suite for the report. A good lead must have been contacted and have a conversation going.</p>`;
 }
@@ -50306,6 +50324,119 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-05 · 1', 
   text:'Chan now tracks every lead for Ziba with its exact status — connection, DM, conversation, good lead, ready for Ziba — and daily ICP sourcing (10 Consulting + 10 Speaking profiles a day) separately from outreach (10 + 10 connection requests a week). Every Friday at 5 PM the week’s report is generated with graphs, percentages and an analysis based on the numbers. Chan reviews it, publishes it, and sends Ziba one link that always shows the latest and earlier reports; Ziba’s comments reach Chan, the PM and the heads.',
   portals:['VA portal','Project manager portal','CEO · full access','COO portal'], depts:['Lead Generation'], steps:['Work → Leads → Weekly Report → This week: update DM, conversation, good lead and ready for each lead.', 'Friday: Weekly reports → review, edit → Publish to client.', 'Client link → Copy link → send it to Ziba once.']}]);
 
+/* ---------- updating leads from Ziba's LinkedIn inbox (Messaging list: copied text, CSV or JSON) ----------
+   Each conversation is matched by name to the lead lists, and Chan confirms what changed: connection, DM, reply,
+   ongoing conversation or "not interested". Changes are dated with the message date, so they count in the right week.
+   Status is never moved backwards. Messages from people who are not in the lead lists (vendors pitching Ziba, InMail,
+   ads) are left out by default. */
+const LGWI = {cid:null, rows:[]};
+const LGW_MON = {jan:0, feb:1, mar:2, apr:3, may:4, jun:5, jul:6, aug:7, sep:8, oct:9, nov:10, dec:11};
+const lgwNorm = s => String(s||'').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[\u{1F000}-\u{1FAFF}☀-➿️]/gu, '').replace(/…|\.\.\./g, ' ').toLowerCase();
+function lgwNameKeys(raw){ let s = lgwNorm(raw).split(',')[0]; const alts = [];
+  s = s.replace(/\(([^)]*)\)/g, (m0, a)=>{ alts.push(a.trim()); return ' '; });
+  const toks = s.replace(/[^a-z\s'.-]/g, ' ').split(/\s+/).map(x=>x.replace(/^[.'-]+|[.'-]+$/g, '')).filter(x=>x && !/^(mba|cpa|phd|shrm|shrm-cp|shrm-scp|sphr|phr|cpc|csp|pmp|esq|jr|sr|ii|iii|dr|ms|ma|bs|ba)$/.test(x) && !/^(shrm|sphr|cpa|mba)/.test(x));
+  return {toks, alts}; }
+function lgwNameScore(rowName, leadName){ const a = lgwNameKeys(rowName), b = lgwNameKeys(leadName); if(!a.toks.length || !b.toks.length) return 0;
+  const af = a.toks[0], al = a.toks[a.toks.length-1], bf = b.toks[0], bl = b.toks[b.toks.length-1];
+  if(a.toks.join(' ')===b.toks.join(' ')) return 100;
+  if(a.toks.length > 1 && af===bf && al===bl) return 95;
+  if(a.toks.length > 1 && a.alts.some(x=>x===bf) && al===bl) return 92;
+  if(a.toks.length > 1 && af===bf && b.toks.includes(al)) return 88;
+  if(a.toks.length > 1 && al.length===1 && af===bf && bl.startsWith(al)) return 70;
+  if(a.toks.length > 1 && af===bf && al.length >= 3 && bl.startsWith(al)) return 75;          /* a surname cut off in the inbox */
+  if(a.toks.length===1 && af===bf) return 40;
+  return 0; }
+function lgwMatch(cid, name){ const L = lgwRaw(cid).filter(l=>lgwIcpOf(cid, l.list, l.listName));
+  return L.map(l=>({l, s:lgwNameScore(name, l.name)})).filter(x=>x.s >= 40).sort((x, y)=>y.s-x.s).slice(0, 6); }
+function lgwParseDate(s){ s = String(s||'').trim(); if(/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const m = /^([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,\s*(\d{4}))?$/.exec(s); if(!m || LGW_MON[m[1].toLowerCase()]==null) return '';
+  const today = manilaDate(); let y = m[3] ? +m[3] : +today.slice(0, 4); let d = `${y}-${String(LGW_MON[m[1].toLowerCase()]+1).padStart(2,'0')}-${String(+m[2]).padStart(2,'0')}`;
+  if(!m[3] && d > today) d = `${y-1}${d.slice(4)}`; return d; }
+/* the Messaging list as copied from LinkedIn: name, date, then the preview ("You: …" = Ziba's account, "Name: …" = them) */
+function lgwParseInbox(text){
+  text = String(text||'').trim(); if(!text) return [];
+  if(/^[\[{]/.test(text)){ const j = JSON.parse(text); return (Array.isArray(j) ? j : j.rows||[]).map(r=>({name:r.name, date:lgwParseDate(r.date), from:r.from, text:r.text||r.message||'', kind:r.kind||'message', hint:r.hint||''})).filter(r=>r.name); }
+  const lines = text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  if(/^name\s*,/i.test(lines[0])){ const H = lines[0].split(',').map(x=>x.trim().toLowerCase()); const col = k => H.indexOf(k);
+    const cells = line => { const out = []; let cur = '', q = false; for(const ch of line){ if(ch==='"'){ q = !q; continue; } if(ch===',' && !q){ out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map(x=>x.trim()); };
+    return lines.slice(1).map(cells).map(c=>({name:c[col('name')], date:lgwParseDate(c[col('date')]), from:/you|ziba|chan|va/i.test(c[col('from')]||'') ? 'ziba' : 'prospect', text:c[col('message')]||'', kind:(c[col('type')]||'message').toLowerCase()})).filter(r=>r.name); }
+  const out = []; const isDate = s => /^[A-Za-z]{3}\s+\d{1,2}$/.test(s);
+  for(let i=0;i<lines.length;i++){ if(!isDate(lines[i]) || !lines[i-1]) continue; const name = lines[i-1]; const msg = []; let j = i+1;
+    while(j < lines.length && !(lines[j+1] && isDate(lines[j+1]))){ msg.push(lines[j]); j++; }
+    const body = msg.join(' ').replace(/Received \d+ days? ago\. Reply\?/i, '').trim(); const kind = /^InMail\b/i.test(body) ? 'inmail' : /^Sponsored\b/i.test(body) ? 'sponsored' : /sent \d+ attachments?|sent an? (attachment|video|photo)/i.test(body) ? 'attachments' : 'message';
+    const from = /^You(:| sent)/.test(body) ? 'ziba' : 'prospect';
+    out.push({name, date:lgwParseDate(lines[i]), from, text:body.replace(/^(You|[^:]{1,40}):\s*/, ''), kind}); }
+  return out; }
+const LGW_DECLINE = /not looking|not interested|no longer|no thank|already have|have already|not at this time|not a fit|pass on this|not the right time/i;
+function lgwPropose(r, L){
+  const cur = L ? L.idx : -1, keep = s => TRK_STATUSES[Math.max(cur, TRK_STATUSES.indexOf(s))];
+  if(r.kind==='sponsored') return {action:'skip', why:'Sponsored message (an advert)'};
+  if(!L){
+    if(r.from==='ziba') return {action:'add', status:'Connected', dm:'Sent', convo:r.kind==='attachments' ? 'Ongoing' : '', why:'Chan messaged this person, but they are not in the Consulting or Speaking lists yet — choose the ICP to add them', check:true};
+    return {action:'skip', why:r.kind==='inmail' ? 'InMail sent to Ziba — not one of Chan’s leads' : 'Not in Ziba’s lead lists — looks like someone reaching out to Ziba'};
+  }
+  if(r.from==='ziba'){
+    if(r.kind==='attachments') return {action:'apply', status:keep('In Conversation'), dm:'Sent', convo:'Ongoing', why:'Chan sent attachments — usually part of an ongoing conversation (check)', check:true};
+    if(/missed your (previous|last|earlier) message|thanks for (your|the) (reply|response)|as (we )?discussed|following up on our/i.test(r.text)) return {action:'apply', status:keep('In Conversation'), dm:'Sent', convo:'Ongoing', why:'Chan is answering an earlier message from them — conversation ongoing'};
+    return {action:'apply', status:keep('Connected'), dm:'Sent', convo:'', why:'Connected; Chan sent a DM — no reply yet'};
+  }
+  if(r.kind==='inmail') return {action:'apply', status:keep('Replied'), dm:'Replied', convo:'Ongoing', why:'They wrote by InMail — check whether it is about Ziba’s services', check:true};
+  if(LGW_DECLINE.test(r.text)) return {action:'apply', status:keep('Replied'), dm:'Replied', convo:'Not interested', why:'They replied but say they are not interested (check the full message)', check:true};
+  return {action:'apply', status:keep(cur >= 7 ? 'In Conversation' : 'Replied'), dm:'Replied', convo:'Ongoing', why:'They replied — a real conversation with Chan'};
+}
+function lgwInboxOpen(cid){ LGWI.cid = cid; LGWI.rows = [];
+  openModal('Update leads from the LinkedIn inbox', `<p class="hint" style="margin-bottom:8px">Paste Ziba’s LinkedIn <b>Messaging</b> list (select the conversations on linkedin.com/messaging, copy and paste here), or load a CSV / JSON file. Each conversation is matched to a lead by name; you confirm every change before it is saved.</p>
+    <textarea id="lgwiTxt" class="lgw-ta" rows="9" placeholder="Rashid Khabeer&#10;Dec 4&#10;Rashid: Thanks for letting me know…&#10;Ingrid Galvez Thorp&#10;Dec 4&#10;You: Hi Ingrid, I saw the update…"></textarea>
+    <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:8px"><label class="btn ghost" style="cursor:pointer">Load a file (.json, .csv, .txt)<input type="file" accept=".json,.csv,.txt" style="display:none" onchange="lgwInboxFile(this)"></label>
+      <button class="btn primary" onclick="lgwInboxRead()">Match to leads</button></div>`, true); }
+function lgwInboxFile(inp){ const f = inp.files?.[0]; if(!f) return; const rd = new FileReader(); rd.onload = ()=>{ el('lgwiTxt').value = rd.result; lgwInboxRead(); }; rd.readAsText(f); }
+function lgwInboxRead(){ let rows; try{ rows = lgwParseInbox(el('lgwiTxt')?.value); }catch(e){ return toast('Could not read that: ' + e.message); }
+  if(!rows.length) return toast('No conversations found — paste the Messaging list or load the file');
+  const cid = LGWI.cid;
+  LGWI.rows = rows.map((r, i)=>{ const M = lgwMatch(cid, r.name); const best = M[0] && (M[0].s >= 70 && (!M[1] || M[1].s < M[0].s)) ? M[0].l : null; const p = lgwPropose(r, best);
+    return {...r, i, cands:M.map(x=>({id:x.l.id, name:x.l.name, s:x.s, status:x.l.status})), lead:best?.id || (p.action==='add' ? '+new' : ''), icp:'', ...p, on:p.action==='apply'}; });
+  lgwInboxDraw(); }
+function lgwInboxRepropose(i){ const r = LGWI.rows[i]; const L = r.lead && r.lead!=='+new' ? lgwRaw(LGWI.cid).find(x=>x.id===r.lead) : null; const p = lgwPropose(r, L);
+  Object.assign(r, p.action==='add' && r.lead!=='+new' ? {...p, action:'skip'} : r.lead==='+new' ? {...lgwPropose(r, null), action:'add'} : p); r.on = r.lead==='+new' ? !!r.icp : !!L; lgwInboxDraw(); }
+function lgwInboxDraw(){
+  const R = LGWI.rows, cid = LGWI.cid; const n = k => R.filter(r=>r.on && (k==='new' ? r.lead==='+new' : r.lead && r.lead!=='+new')).length;
+  const opts = (r) => [`<option value="">— not in the lead lists (skip) —</option>`, ...r.cands.map(c=>`<option value="${esc(c.id)}" ${c.id===r.lead?'selected':''}>${esc(c.name)} · ${esc(c.status)}${c.s<70?' (check)':''}</option>`), `<option value="+new" ${r.lead==='+new'?'selected':''}>+ Add as a new lead</option>`].join('');
+  openModal('Update leads from the LinkedIn inbox', `<p class="hint" style="margin-bottom:8px">${R.length} conversations · ${n('match')} matched lead${n('match')===1?'':'s'} will be updated${n('new') ? ` · ${n('new')} added` : ''}. Status is never moved backwards. Changes are dated with the message date, so they count in the right week.</p>
+    <div class="lgw-tw" style="max-height:60vh;overflow:auto"><table class="lgw-t lgw-ed" style="min-width:1100px"><thead><tr><th></th><th>Conversation</th><th>Lead</th><th>Tracker status</th><th>DM</th><th>Conversation</th><th>Why</th></tr></thead><tbody>
+    ${R.map(r=>`<tr style="${r.on?'':'opacity:.55'}"><td><input type="checkbox" ${r.on?'checked':''} onchange="LGWI.rows[${r.i}].on=this.checked;lgwInboxDraw()" aria-label="Apply"></td>
+      <td><b>${esc(r.name)}</b><small>${esc(r.date ? lgwFmt(r.date) : 'no date')} · ${r.from==='ziba' ? 'Ziba’s account (Chan) wrote' : 'they wrote'}${r.kind!=='message' ? ' · ' + esc(r.kind) : ''}</small><small style="max-width:260px">“${esc(String(r.text).slice(0, 140))}”</small></td>
+      <td><select onchange="LGWI.rows[${r.i}].lead=this.value;lgwInboxRepropose(${r.i})" aria-label="Lead">${opts(r)}</select>${r.lead==='+new' ? `<select onchange="LGWI.rows[${r.i}].icp=this.value;LGWI.rows[${r.i}].on=!!this.value;lgwInboxDraw()" aria-label="ICP"><option value="">Choose ICP…</option>${LGW_ICPS.map(x=>`<option value="${x.id}" ${r.icp===x.id?'selected':''}>${x.name}</option>`).join('')}</select>` : ''}</td>
+      <td><select onchange="LGWI.rows[${r.i}].status=this.value" aria-label="Tracker status">${TRK_STATUSES.map(s=>`<option ${s===r.status?'selected':''}>${esc(s)}</option>`).join('')}</select></td>
+      <td><select onchange="LGWI.rows[${r.i}].dm=this.value" aria-label="DM">${['Not sent','Sent','Replied'].map(s=>`<option ${s===r.dm?'selected':''}>${s}</option>`).join('')}</select></td>
+      <td><select onchange="LGWI.rows[${r.i}].convo=this.value" aria-label="Conversation">${[['','—'],['Ongoing','Ongoing'],['Awaiting follow-up','Awaiting follow-up'],['Not interested','Not interested'],['Closed','Closed']].map(([k, x])=>`<option value="${k}" ${k===(r.convo||'')?'selected':''}>${x}</option>`).join('')}</select></td>
+      <td><small class="${r.check?'lgw-w':''}">${esc(r.why||'')}</small></td></tr>`).join('')}</tbody></table></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn ghost" onclick="lgwInboxOpen(LGWI.cid)">Back</button><button class="btn primary" id="lgwiApply" onclick="lgwInboxApply()">Update ${n('match') + n('new')} lead${n('match')+n('new')===1?'':'s'}</button></div>`, true); }
+const lgwNoon = ymd => new Date(lgwStartUtc(ymd || manilaDate()) + 12*3600e3).toISOString();
+async function lgwInboxApply(){
+  const cid = LGWI.cid, R = LGWI.rows.filter(r=>r.on && r.lead && (r.lead!=='+new' || r.icp)); if(!R.length) return toast('Nothing selected');
+  const b = el('lgwiApply'); if(b){ b.disabled = true; b.textContent = 'Updating…'; } let upd = 0, added = 0, failed = 0;
+  for(const r of R){
+    try{
+      let L = r.lead==='+new' ? null : lgwRaw(cid).find(x=>x.id===r.lead);
+      if(r.lead==='+new'){ const res = await lgAddLeads(cid, [{name:String(r.name).split(',')[0].replace(/…/g, '').trim(), note:'Added from the LinkedIn inbox'}], {list:(lgwCfg(cid).lists[r.icp]||[r.icp])[0], source:'LinkedIn inbox'});
+        if(res?.skipped && lgIsExt(cid)) throw new Error('not added'); L = lgwRaw(cid).find(x=>res?.ids?.includes(x.id)) || lgwRaw(cid).find(x=>lgwNameScore(r.name, x.name) >= 95); if(!L) throw new Error('not found after adding'); added++; }
+      const at = lgwNoon(r.date), want = TRK_STATUSES.indexOf(r.status), cur = L.idx, m = lgwMarkOf(cid, L.id) || {};
+      if(want > cur){ await lgSetStatus(cid, L.key, r.status); }
+      const hist = [...(m.hist||[])], push = (to, idx) => { if(!hist.some(h=>h.idx===idx && h.at===at)) hist.push({to, idx, at, src:'inbox'}); };
+      if(cur < 1 && want >= 1) push(want===1||want===2 ? r.status : 'Connection Request Sent', 1);
+      if(cur < 3 && want >= 3) push('Connected', 3);
+      if(want > Math.max(cur, 3)) push(r.status, want);
+      const log = [...(m.log||[])]; if(!log.some(x=>x.at===at && x.text===r.text)) log.push({at, from:r.from, text:String(r.text).slice(0, 500), kind:r.kind, src:'LinkedIn inbox'});
+      const patch = {hist:hist.slice(-30), log:log.slice(-20), last:want > cur ? r.status : (m.last || L.status)};
+      if(r.dm!=='Not sent' && (m.dm!=='Replied' || r.dm==='Replied')){ patch.dm = r.dm; if(r.from==='ziba' && r.kind!=='inmail') patch.dmAt = m.dmAt && m.dmAt < at ? m.dmAt : at; }
+      if(r.convo && !(m.convo==='Not interested' && r.convo!=='Not interested')) patch.convo = r.convo;
+      lgwMarkSet(cid, L.id, patch); upd++;
+    }catch(e){ failed++; console.warn('inbox update', r.name, e.message); }
+  }
+  closeModal(); toast(`Updated ${upd} lead${upd===1?'':'s'}${added ? `, ${added} added to the lists` : ''}${failed ? ` · ${failed} could not be updated` : ''}. Open Weekly reports → ↻ Refresh numbers to update the report.`);
+  RENDER.lgweekly();
+}
+
 /* ---------- walkthrough for the release notes (demo studio only — sample leads, never real ones) ---------- */
 function lgwStudioSeed(){
   if(!(typeof CC_STUDIO!=='undefined' && CC_STUDIO)) return null; const cid = (CLIENTS.find(c=>lgwZiba(c)) || {}).id; if(!cid) return null;
@@ -50340,6 +50471,11 @@ window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {lgweekly:{steps:[
    say:'Review it, edit anything, add a note for the client, then publish. Corrections can be published as an update.'},
   {id:'lgw-link', run:"lgwStudioSeed(); LGW.tab='link'; RENDER.lgweekly()", wait:800, focus:'#v-lgweekly .card', title:'One link for the client',
    say:'Create the client link once and send it. The client sees every weekly report, opens each LinkedIn profile and comments; comments reach the VA, the PM and the heads.'}]}});
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-05 · 2', id:'lg-weekly-inbox', type:'feature', modules:['t63_lgweekly.js'], tour:'lgweekly',
+  title:'Ziba’s weekly lead report: update leads from the LinkedIn inbox, and status totals for every week', audience:{people:['christian','tricia','paul','ja']},
+  text:'Weekly Report → This week → “Update from LinkedIn inbox”: paste Ziba’s Messaging list (or load the file) and every conversation is matched to its lead. Chan confirms each change — connected, DM sent, replied, ongoing conversation or not interested — and it is saved on the lead (tracker status, DM, conversation and the actual message), dated with the message date so it counts in the right week. People who are not Chan’s leads (vendors pitching Ziba, InMail, ads) are left out. The report now separates leads who only received a connection request from those in real conversations, lists each lead’s last interaction, and shows the totals by status and a week-by-week table. The report is generated every Friday at 5 PM and Ziba reads it on her own link.',
+  portals:['VA portal','Project manager portal','CEO · full access','COO portal'], depts:['Lead Generation'], steps:['Weekly Report → This week → Update from LinkedIn inbox → paste → Match to leads → check → Update.', 'Weekly reports → ↻ Refresh numbers → Publish update.']}]);
 
 /* <<< OCT24 MODULES <<< */
 </script>

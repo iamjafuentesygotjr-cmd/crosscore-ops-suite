@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 9';
+const BUILD_ID = '2026-12-05 · 10';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -49821,15 +49821,18 @@ COLL.lgwmark = {get:()=>LGWMARK, set:v=>LGWMARK=v, aud:r=>lgwTeam(r.client)};
 COLL.lgweek  = {get:()=>LGWEEK,  set:v=>LGWEEK=v,  aud:r=>lgwTeam(r.client)};
 COLL.lgwlink = {get:()=>LGWLINK, set:v=>LGWLINK=v, aud:r=>lgwTeam(r.client)};
 
-const LGW_ICPS = [{id:'consulting', name:'Consulting', short:'Consulting'}, {id:'speaking', name:'Speaking Engagement', short:'Speaking'}];
-const LGW_DEF = {enabled:false, lists:{consulting:['consulting'], speaking:['speaking']}, daily:{consulting:10, speaking:10}, weekReq:{consulting:10, speaking:10}, good:{min:3, max:5}, genHour:17, followDays:5, va:null};
+const LGW_ICPS = [{id:'consulting', name:'Consulting / Staffing', short:'Consulting'}, {id:'speaking', name:'Speaking Engagement', short:'Speaking'}];
+const LGW_DEF = {enabled:false, lists:{consulting:['consulting', 'staffing'], speaking:['speaking']}, daily:{consulting:10, speaking:10}, weekReq:{consulting:10, speaking:10}, good:{min:3, max:5}, genHour:17, followDays:5, va:null};
 const LGW = {cid:null, tab:'week', rid:null, q:'', icp:'all', stage:'all', page:0, busy:'', gen:{}, edit:null, v:{}};
 const lgwLive = () => BACKEND?.mode==='live';
 const lgwZiba = c => /ziba|payvand/i.test(c?.name||'');
 function lgwCfg(cid){ const c = client(cid); const r = LGWCFG.find(x=>x.client===cid) || {};
   const preset = typeof PORTAL_PRESETS!=='undefined' ? PORTAL_PRESETS.find(p=>p.key==='ziba') : null;
   return {...LGW_DEF, enabled:lgwZiba(c), va:lgwZiba(c) ? (preset?.va || 'christian') : (lgVAs(cid)[0]||null), ...r,
-    lists:{...LGW_DEF.lists, ...(r.lists||{})}, daily:{...LGW_DEF.daily, ...(r.daily||{})}, weekReq:{...LGW_DEF.weekReq, ...(r.weekReq||{})}, good:{...LGW_DEF.good, ...(r.good||{})}}; }
+    lists:lgwListsFix({...LGW_DEF.lists, ...(r.lists||{})}), daily:{...LGW_DEF.daily, ...(r.daily||{})}, weekReq:{...LGW_DEF.weekReq, ...(r.weekReq||{})}, good:{...LGW_DEF.good, ...(r.good||{})}}; }
+/* Consulting covers the staffing lists (Staffing & Recruitment) unless they were mapped elsewhere on purpose */
+function lgwListsFix(L){ const used = new Set([...(L.speaking||[])]); const c = L.consulting||[];
+  if(c.length===1 && c[0]==='consulting') return {...L, consulting:['consulting', 'staffing'].filter(x=>!used.has(x))}; return L; }
 const lgwOn = cid => { const c = client(cid); return !!c && !isEnded(c) && lgwCfg(cid).enabled; };
 const lgwCanTeam = cid => !!PERSON && (lgwTeam(cid).includes(PERSON) || isHead(PERSON));
 const lgwCanManage = cid => !!PERSON && (isHead(PERSON) || pmsOf(cid).includes(PERSON));
@@ -49932,7 +49935,7 @@ function lgwStats(cid, W, leads){
   const touched = l => [l.reqAt, l.accAt, l.dmAt, l.replyAt, l.qualAt, l.readyAt, ...(l.log||[]).map(x=>x.at)].some(t=>lgwIn(t, W));
   const engage = LGW_ENGAGE.map(e=>({engage:e, week:leads.filter(l=>l.engage===e && touched(l)).length, all:leads.filter(l=>l.engage===e).length,
     consulting:leads.filter(l=>l.engage===e && l.icp==='consulting').length, speaking:leads.filter(l=>l.engage===e && l.icp==='speaking').length}));
-  const statusTotals = TRK_STATUSES.map(s=>({status:s, all:leads.filter(l=>l.status===s).length, week:leads.filter(l=>l.status===s && touched(l)).length})).filter(x=>x.all);
+  const statusTotals = TRK_STATUSES.map(s=>({status:s, all:leads.filter(l=>l.status===s).length, week:leads.filter(l=>l.status===s && touched(l)).length, consulting:leads.filter(l=>l.status===s && l.icp==='consulting').length, speaking:leads.filter(l=>l.status===s && l.icp==='speaking').length})).filter(x=>x.all);
   return {cfg:{daily:cfg.daily, weekReq:cfg.weekReq, good:cfg.good, followDays:cfg.followDays}, daily, sourcing, out:o, reqTarget, reqPct:lgwPct(o.all.requests, reqTarget),
     acceptRate:lgwPct(o.all.accepted, o.all.requests), replyRate:lgwPct(o.all.replies, Math.max(o.all.dms, o.all.replies)), goodPct:lgwPct(o.all.good, cfg.good.min),
     qualRate:lgwPct(o.all.goodAll, o.all.contacted), readyRate:lgwPct(o.all.ready, o.all.goodAll || o.all.ready), stages, engage, statusTotals, totalLeads:leads.length, asOf:nowISO()};
@@ -50129,7 +50132,7 @@ function lgwDocHTML(snap, mode){
     ${S.engage ? `<section><h3>Lead statuses <small>connection request only vs real conversations · ${S.totalLeads} leads in the two ICP lists</small></h3>
       <table class="lgw-mini"><thead><tr><th>Status</th><th>Changed this week</th><th>All leads now</th><th>Consulting</th><th>Speaking</th></tr></thead><tbody>
       ${S.engage.map(e=>`<tr><td><span class="lgw-st s${LGW_STAGE_ORDER[{'In conversation':'Ongoing conversation','Qualified & engaged':'Qualified & engaged','Ready for client':'Ready for client','Not interested':'Not interested'}[e.engage]] ?? 1}">${esc(e.engage)}</span></td><td><b>${e.week}</b></td><td>${e.all}</td><td>${e.consulting}</td><td>${e.speaking}</td></tr>`).join('')}</tbody></table>
-      ${(S.statusTotals||[]).length ? `<p class="hint" style="margin-top:8px">Outreach Tracker status: ${S.statusTotals.map(s=>`${esc(s.status)} ${s.all}${s.week ? ` (${s.week} this week)` : ''}`).join(' · ')}</p>` : ''}</section>` : ''}
+      ${(S.statusTotals||[]).length ? `<h3 style="margin-top:16px">Outreach Tracker statuses <small>how many leads are at each status — Connection Note Sent, Connected, Replied…</small></h3><table class="lgw-mini"><thead><tr><th>Status in the tracker</th><th>Changed this week</th><th>Consulting / Staffing</th><th>Speaking</th><th>All leads now</th></tr></thead><tbody>${S.statusTotals.map(s=>`<tr><td>${esc(s.status)}</td><td><b>${s.week||0}</b></td><td>${s.consulting ?? '—'}</td><td>${s.speaking ?? '—'}</td><td>${s.all}</td></tr>`).join('')}<tr style="font-weight:700"><td>Total</td><td>${S.statusTotals.reduce((a, s)=>a + (s.week||0), 0)}</td><td>${S.statusTotals.reduce((a, s)=>a + (s.consulting||0), 0)}</td><td>${S.statusTotals.reduce((a, s)=>a + (s.speaking||0), 0)}</td><td>${S.statusTotals.reduce((a, s)=>a + s.all, 0)}</td></tr></tbody></table>` : ''}</section>` : ''}
     <section><h3>Weekly trend</h3>${lgwTrendChart(snap.trend)}
       ${(snap.trend||[]).length ? `<table class="lgw-mini" style="margin-top:10px"><thead><tr><th>Week ending</th><th>Profiles sourced</th><th>Requests</th><th>Accepted</th><th>DMs</th><th>Replies</th><th>Conversations</th><th>Good leads</th><th>Ready</th><th>Pending</th></tr></thead><tbody>
         ${snap.trend.slice().reverse().map(t=>`<tr><td>${esc(lgwFmt(t.to, true))}</td><td>${t.sourced}</td><td>${t.requests}</td><td>${t.accepted ?? '—'}</td><td>${t.dms}</td><td>${t.replies ?? '—'}</td><td>${t.ongoing ?? '—'}</td><td>${t.good}</td><td>${t.ready ?? '—'}</td><td>${t.pending ?? '—'}</td></tr>`).join('')}</tbody></table>` : ''}</section>
@@ -51049,7 +51052,9 @@ function lgwTrkHistory(cid){
     const ext = String(L.id||''); const h = (lgwTrkHistory(cid)[ext] || []).filter(e=>!E.some(x=>x.idx===e.idx && x.at===e.at));
     if(!h.length) return E;
     /* the tracker's dated history wins: an earlier guess that the lead had already reached a status the log shows it reaching later is dropped */
-    const seen = E.filter(e=>!h.some(x=>!x.from && x.at > e.at && x.idx >= e.idx) && !h.some(x=>x.idx===e.idx && x.at < e.at));
+    /* only guesses are replaced (the time Ops Suite first saw a status, or the tracker's last-update time); dates the VA or an import recorded are kept */
+    const guess = new Set([...(m?.hist||[]).filter(x=>x.src==='tracker').map(x=>x.at), L.updatedAt].filter(Boolean));
+    const seen = E.filter(e=>!(guess.has(e.at) && (h.some(x=>!x.from && x.at > e.at && x.idx >= e.idx) || h.some(x=>x.idx===e.idx && x.at < e.at))));
     /* "from" statuses (e.g. Connection Request Sent → Connected): the lead was at least there since it was added */
     const out = h.map(x=>x.from ? {idx:x.idx, at:[L.sourcedAt, L.updatedAt, x.at].filter(Boolean).sort()[0]} : {idx:x.idx, at:x.at});
     return [...seen, ...out].sort((a, b)=>String(a.at).localeCompare(String(b.at))); }; }

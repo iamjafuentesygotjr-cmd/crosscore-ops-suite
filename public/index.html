@@ -49373,10 +49373,10 @@ setInterval(()=>{ try{ fbTick(); fbCheckPop(); }catch(e){} }, 15000);
 /* ---------- pop-ups: the questionnaire / a reminder, and the thank-you ---------- */
 const fbLsGet = k => { try{ return localStorage.getItem(k); }catch(e){ return null; } };
 const fbLsSet = (k, v) => { try{ localStorage.setItem(k, v); }catch(e){} };
-function fbCheckPop(){
-  if(!fbOn() || document.hidden || el('modal')?.classList.contains('open')) return;
+function fbCheckPop(studio){
+  if(!fbOn() || (!studio && document.hidden) || el('modal')?.classList.contains('open')) return;
   if(el('login') && el('login').style.display!=='none') return;
-  if(typeof CC_STUDIO!=='undefined' && CC_STUDIO) return;
+  if(!studio && typeof CC_STUDIO!=='undefined' && CC_STUDIO) return;
   const mine = fbMyStatus();
   const done = mine.find(s=>s.status==='Completed' && !s.thankedAt && fbSee('fbmine', FBMINE).some(m=>m.cycle===s.cycle));
   if(done){ const key = 'cc-fb-thanks-' + done.id; if(FB.thanksKey!==key && !fbLsGet(key)){ FB.thanksKey = key; fbThanks(done.cycle); return; } }
@@ -49741,10 +49741,61 @@ async function fbSaveCfg(){ const g = id => el(id)?.value; try{
   toast('Feedback settings saved'); RENDER.feedback(); }catch(e){ toast(e.message); } }
 function fbPreviewForm(){ openModal(FB_FORM_DEFAULT.title, `<p class="hint" style="margin-bottom:10px">${esc(FB_FORM_DEFAULT.objectives)}</p>${(FB_FORM_DEFAULT.sections||[]).map((s, i)=>`<div class="fb-sec"><h4><i>${i+1}</i>${esc(s.title)}</h4><p class="fb-intro">${esc(s.intro||'')}</p>${s.questions.map(q=>`<div class="fb-q"><label class="fb-qt">${esc(q.text)}${q.required?'<span class="fb-req">*</span>':''}</label>${q.options ? `<div class="hint">${q.options.map(esc).join(' · ')}</div>` : ''}</div>`).join('')}</div>`).join('')}`, true); }
 
-window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-04 · 1', id:'quarterly-feedback', type:'feature', modules:['t62_feedback.js'],
-  title:'Quarterly Feedback — automatic, private and anonymous to HR', audience:{groups:['all']},
-  text:'Every quarter your Quarterly Feedback and Development Form arrives in the portal by itself, with a pop-up and a notification. Reminders follow after 3 days until you submit. HR reviews answers without your name or position, and your responses are handled confidentially. Other employees and VAs never see your answers.',
-  portals:['All portals'], depts:[]}]);
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
+  {build:'2026-12-04 · 1', id:'quarterly-feedback', type:'feature', modules:['t62_feedback.js'], tour:'quarterlyfb',
+   title:'Quarterly Feedback — your voice, every quarter', audience:{groups:['all']},
+   text:'Your Quarterly Feedback and Development Form now arrives in the portal by itself: first on January 4, 2027 (a baseline), then every quarter starting March 1, 2027. A pop-up appears until you answer. HR reviews answers without your name or position, and your responses are handled confidentially. Other employees and VAs never see your answers.',
+   portals:['All portals'], depts:[], steps:['Home → My Day → Quarterly Feedback, or click “Answer now” on the pop-up.', 'Answer the questions — your draft is saved as you type.', 'Click Submit feedback.']},
+  {build:'2026-12-04 · 1', id:'quarterly-feedback-hr', type:'feature', modules:['t62_feedback.js'], tour:'quarterlyfbhr',
+   title:'Quarterly Feedback: anonymous review, compiled report and 201 filing', audience:{groups:['hr'], people:['paul','ja']},
+   text:'HR reviews every response without names, positions or times, tags and quotes answers, writes a summary per section and files the compiled report in each participant’s 201 file (folder: Quarterly Feedback). Tracking shows completion as numbers to HR; the CEO and the COO see who submitted. Reminders are automatic.',
+   portals:['HR portal','CEO · full access','COO portal'], depts:['HR','Executive'], steps:['Open Home → My Day → Quarterly Feedback.', 'Responses: read, tag and ⭐ answers for the report.', 'Compiled report: write the summary, then File in 201 files once the cycle closes.']}]);
+
+/* ---------- walkthrough for the release notes (demo studio only — sample answers, never real ones) ---------- */
+function fbStudioSeed(){
+  if(!(typeof CC_STUDIO!=='undefined' && CC_STUDIO)) return null;
+  const b = fbSpecials()[0] || {id:'FQ-2027-BASE', label:'January 2027 Baseline', closesAt:'2027-02-28T16:00:00Z'};
+  if(!FBCYCLE.some(c=>c.id===b.id)){
+    const now = fbIso(Date.now() - 864e5);
+    FBCYCLE.unshift({id:b.id, label:b.label, opensAt:now, closesAt:b.closesAt, status:'Open', total:0, completed:0, createdAt:now, formId:FB_FORM_DEFAULT.id});
+    FBFORM.unshift({...JSON.parse(JSON.stringify(FB_FORM_DEFAULT)), id:b.id, cycle:b.id, formId:FB_FORM_DEFAULT.id, label:b.label});
+    fbEligibleDemo().forEach(k=>FBSTATUS.push({id:`FS-${b.id}-${k}`, cycle:b.id, label:b.label, person:k, status:'Pending', sentAt:now, closesAt:b.closesAt, reminders:[]}));
+    const S = [
+      {w1:'Manageable', w2:'Yes — the workload is steady and the SOPs make it clear what is expected.', c3:'Good', c5:'A short weekly check-in between VAs and PMs would help.', m1:'Good', tB:['Digital Tools, AI Applications, and Automation'], g1:'Supportive team and quick answers in the group chats.'},
+      {w1:'Heavy but manageable', w2:'Mostly yes. Mondays are busy because of weekend client requests.', c3:'Fair', c4:'Handovers between shifts are sometimes unclear.', m1:'Okay', tA:['Building Resilience and Managing Workplace Pressure'], tD:['Effective Team Communication'], g2:'Clearer handover notes at the end of each shift.'},
+      {w1:'Very manageable', c3:'Excellent', m1:'Very Good', tC:['Customer Service and Client Relationship Management'], g1:'The training sessions and the new portal.'}];
+    S.forEach((a, i)=>FBANON.push({id:'FB-' + ['7a1c2e', '4e2b9d', '1d9f05'][i] + 'studio', cycle:b.id, label:b.label, formId:FB_FORM_DEFAULT.id, answers:a}));
+    const done = FBSTATUS.filter(s=>s.cycle===b.id).slice(-3); done.forEach(s=>Object.assign(s, {status:'Completed', completedAt:now}));
+    const c = FBCYCLE.find(x=>x.id===b.id); c.total = FBSTATUS.filter(s=>s.cycle===b.id).length; c.completed = 3;
+  }
+  return b.id;
+}
+function fbStudioShowPop(){ const id = fbStudioSeed(); if(!id) return; closeModal(); FB.popDone = new Set(); FB.popKey = ''; if(CURRENT==='feedback') go('dashboard'); fbCheckPop(true); }
+function fbStudioForm(){ const id = fbStudioSeed(); if(!id) return; closeModal(); FB.tab = 'mine'; FB.cycle = id;
+  FB.drafts[id] = {w1:'Manageable', w2:'Yes — the workload is steady and the SOPs are clear.'}; go('feedback'); }
+function fbStudioHR(tab){ const id = fbStudioSeed(); if(!id) return; closeModal(); FB.tab = tab; FB.cycle = id; FB.rep = null;
+  if(tab==='responses'){ FB.open = {}; const a = FBANON.find(x=>x.cycle===id); if(a) FB.open[a.id] = true; }
+  if(tab==='report'){ const r = fbRep(); r.summary.workload = 'Most respondents find the workload manageable; Mondays are busy for some.'; const a = FBANON.filter(x=>x.cycle===id)[1]; if(a) (r.notes[a.id] = {tags:['handover'], note:'', quotes:['w2']}); }
+  go('feedback'); }
+window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {
+  quarterlyfb:{steps:[
+    {id:'fb-pop', as:'erica', run:"fbStudioShowPop()", wait:900, focus:'#modal .fb-pop', title:'Your Quarterly Feedback pop-up',
+     say:'When your Quarterly Feedback is ready, a pop-up appears, and it comes back each time you open the portal until you answer.'},
+    {id:'fb-form', run:"fbStudioForm()", wait:900, focus:'#v-feedback .fb-hero', title:'The questionnaire',
+     say:'Click Answer now, or open Home, My Day, Quarterly Feedback. The first one opens on January 4, 2027, then every quarter from March 1.'},
+    {id:'fb-privacy', run:"fbStudioForm()", wait:700, focus:'#v-feedback .fb-privacy', title:'How your answers are handled',
+     say:'HR reviews your answers without your name or position, and other employees and VAs never see them.'},
+    {id:'fb-questions', run:"fbStudioForm()", wait:700, focus:'#v-feedback .fb-sec', title:'Answer at your own pace',
+     say:'Workload, teamwork, feedback for the team, well-being and the training you would like. Your draft is saved as you type.'},
+    {id:'fb-submit', run:"fbStudioForm(); document.getElementById('fbSubmit')?.scrollIntoView({block:'center'})", wait:800, focus:'#fbSubmit', title:'Submit',
+     say:'When you are done, click Submit feedback. A thank-you message confirms it, and the reminders stop.'}]},
+  quarterlyfbhr:{steps:[
+    {id:'fbhr-resp', as:'luane', run:"fbStudioHR('responses')", wait:900, focus:'#v-feedback .fb-card', title:'Anonymous responses',
+     say:'HR sees every response with a reference code only: no name, position or time. Tag answers, add notes, and star the quotes for the report.'},
+    {id:'fbhr-track', run:"fbStudioHR('tracking')", wait:800, focus:'#v-feedback .fb-stats', title:'Completion as numbers',
+     say:'Tracking shows how many have answered. Reminders go out automatically until everyone has submitted.'},
+    {id:'fbhr-report', run:"fbStudioHR('report')", wait:900, focus:'#v-feedback .fb-sec', title:'The compiled report',
+     say:'Write a summary for each section, see the answer counts and training demand, and file the anonymous report in each participant’s 201 file when the cycle closes.'}]}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

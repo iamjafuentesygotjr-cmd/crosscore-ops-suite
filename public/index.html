@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 3';
+const BUILD_ID = '2026-12-05 · 4';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -50180,6 +50180,7 @@ if(!el('lgwStyle')){ const st = document.createElement('style'); st.id = 'lgwSty
 .lgw-today{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}.lgw-today div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px}.lgw-today b{font-size:22px}.lgw-today small{display:block;color:var(--ink-3);font-size:11.5px}
 .lgw-today .lgw-pb{height:7px;border-radius:9px;background:var(--line-2);margin-top:7px;overflow:hidden}.lgw-today .lgw-pb i{display:block;height:100%;border-radius:9px}
 .lgw-ed select,.lgw-ed input[type=text]{border:1px solid var(--line);border-radius:8px;padding:4px 6px;font:inherit;font-size:11.5px;background:var(--panel);color:inherit;max-width:150px}
+.lgw-drop{border:2px dashed var(--line);border-radius:16px;padding:22px;text-align:center;background:var(--panel-2)}.lgw-drop.on{border-color:#E39312;background:#FFF8EC}
 .lgw-thread{display:flex;flex-direction:column;gap:8px}.lgw-msg{border:1px solid var(--line);border-radius:12px;padding:9px 12px;background:var(--panel)}.lgw-msg.client{background:#FFF8EC;border-color:#F5DEB0}.lgw-msg small{color:var(--ink-3);margin-left:6px}
 .lgw-ta{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit;font-size:13px;background:var(--panel);color:var(--ink)}
 @media (max-width:900px){.lgw-grid,.lgw-3{grid-template-columns:1fr}.lgw-pipe{grid-template-columns:repeat(2,1fr)}.lgw-fn{grid-template-columns:110px 1fr 30px}}
@@ -50219,7 +50220,7 @@ function lgwWeekHTML(cid){
       <div><span class="hint">This week so far</span><div><b>${S.sourcing.total}</b> <span class="hint">/ ${S.sourcing.target}</span></div><small>${S.sourcing.pct}% · daily targets met ${S.sourcing.met}/${S.sourcing.daysCounted}</small></div></div>
     <div class="lgw-tools" style="margin-bottom:6px"><span class="hint">Outreach for</span><select onchange="LGW.week=this.value||null;RENDER.lgweekly()" aria-label="Week">${[0,1,2,3,4,5].map(i=>{ const w = lgwWeek(lgwAddDays(lgwWeek().from, -7*i)); return `<option value="${i?w.to:''}" ${(LGW.week||'')===(i?w.to:'')?'selected':''}>${i===0?'This week':i===1?'Last week':''} ${esc(w.label.replace('Week of ', ''))}</option>`; }).join('')}</select></div>
     <div class="lgw-bar"><span><b>Outreach</b> (${esc(W.label)}): ${S.out.all.accepted} accepted · ${S.out.all.replies} replies · ${S.out.all.requests}/${S.reqTarget} connection requests (Consulting ${S.out.consulting.requests}/${cfg.weekReq.consulting}, Speaking ${S.out.speaking.requests}/${cfg.weekReq.speaking}) · ${S.out.all.dms} DMs · ${S.out.all.ongoing} ongoing · ${S.out.all.good} good leads (target ${cfg.good.min}–${cfg.good.max}) · ${S.out.all.ready} ready</span>
-      <span style="display:flex;gap:8px;flex-wrap:wrap">${can ? `<button class="btn" onclick="lgwInboxOpen('${cid}')">📥 Update from LinkedIn inbox</button>` : ''}<button class="btn ghost" onclick="go('leads')">Open the lead tracker</button>${can ? `<button class="btn primary" onclick="lgwGenNow('${cid}')">${LGW.week ? (LGWEEK.some(r=>r.id===lgwRid(cid, W)) ? 'Refresh this week’s report' : 'Generate the report for this week') : 'Generate this week’s report now'}</button>` : ''}</span></div>
+      <span style="display:flex;gap:8px;flex-wrap:wrap">${can ? `<button class="btn" onclick="lgwInboxOpen('${cid}')">📸 Update from LinkedIn screenshots</button>` : ''}<button class="btn ghost" onclick="go('leads')">Open the lead tracker</button>${can ? `<button class="btn primary" onclick="lgwGenNow('${cid}')">${LGW.week ? (LGWEEK.some(r=>r.id===lgwRid(cid, W)) ? 'Refresh this week’s report' : 'Generate the report for this week') : 'Generate this week’s report now'}</button>` : ''}</span></div>
     <div class="lgw-tools"><select onchange="LGW.icp=this.value;LGW.page=0;RENDER.lgweekly()" aria-label="ICP"><option value="all">Both ICPs</option>${LGW_ICPS.map(i=>`<option value="${i.id}" ${LGW.icp===i.id?'selected':''}>${i.name}</option>`).join('')}</select>
       <select onchange="LGW.stage=this.value;LGW.page=0;RENDER.lgweekly()" aria-label="Status"><option value="all">Every status</option>${LGW_ENGAGE.map(s=>`<option ${LGW.stage===s?'selected':''}>${s}</option>`).join('')}</select>
       <input type="search" placeholder="Search leads" value="${esc(LGW.q)}" oninput="LGW.q=this.value;LGW.page=0;clearTimeout(LGW.t);LGW.t=setTimeout(()=>RENDER.lgweekly(),300)" id="lgwQ"><span class="hint">${L.length} of ${leads.length} leads in the two ICP lists</span></div>
@@ -50346,6 +50347,8 @@ function lgwNameKeys(raw){ let s = lgwNorm(raw).split(',')[0]; const alts = [];
   s = s.replace(/\(([^)]*)\)/g, (m0, a)=>{ alts.push(a.trim()); return ' '; });
   const toks = s.replace(/[^a-z\s'.-]/g, ' ').split(/\s+/).map(x=>x.replace(/^[.'-]+|[.'-]+$/g, '')).filter(x=>x && !/^(mba|cpa|phd|shrm|shrm-cp|shrm-scp|sphr|phr|cpc|csp|pmp|esq|jr|sr|ii|iii|dr|ms|ma|bs|ba)$/.test(x) && !/^(shrm|sphr|cpa|mba)/.test(x));
   return {toks, alts}; }
+function lgwEdit(a, b){ if(Math.abs(a.length-b.length) > 2) return 9; const d = [...Array(b.length+1).keys()];
+  for(let i=1;i<=a.length;i++){ let p = d[0]; d[0] = i; for(let j=1;j<=b.length;j++){ const t = d[j]; d[j] = Math.min(d[j]+1, d[j-1]+1, p + (a[i-1]===b[j-1]?0:1)); p = t; } } return d[b.length]; }
 function lgwNameScore(rowName, leadName){ const a = lgwNameKeys(rowName), b = lgwNameKeys(leadName); if(!a.toks.length || !b.toks.length) return 0;
   const af = a.toks[0], al = a.toks[a.toks.length-1], bf = b.toks[0], bl = b.toks[b.toks.length-1];
   if(a.toks.join(' ')===b.toks.join(' ')) return 100;
@@ -50354,6 +50357,8 @@ function lgwNameScore(rowName, leadName){ const a = lgwNameKeys(rowName), b = lg
   if(a.toks.length > 1 && af===bf && b.toks.includes(al)) return 88;
   if(a.toks.length > 1 && al.length===1 && af===bf && bl.startsWith(al)) return 70;
   if(a.toks.length > 1 && af===bf && al.length >= 3 && bl.startsWith(al)) return 75;          /* a surname cut off in the inbox */
+  if(a.toks.length > 1 && af===bf && al.length >= 5 && lgwEdit(al, bl) <= (al.length >= 8 ? 2 : 1)) return 85;   /* a letter misread in a screenshot */
+  if(a.toks.length > 1 && al===bl && af.length >= 4 && lgwEdit(af, bf) <= 1) return 80;
   if(a.toks.length===1 && af===bf) return 40;
   return 0; }
 function lgwMatch(cid, name){ const L = lgwRaw(cid).filter(l=>lgwIcpOf(cid, l.list, l.listName));
@@ -50394,14 +50399,95 @@ function lgwPropose(r, L){
   if(LGW_DECLINE.test(r.text)) return {action:'apply', status:keep('Replied'), dm:'Replied', convo:'Not interested', why:'They replied but say they are not interested (check the full message)', check:true};
   return {action:'apply', status:keep(cur >= 7 ? 'In Conversation' : 'Replied'), dm:'Replied', convo:'Ongoing', why:'They replied — a real conversation with Chan'};
 }
-function lgwInboxOpen(cid){ LGWI.cid = cid; LGWI.rows = [];
-  openModal('Update leads from the LinkedIn inbox', `<p class="hint" style="margin-bottom:8px">Paste Ziba’s LinkedIn <b>Messaging</b> list (select the conversations on linkedin.com/messaging, copy and paste here), or load a CSV / JSON file. Each conversation is matched to a lead by name; you confirm every change before it is saved.</p>
-    <textarea id="lgwiTxt" class="lgw-ta" rows="9" placeholder="Rashid Khabeer&#10;Dec 4&#10;Rashid: Thanks for letting me know…&#10;Ingrid Galvez Thorp&#10;Dec 4&#10;You: Hi Ingrid, I saw the update…"></textarea>
-    <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:8px"><label class="btn ghost" style="cursor:pointer">Load a file (.json, .csv, .txt)<input type="file" accept=".json,.csv,.txt" style="display:none" onchange="lgwInboxFile(this)"></label>
-      <button class="btn primary" onclick="lgwInboxRead()">Match to leads</button></div>`, true); }
-function lgwInboxFile(inp){ const f = inp.files?.[0]; if(!f) return; const rd = new FileReader(); rd.onload = ()=>{ el('lgwiTxt').value = rd.result; lgwInboxRead(); }; rd.readAsText(f); }
-function lgwInboxRead(){ let rows; try{ rows = lgwParseInbox(el('lgwiTxt')?.value); }catch(e){ return toast('Could not read that: ' + e.message); }
-  if(!rows.length) return toast('No conversations found — paste the Messaging list or load the file');
+/* ---------- reading screenshots: AI vision on the live portal, on-device text recognition (OCR) as the fallback ---------- */
+const LGW_MONRX = '(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
+const LGW_NOISE = /^(a messaging|messaging|page inboxes|q search messages|search messages|focused|other|focused other|unread|my connections|starred|archived|load more|see more)\b/i;
+/* text read from a LinkedIn Messaging screenshot (OCR or copy) → conversations */
+function lgwParseOCR(text){
+  const fix = s => String(s||'').replace(/(^|\s)\|(?=\s|[a-z]|$)/g, '$1I').replace(/\s+/g, ' ').trim();
+  const lines = String(text||'').split(/\r?\n/).map(fix).filter(Boolean);
+  const dateOnly = new RegExp(`^${LGW_MONRX}\\s+(\\d{1,2})$`);
+  const head = new RegExp(`^(.{2,90}?)[\\s\\-~»«*.·•…]*\\s${LGW_MONRX}\\s+(\\d{1,2})$`);
+  const clean = n => n.replace(/[\s\-~»«*·•]+$/, '').replace(/\s+(vee|eee|ooo|ooe|\.\.\.)$/i, '').trim();
+  const looksName = s => /^[A-Z][\p{L}'’.-]+(\s+[(\p{L}'’.,)-]+){0,6}\s*(…|\.\.\.)?$/u.test(s) && s.split(/\s+/).length <= 8 && !LGW_NOISE.test(s) && !/^(You|InMail|Sponsored|Received)\b/.test(s);
+  const junk = s => LGW_NOISE.test(s) || s.replace(/[^A-Za-z]/g, '').length < 3 || dateOnly.test(s);
+  const nextReal = i => { for(let j=i+1;j<lines.length && j<i+12;j++) if(!junk(lines[j])) return lines[j].replace(/^[^A-Za-z]{1,4}\s*/, ''); return ''; };
+  const opens = (name, nx) => { const fn = name.split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp(`^${fn}[^:]{0,30}:`).test(nx) || /^(You(:| sent)|InMail\b|Sponsored\b)/.test(nx) || new RegExp(`^${fn} sent `).test(nx); };
+  const out = [], loose = []; let cur = null, lastDate = '';
+  for(let i=0;i<lines.length;i++){ const s = lines[i]; const m = head.exec(s);
+    if(m && looksName(clean(m[1]))){ lastDate = lgwParseDate(`${m[2]} ${m[3]}`); cur = {name:clean(m[1]), date:lastDate, parts:[]}; out.push(cur); continue; }
+    if(dateOnly.test(s)){ loose.push(lgwParseDate(s)); continue; }        /* dates read as a separate column */
+    if(looksName(clean(s)) && opens(clean(s), nextReal(i))){ cur = {name:clean(s), date:'', parts:[]}; out.push(cur); continue; }
+    if(!cur || junk(s)) continue;
+    cur.parts.push(s.replace(/^[^A-Za-z(“".]{1,6}\s/, '').replace(/^[)\]]\s*/, ''));
+  }
+  /* entries without a date take the separate date column in order */
+  const undated = out.filter(c=>!c.date); if(loose.length && loose.length >= undated.length) undated.forEach((c, k)=>{ c.date = loose[k]; });
+  let prev = ''; out.forEach(c=>{ if(!c.date) c.date = prev; prev = c.date; });
+  return out.map(c=>{ let body = c.parts.join(' ').replace(/Received \d+ days? ago\.? ?Reply\??/ig, '').replace(/\s+/g, ' ').trim();
+    const kind = /^InMail\b/i.test(body) ? 'inmail' : /^Sponsored\b/i.test(body) ? 'sponsored' : /sent (\d+ )?(attachments?|an? (attachment|video|photo|image|file|document))/i.test(body) ? 'attachments' : 'message';
+    const from = /^You(:|\s+sent)/i.test(body) ? 'ziba' : 'prospect';
+    if(kind==='message') body = body.replace(/^(You|[^:]{1,40}):\s*/, '');
+    return {name:c.name, date:c.date, from, kind, text:body}; }).filter(r=>r.name && (r.text || r.kind!=='message')); }
+async function lgwVisionAI(dataUrl){
+  if(!lgwLive()) return null;
+  const {data, error} = await BACKEND.sb.functions.invoke('cc-admin', {body:{action:'ai_vision', image:dataUrl,
+    system:'You read screenshots of a LinkedIn Messaging inbox (the conversation list) or of one open LinkedIn conversation. Return ONLY JSON: {"rows":[{"name":"","date":"","from":"ziba|prospect","kind":"message|inmail|sponsored|attachments","text":""}]}. One row per conversation in a list (or per message in an open conversation). name = the person exactly as shown (keep credentials). date = as shown, e.g. "Dec 4" ("" if none is visible). from = "ziba" when the preview starts with "You:" or "You sent", otherwise "prospect". kind = "inmail" when it says InMail, "sponsored" for Sponsored, "attachments" when it says sent attachments / a video / a photo. text = the message text exactly as shown, without the "Name:" or "You:" prefix. Never invent or complete cut-off text.',
+    prompt:`Read every conversation in this screenshot. Today is ${manilaDate()}.`}});
+  if(error || !data?.configured || !data?.text) return null;
+  const j = JSON.parse((String(data.text).match(/\{[\s\S]*\}/)||['{}'])[0]);
+  return (j.rows||[]).filter(r=>r && r.name).map(r=>({name:String(r.name).slice(0, 120), date:lgwParseDate(r.date), from:r.from==='ziba' ? 'ziba' : 'prospect', kind:['inmail','sponsored','attachments'].includes(r.kind) ? r.kind : 'message', text:String(r.text||'').slice(0, 600)}));
+}
+async function lgwImgToDataUrl(blob, max=2000){ const url = URL.createObjectURL(blob); try{ const img = await new Promise((ok, bad)=>{ const i = new Image(); i.onload = ()=>ok(i); i.onerror = ()=>bad(new Error('This image format can’t be opened in the browser — save it as PNG or JPG')); i.src = url; });
+  const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/png'); } finally { URL.revokeObjectURL(url); } }
+async function lgwPdfPages(file){ await loadScript(PDFJS_SRC); pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; const pdf = await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise; const out = [];
+  for(let p=1; p<=Math.min(pdf.numPages, 12); p++){ const pg = await pdf.getPage(p); const vp = pg.getViewport({scale:2}); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await pg.render({canvasContext:c.getContext('2d'), viewport:vp}).promise; out.push(c.toDataURL('image/png')); }
+  return out; }
+async function lgwOCR(dataUrl){ if(typeof Tesseract==='undefined') await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'); const r = await Tesseract.recognize(dataUrl, 'eng'); return r?.data?.text || ''; }
+/* every file or pasted item → conversations */
+async function lgwReadFiles(files){
+  const rows = [], notes = []; let i = 0;
+  for(const f of files){ i++; const nm = f.name || `pasted image ${i}`; const say = m => { const s = el('lgwiStatus'); if(s) s.textContent = m; };
+    try{
+      const type = (f.type||'').toLowerCase(), ext = (nm.split('.').pop()||'').toLowerCase();
+      if(/json|csv|text\/plain/.test(type) || ['json','csv','txt','tsv'].includes(ext)){ const txt = await f.text(); const r = lgwParseInbox(txt); rows.push(...(r.length ? r : lgwParseOCR(txt))); continue; }
+      const imgs = type==='application/pdf' || ext==='pdf' ? await lgwPdfPages(f) : [await lgwImgToDataUrl(f)];
+      for(let k=0;k<imgs.length;k++){ say(`Reading ${nm}${imgs.length>1?` (page ${k+1})`:''}…`); let got = null;
+        try{ got = await lgwVisionAI(imgs[k]); }catch(e){ console.warn('AI vision', e.message); }
+        if(!got || !got.length){ say(`Reading ${nm} on this device (text recognition)…`); got = lgwParseOCR(await lgwOCR(imgs[k])); notes.push(`${nm}: read on this device`); }
+        else notes.push(`${nm}: read by AI`);
+        rows.push(...got); }
+    }catch(e){ notes.push(`${nm}: ${e.message}`); }
+  }
+  /* screenshots overlap — keep each conversation once */
+  const seen = new Set(); const out = rows.filter(r=>{ const k = `${lgwNameKeys(r.name).toks.join(' ')}|${r.date}|${String(r.text).slice(0, 40).toLowerCase()}`; if(seen.has(k)) return false; seen.add(k); return true; });
+  return {rows:out, notes};
+}
+async function lgwInboxFiles(files){ files = [...files].filter(Boolean); if(!files.length) return;
+  const s = el('lgwiStatus'); if(s) s.textContent = `Reading ${files.length} file${files.length===1?'':'s'}…`;
+  const {rows, notes} = await lgwReadFiles(files); LGWI.notes = notes;
+  if(!rows.length){ if(s) s.textContent = 'No conversations found. ' + notes.join(' · '); return; }
+  const key = r => `${lgwNameKeys(r.name).toks.join(' ')}|${r.date}|${String(r.text).slice(0, 40).toLowerCase()}`; const have = new Set((LGWI.pending||[]).map(key));
+  LGWI.pending = [...(LGWI.pending||[]), ...rows.filter(r=>{ const k = key(r); if(have.has(k)) return false; have.add(k); return true; })]; if(s) s.textContent = `${LGWI.pending.length} conversation${LGWI.pending.length===1?'':'s'} read (${notes.join(' · ')}). Add more screenshots or click “Match to leads”.`;
+  const ta = el('lgwiTxt'); if(ta && !ta.value.trim()) ta.placeholder = `${LGWI.pending.length} conversations ready from the screenshots`; }
+function lgwInboxPaste(ev){ const items = [...(ev.clipboardData?.items||[])]; const files = items.filter(x=>x.kind==='file').map(x=>x.getAsFile()).filter(Boolean);
+  if(files.length){ ev.preventDefault(); lgwInboxFiles(files); } }
+document.addEventListener('paste', ev=>{ if(document.getElementById('lgwiDrop')) lgwInboxPaste(ev); });
+
+function lgwInboxOpen(cid){ LGWI.cid = cid; LGWI.rows = []; LGWI.pending = []; LGWI.notes = [];
+  openModal('Update leads from the LinkedIn inbox', `<div id="lgwiDrop" class="lgw-drop" ondragover="event.preventDefault();this.classList.add('on')" ondragleave="this.classList.remove('on')" ondrop="event.preventDefault();this.classList.remove('on');lgwInboxFiles(event.dataTransfer.files)">
+      <div style="font-size:26px">📸</div><b>Paste screenshots here (Ctrl+V / ⌘V), drop them, or upload</b>
+      <div class="hint">Ziba’s LinkedIn Messaging list or an open conversation · PNG, JPG, WEBP, GIF, PDF — several at once · also text, CSV or JSON</div>
+      <label class="btn primary" style="cursor:pointer;margin-top:8px">Upload screenshots or files<input type="file" multiple accept="image/*,.pdf,.json,.csv,.txt" style="display:none" onchange="lgwInboxFiles(this.files)"></label>
+      <div id="lgwiStatus" class="hint" style="margin-top:8px" role="status"></div></div>
+    <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Or paste the text of the Messaging list</summary>
+    <textarea id="lgwiTxt" class="lgw-ta" rows="6" style="margin-top:6px" placeholder="Rashid Khabeer&#10;Dec 4&#10;Rashid: Thanks for letting me know…"></textarea></details>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px"><button class="btn primary" onclick="lgwInboxRead()">Match to leads</button></div>`, true); }
+function lgwInboxFile(inp){ lgwInboxFiles(inp.files); }
+function lgwInboxRead(){ let rows = [...(LGWI.pending||[])]; const txt = el('lgwiTxt')?.value || '';
+  if(txt.trim()){ try{ const r = lgwParseInbox(txt); rows.push(...(r.length ? r : lgwParseOCR(txt))); }catch(e){ return toast('Could not read that: ' + e.message); } }
+  if(!rows.length) return toast('Paste or upload a screenshot of Ziba’s LinkedIn Messaging first');
   const cid = LGWI.cid;
   LGWI.rows = rows.map((r, i)=>{ const M = lgwMatch(cid, r.name); const best = M[0] && (M[0].s >= 70 && (!M[1] || M[1].s < M[0].s)) ? M[0].l : null; const p = lgwPropose(r, best);
     return {...r, i, cands:M.map(x=>({id:x.l.id, name:x.l.name, s:x.s, status:x.l.status})), lead:best?.id || (p.action==='add' ? '+new' : ''), icp:'', ...p, on:p.action==='apply'}; });
@@ -50501,10 +50587,10 @@ window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {lgweekly:{steps:[
   {id:'lgw-link', run:"lgwStudioSeed(); LGW.tab='link'; RENDER.lgweekly()", wait:800, focus:'#v-lgweekly .card', title:'One link for the client',
    say:'Create the client link once and send it. The client sees every weekly report, opens each LinkedIn profile and comments; comments reach the VA, the PM and the heads.'}]}});
 
-window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-05 · 3', id:'lg-weekly-inbox', type:'feature', modules:['t63_lgweekly.js'], tour:'lgweekly',
-  title:'Ziba’s weekly lead report: update leads from the LinkedIn inbox, and status totals for every week', audience:{people:['christian','tricia','paul','ja']},
-  text:'Weekly Report → This week → “Update from LinkedIn inbox”: paste Ziba’s Messaging list (or load the file) and every conversation is matched to its lead. Chan confirms each change — connected, DM sent, replied, ongoing conversation or not interested — and it is saved on the lead (tracker status, DM, conversation and the actual message), dated with the message date so it counts in the right week. People who are not Chan’s leads (vendors pitching Ziba, InMail, ads) are left out. The report now separates leads who only received a connection request from those in real conversations, lists each lead’s last interaction, and shows the totals by status and a week-by-week table. The report is generated every Friday at 5 PM and Ziba reads it on her own link.',
-  portals:['VA portal','Project manager portal','CEO · full access','COO portal'], depts:['Lead Generation'], steps:['Weekly Report → This week → Update from LinkedIn inbox → paste → Match to leads → check → Update.', 'Weekly reports → ↻ Refresh numbers → Publish update.']}]);
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-05 · 4', id:'lg-weekly-inbox', type:'feature', modules:['t63_lgweekly.js'], tour:'lgweekly',
+  title:'Ziba’s weekly lead report: update leads from LinkedIn screenshots, and status totals for every week', audience:{people:['christian','tricia','paul','ja']},
+  text:'Weekly Report → This week → “Update from LinkedIn screenshots”: paste (Ctrl+V), drop or upload screenshots of Ziba’s LinkedIn Messaging — PNG, JPG, PDF, several at once — and every conversation is read, and is matched to its lead. Chan confirms each change — connected, DM sent, replied, ongoing conversation or not interested — and it is saved on the lead (tracker status, DM, conversation and the actual message), dated with the message date so it counts in the right week. People who are not Chan’s leads (vendors pitching Ziba, InMail, ads) are left out. The report now separates leads who only received a connection request from those in real conversations, lists each lead’s last interaction, and shows the totals by status and a week-by-week table. The report is generated every Friday at 5 PM and Ziba reads it on her own link.',
+  portals:['VA portal','Project manager portal','CEO · full access','COO portal'], depts:['Lead Generation'], steps:['Weekly Report → This week → Update from LinkedIn screenshots → paste or upload the screenshots → Match to leads → check → Update.', 'The week’s report refreshes by itself → Publish update.']}]);
 
 /* <<< OCT24 MODULES <<< */
 </script>

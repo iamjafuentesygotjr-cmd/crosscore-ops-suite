@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 13';
+const BUILD_ID = '2026-12-05 · 14';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -51165,6 +51165,35 @@ LGWS.auto = {};
     if(r.status!=='Published' && !LGW.busy && !LGWS.auto[r.id]){ LGWS.auto[r.id] = 1; setTimeout(()=>lgwRefresh(r.id), 50); }   /* a draft made by an older build is recounted automatically */
     const note = r.status==='Published' ? `<div class="lgw-bar" style="background:#FFF8EC;border-color:#F5DEB0"><div><b>This report was made with an older version of the counting.</b><div class="hint">Click ↻ Refresh numbers, check it, then publish the update to the client.</div></div><button class="btn primary" onclick="lgwRefresh('${r.id}')">↻ Refresh numbers</button></div>` : `<div class="hint" style="margin:0 0 10px">↻ Recounting this draft with the latest version…</div>`;
     return note + h; }; }
+
+/* ---------- build 14: a connection NOTE is a DM; notes and the replies total are counted ---------- */
+{ const _l = lgwLead;
+  lgwLead = function(cid, L, cfg){ const l = _l.apply(this, arguments);
+    try{ const E = lgwEvents(cid, L, lgwMarkOf(cid, L.id) || {}); l.noteAt = E.find(e=>e.idx===2)?.at || (L.status==='Connection Note Sent' ? (l.reqAt || L.updatedAt || null) : null); }catch(e){ l.noteAt = null; }
+    if(l.noteAt && (!l.dmAt || l.dmInferred)){ l.dmAt = l.noteAt; l.dmNote = true; if(l.dm==='Not sent') l.dm = 'Sent'; }   /* the note sent with the request is the first DM */
+    l.everReplied = !!l.replyAt || LGW_REPLIED.has(L.idx);
+    return l; }; }
+{ const _s = lgwStats;
+  lgwStats = function(cid, W, leads){ const S = _s.apply(this, arguments); const L = leads || lgwLeads(cid);
+    const per = f => ({all:L.filter(f).length, consulting:L.filter(l=>l.icp==='consulting' && f(l)).length, speaking:L.filter(l=>l.icp==='speaking' && f(l)).length});
+    const notes = per(l=>lgwIn(l.noteAt, W)), dmsW = per(l=>lgwIn(l.dmAt, W) || lgwIn(l.noteAt, W)), rTot = per(l=>l.everReplied), dTot = per(l=>!!l.dmAt || l.everReplied), nTot = per(l=>!!l.noteAt);
+    ['all', 'consulting', 'speaking'].forEach(k=>{ Object.assign(S.out[k], {notes:notes[k], repliesTotal:rTot[k], dmsTotal:dTot[k], notesTotal:nTot[k]});
+      if(S.out[k].dms < dmsW[k]) S.out[k].dms = dmsW[k]; });
+    S.replyRate = lgwPct(S.out.all.replies, Math.max(S.out.all.dms, S.out.all.replies)); return S; }; }
+/* monthly: notes and totals are not in the week sums, take them from the month itself */
+{ const _ms = lgwMonthStats;
+  try{ lgwMonthStats = function(cid, M, leads){ const S = _ms.apply(this, arguments), F = lgwStats(cid, M, leads);
+    ['all', 'consulting', 'speaking'].forEach(k=>{ ['notes', 'repliesTotal', 'dmsTotal', 'notesTotal'].forEach(f=>{ S.out[k][f] = F.out[k][f]; }); if(S.out[k].dms < F.out[k].notes) S.out[k].dms = F.out[k].notes; }); return S; }; }catch(e){} }
+lgwFunnel = function(S){ const o = S.out.all; const per = S.period==='month' ? 'this month' : 'this week';
+  const st = [['Connection requests', o.requests], ['Connection notes sent (DM with the request)', o.notes ?? 0], ['Accepted', o.accepted], ['DMs sent (incl. connection notes)', o.dms], [`Replies ${per}`, o.replies], ['Replies — total, all leads so far', o.repliesTotal ?? o.replies], ['Good leads', o.good], ['Ready for client (now)', o.ready]];
+  const max = Math.max(1, ...st.map(x=>x[1]||0));
+  return st.map(([k, v], i)=>`<div class="lgw-fn"><span>${esc(k)}</span><div><i style="width:${Math.max(v?4:0, (v||0)/max*100)}%;opacity:${1 - i*.08}"></i></div><b>${v||0}</b></div>`).join(''); };
+{ const _doc = lgwDocHTML;
+  lgwDocHTML = function(snap, mode){ let h = _doc.apply(this, arguments); const o = snap?.stats?.out; if(!o?.consulting || o.consulting.notes==null) return h;
+    h = h.replace(/(<tr><td>Connection requests<\/td><td>\d+<\/td><td>\d+<\/td><\/tr>)/, `$1<tr><td>Connection notes sent</td><td>${o.consulting.notes}</td><td>${o.speaking.notes}</td></tr>`);
+    h = h.replace(/<tr><td>DMs sent<\/td>/, '<tr><td>DMs sent (incl. notes)</td>');
+    h = h.replace(/(<tr><td>Replies<\/td><td>\d+<\/td><td>\d+<\/td><\/tr>)/, `$1<tr><td>Replies — total so far</td><td>${o.consulting.repliesTotal}</td><td>${o.speaking.repliesTotal}</td></tr>`);
+    return h; }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

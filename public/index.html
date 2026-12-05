@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 14';
+const BUILD_ID = '2026-12-05 · 15';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -51194,6 +51194,28 @@ lgwFunnel = function(S){ const o = S.out.all; const per = S.period==='month' ? '
     h = h.replace(/<tr><td>DMs sent<\/td>/, '<tr><td>DMs sent (incl. notes)</td>');
     h = h.replace(/(<tr><td>Replies<\/td><td>\d+<\/td><td>\d+<\/td><\/tr>)/, `$1<tr><td>Replies — total so far</td><td>${o.consulting.repliesTotal}</td><td>${o.speaking.repliesTotal}</td></tr>`);
     return h; }; }
+
+/* ---------- build 15: every connection request goes out WITH a note (Ziba's process) → each request is a note and a DM ---------- */
+const lgwNotesOn = cid => { const r = LGWCFG.find(x=>x.client===cid); return r && r.notesWithRequest!=null ? !!r.notesWithRequest : true; };
+{ const _l = lgwLead;
+  lgwLead = function(cid, L, cfg){ const l = _l.apply(this, arguments);
+    if(lgwNotesOn(cid) && l.reqAt && !l.noteAt){ l.noteAt = l.reqAt; l.noteFromRequest = true; if(!l.dmAt || l.dmInferred){ l.dmAt = l.reqAt; l.dmNote = true; if(l.dm==='Not sent') l.dm = 'Sent'; } }
+    return l; }; }
+{ const _s = lgwStats;
+  lgwStats = function(cid, W, leads){ const S = _s.apply(this, arguments); if(!lgwNotesOn(cid)) return S;
+    ['all', 'consulting', 'speaking'].forEach(k=>{ const o = S.out[k]; o.notes = Math.max(o.notes||0, o.requests||0); o.dms = Math.max(o.dms||0, o.notes); });
+    S.notesWithRequest = true; S.replyRate = lgwPct(S.out.all.replies, Math.max(S.out.all.dms, S.out.all.replies)); return S; }; }
+{ const _ms = lgwMonthStats;
+  lgwMonthStats = function(cid, M, leads){ const S = _ms.apply(this, arguments); if(!lgwNotesOn(cid)) return S;
+    ['all', 'consulting', 'speaking'].forEach(k=>{ const o = S.out[k]; o.notes = Math.max(o.notes||0, o.requests||0); o.dms = Math.max(o.dms||0, o.notes); }); S.notesWithRequest = true; return S; }; }
+{ const _set = lgwSettingsHTML;
+  lgwSettingsHTML = function(cid){ const on = lgwNotesOn(cid);
+    return `<div class="card" style="margin-bottom:14px"><label style="display:flex;gap:10px;align-items:flex-start;font-size:13.5px"><input type="checkbox" ${on?'checked':''} ${lgwCanTeam(cid)?'':'disabled'} onchange="lgwSaveCfg('${cid}', {notesWithRequest:this.checked});toast('Saved — refresh the reports to recount');">
+      <span><b>Every connection request is sent with a note</b><br><span class="hint">On: each connection request counts as a connection note and as a DM sent. Turn off if some requests go out without a note (then only leads marked “Connection Note Sent” count).</span></span></label></div>` + _set.apply(this, arguments); }; }
+{ const _doc = lgwDocHTML;
+  lgwDocHTML = function(snap, mode){ const h = _doc.apply(this, arguments); if(!snap?.stats?.notesWithRequest) return h;
+    const i = h.indexOf('<h3 style="margin-top:18px">Consulting vs Speaking Engagements</h3>'); const n = `<p class="hint" style="margin-top:6px">Every connection request is sent with a personal note, so each one counts as a connection note and a DM.</p>`;
+    return i > 0 ? h.slice(0, i) + n + h.slice(i) : h; }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

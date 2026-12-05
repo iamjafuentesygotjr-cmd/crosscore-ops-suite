@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 15';
+const BUILD_ID = '2026-12-05 · 16';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -51216,6 +51216,38 @@ const lgwNotesOn = cid => { const r = LGWCFG.find(x=>x.client===cid); return r &
   lgwDocHTML = function(snap, mode){ const h = _doc.apply(this, arguments); if(!snap?.stats?.notesWithRequest) return h;
     const i = h.indexOf('<h3 style="margin-top:18px">Consulting vs Speaking Engagements</h3>'); const n = `<p class="hint" style="margin-top:6px">Every connection request is sent with a personal note, so each one counts as a connection note and a DM.</p>`;
     return i > 0 ? h.slice(0, i) + n + h.slice(i) : h; }; }
+
+/* ---------- build 16: numbers the VA reads from the Outreach Tracker can be entered on the report (they win over the automatic count) ---------- */
+const LGW_MAN = [['requests', 'Connection requests'], ['notes', 'Connection notes sent'], ['accepted', 'Accepted'], ['dms', 'DMs sent'], ['replies', 'Replies this period'], ['repliesTotal', 'Replies — total, all leads so far'], ['good', 'Good leads'], ['ready', 'Ready for client']];
+/* Ziba, November 2026 — figures given by JA on Dec 5 from the Outreach Tracker */
+const LGW_MAN_SEED = {'LM-zib-2026-11':{accepted:121, replies:34, repliesTotal:56, by:'ja', note:'From the Outreach Tracker (given by JA, Dec 5)'}};
+function lgwManApply(R){ if(!R?.stats) return R;
+  if(!R.manual && LGW_MAN_SEED[R.id] && lgwZiba(client(R.client))) R.manual = {...LGW_MAN_SEED[R.id], at:nowISO()};
+  const M = R.manual; if(!M) return R; const o = R.stats.out.all; R.stats.manual = [];
+  LGW_MAN.forEach(([k])=>{ if(M[k]!=null && M[k]!=='' && !isNaN(+M[k])){ R.stats.auto = {...(R.stats.auto||{}), [k]:o[k]}; o[k] = +M[k]; R.stats.manual.push(k); } });
+  R.stats.manualNote = M.note || ''; R.stats.acceptRate = lgwPct(o.accepted, o.requests); R.stats.replyRate = lgwPct(o.replies, Math.max(o.dms, o.replies));
+  if(R.findings && !R.findingsEdited && R.stats.manual.length){ R.findings.answers = (R.findings.answers||[]).filter(a=>!/^Entered from the tracker/.test(a.q));
+    R.findings.answers.unshift({q:'Entered from the tracker', a:R.stats.manual.map(k=>`${LGW_MAN.find(x=>x[0]===k)[1]}: ${o[k]}`).join(' · ') + (M.note ? ` — ${M.note}` : '')}); }
+  return R; }
+{ const _g = lgwGenerate; lgwGenerate = async function(){ const R = await _g.apply(this, arguments); if(R){ lgwManApply(R); recordChange(); } return R; }; }
+{ const _m = lgwGenMonth; lgwGenMonth = async function(){ const R = await _m.apply(this, arguments); if(R){ lgwManApply(R); recordChange(); } return R; }; }
+{ const _f = lgwFunnel;
+  lgwFunnel = function(S){ let h = _f.apply(this, arguments); (S.manual||[]).forEach(k=>{ const lab = {requests:'Connection requests', notes:'Connection notes sent (DM with the request)', accepted:'Accepted', dms:'DMs sent (incl. connection notes)', replies:S.period==='month' ? 'Replies this month' : 'Replies this week', repliesTotal:'Replies — total, all leads so far', good:'Good leads', ready:'Ready for client (now)'}[k];
+      h = h.replace(`<span>${esc(lab)}</span>`, `<span>${esc(lab)} <small title="Entered from the Outreach Tracker" style="color:#B45309">✎ tracker</small></span>`); });
+    if((S.manual||[]).length) h += `<p class="hint" style="margin-top:6px">✎ tracker = figure entered from the Outreach Tracker${S.manualNote ? ` (${esc(S.manualNote)})` : ''}.</p>`; return h; }; }
+function lgwManOpen(rid){ const R = LGWEEK.find(x=>x.id===rid); if(!R || !lgwCanTeam(R.client)) return; const M = R.manual || {}, A = {...(R.stats?.out?.all||{}), ...(R.stats?.auto||{})};
+  openModal('✎ Correct the numbers', `<p class="hint" style="margin-bottom:10px">Type the figure from ${esc(lgwShort(cname(R.client)))}'s Outreach Tracker for ${esc(R.label)}. Leave a box empty to use the automatic count (shown in grey). The report and the client copy show “✎ tracker” next to entered figures.</p>
+    <div style="display:grid;grid-template-columns:1fr 120px;gap:8px 12px;align-items:center">${LGW_MAN.map(([k, l])=>`<label for="lgwMan_${k}" style="font-size:13px">${esc(R.period==='month' ? l.replace('this period', 'this month') : l.replace('this period', 'this week'))}</label><input id="lgwMan_${k}" type="number" min="0" value="${M[k]!=null ? esc(String(M[k])) : ''}" placeholder="${A[k] ?? ''}">`).join('')}</div>
+    <div class="field" style="margin-top:10px"><label>Note (optional)</label><input id="lgwMan_note" value="${esc(M.note||'')}" placeholder="e.g. From the tracker dashboard, Dec 5"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="lgwManSave('${rid}')">Save and recount</button></div>`); }
+async function lgwManSave(rid){ const R = LGWEEK.find(x=>x.id===rid); if(!R) return; const M = {by:PERSON, at:nowISO(), note:(el('lgwMan_note')?.value||'').trim()};
+  LGW_MAN.forEach(([k])=>{ const v = el('lgwMan_' + k)?.value; if(v!=='' && v!=null) M[k] = Math.max(0, Math.round(+v)); });
+  R.manual = M; R.history = [...(R.history||[]), {at:nowISO(), by:PERSON, act:'Figures entered from the tracker: ' + LGW_MAN.filter(([k])=>M[k]!=null).map(([k, l])=>`${l} ${M[k]}`).join(', ')}].slice(-40); recordChange(); closeModal();
+  await lgwRefresh(rid); toast('Saved — the report uses your figures'); }
+{ const _r = lgwReportsHTML;
+  lgwReportsHTML = function(cid, opt){ const h = _r.apply(this, arguments); const L = opt?.list || lgwReports(cid), r = L.find(x=>x.id===LGW.rid); if(!r || !lgwCanTeam(cid)) return h;
+    const n = (r.stats?.manual||[]).length;
+    return `<div style="display:flex;justify-content:flex-end;margin:-4px 0 8px"><button class="btn" onclick="lgwManOpen('${r.id}')">✎ Correct the numbers${n ? ` (${n} from the tracker)` : ''}</button></div>` + h; }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

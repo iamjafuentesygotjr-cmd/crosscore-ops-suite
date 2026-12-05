@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 12';
+const BUILD_ID = '2026-12-05 · 13';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -51144,6 +51144,27 @@ function lgwSyncNote(cid){ const leads = lgwLeads(cid), raw = lgwRaw(cid); const
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'lg-sync', build:'2026-12-05 · 9', type:'fix', modules:['t67_lgsync'],
   title:'Lead reports follow the Outreach Tracker (connected, DMs, replies) and the right ICP list', text:'Accepted, DMs and replies are dated from the tracker\'s own history and daily counters; leads in a conversation count as messaged; new leads always go into a chosen list, and “Fix ICP lists” moves misfiled leads.',
   audience:{people:['christian','tricia','ja','paul','yam']}});
+
+/* ---------- build 13: show which tracker list is counted where, and never show numbers from an older build ---------- */
+function lgwListsLine(cid){ const raw = lgwRaw(cid); if(!raw.length) return '';
+  const by = {}; raw.forEach(l=>{ const k = l.list || l.listName || '—'; const b = by[k] = by[k] || {name:l.listName || TRK_CATS.find(c=>c.id===l.list)?.short || l.list || 'no list', n:0, note:0, icp:lgwIcpOf(cid, l.list, l.listName)}; b.n++; if(l.status==='Connection Note Sent') b.note++; });
+  const B = Object.values(by).sort((a, b)=>b.n - a.n), part = icp => B.filter(b=>b.icp===icp);
+  const fmt = arr => arr.length ? arr.map(b=>`${esc(b.name)} <b>${b.n}</b>${b.note ? ` (${b.note} note sent)` : ''}`).join(', ') : '<b>none</b>';
+  const cons = part('consulting'), noC = !cons.some(b=>b.n);
+  return `<div class="lgw-bar" style="${noC ? 'background:#FFF1F0;border-color:#F5C2BD' : ''}"><div style="font-size:12.5px;line-height:1.6"><b>Lists in ${esc(lgwShort(cname(cid)))}'s Outreach Tracker</b><br>
+    Consulting (Staffing) counts: ${fmt(cons)}<br>Speaking counts: ${fmt(part('speaking'))}${part(null).length ? `<br><span class="hint">Not in the report: ${fmt(part(null))}</span>` : ''}
+    ${noC ? `<div class="hint" style="margin-top:4px">No lead is in a Consulting / Staffing list, so Consulting shows 0. ${part('speaking').some(b=>b.n) ? 'The staffing leads are saved in the Speaking list — use <b>Fix ICP lists</b> to move them, then ↻ Refresh numbers.' : 'Map the right list in Settings → ICP lists.'}</div>` : ''}</div>
+    ${lgwCanTeam(cid) ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ${noC ? 'primary' : ''}" onclick="lgwFixOpen('${cid}')">Fix ICP lists</button><button class="btn" onclick="LGW.tab='settings';RENDER.lgweekly()">ICP lists settings</button></div>` : ''}</div>`; }
+{ const _n = lgwSyncNote; lgwSyncNote = function(cid){ return lgwListsLine(cid) + _n.apply(this, arguments).replace(/<div class="lgw-bar" style="background:#FFF1F0[\s\S]*?<\/div><\/div>/, ''); }; }
+{ const _g = lgwGenerate; lgwGenerate = async function(){ const R = await _g.apply(this, arguments); if(R){ R.build = BUILD_ID; recordChange(); } return R; }; }
+{ const _m = lgwGenMonth; lgwGenMonth = async function(){ const R = await _m.apply(this, arguments); if(R){ R.build = BUILD_ID; recordChange(); } return R; }; }
+LGWS.auto = {};
+{ const _r = lgwReportsHTML;
+  lgwReportsHTML = function(cid, opt){ const h = _r.apply(this, arguments); const L = opt?.list || lgwReports(cid), r = L.find(x=>x.id===LGW.rid);
+    if(!r || r.build===BUILD_ID || !lgwCanTeam(cid)) return h;
+    if(r.status!=='Published' && !LGW.busy && !LGWS.auto[r.id]){ LGWS.auto[r.id] = 1; setTimeout(()=>lgwRefresh(r.id), 50); }   /* a draft made by an older build is recounted automatically */
+    const note = r.status==='Published' ? `<div class="lgw-bar" style="background:#FFF8EC;border-color:#F5DEB0"><div><b>This report was made with an older version of the counting.</b><div class="hint">Click ↻ Refresh numbers, check it, then publish the update to the client.</div></div><button class="btn primary" onclick="lgwRefresh('${r.id}')">↻ Refresh numbers</button></div>` : `<div class="hint" style="margin:0 0 10px">↻ Recounting this draft with the latest version…</div>`;
+    return note + h; }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

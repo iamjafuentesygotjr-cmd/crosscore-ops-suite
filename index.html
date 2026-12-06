@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-06 · 12';
+const BUILD_ID = '2026-12-06 · 13';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -53506,7 +53506,7 @@ function aicPartText(x, lang){ const L = (en, tl) => aicL(lang, en, tl); const o
   return out.join('\n'); }
 /* run it: in a group chat the assistants coordinate in the open; in a personal thread the lead assistant answers with each assistant's part */
 async function aicFindRun(m, lead, text, o={}){ const c = CHATS.find(x=>x.id===m.chat); if(!c) return false; const lang = aicLangX(text); const L = (en, tl) => aicL(lang, en, tl); const asker = m.by; const own = !!o.own;
-  const F = aicFindPlan(text, asker, m.chat, lang); const say = async (agent, body, n) => { const id = `M-aicf-${m.id.replace(/[^A-Za-z0-9_-]/g, '')}-${n}`; if(MESSAGES.some(x=>x.id===id)) return;
+  const F = aicFindPlan(text, asker, m.chat, lang); const say = async (agent, body, n) => { const id = `M-aicg-f${m.id.replace(/[^A-Za-z0-9_-]/g, '')}-${n}`;   // the server only accepts assistant GC posts whose id starts with M-aicg- if(MESSAGES.some(x=>x.id===id)) return;
       aicTyping(m.chat, agent, true, n==='a' ? 'coordinating with the other assistants' : 'pulling reports and files'); await aicPause(Math.min(1400, 500 + body.length));
       if(own || !aicLive()){ MESSAGES.push({id, chat:m.chat, by:'asst:' + agent, kind:'assistant', text:body.slice(0, 3800), at:aicIso(), files:[], mentions:own ? [] : [asker], replyTo:m.id, asker, aicGc:!own}); AIC.seen.add(id); recordChange(); }
       else { await aicGcSay(agent, body.slice(0, 3800), id, null, m.chat); AIC.seen.add(id); }
@@ -53569,7 +53569,7 @@ function aicRadarText(asker, lang, auto){ const L = (en, tl) => aicL(lang, en, t
 const AIC_YES = /^(sige|yes|yup|yep|go|go ahead|oo|opo|ok(ay)?( go| sige)?|game|push|do it|gawin mo|tara|g|sure|please do|sige po|go po)[.! 👍]*$/i;
 async function aicRadarGo(m, offer){ const lang = offer.lang || aicLangX(m.text); const L = (en, tl) => aicL(lang, en, tl); delete AIC.radarOffer[m.chat];
   const out = await aicDelegate(offer.agent, {text:'follow up overdue deliverables', raw:'follow up overdue deliverables', lang, pms:offer.pms, dom:'tasks', every:2});
-  const c = CHATS.find(x=>x.id===m.chat); const own = c?.ai && c?.kind==='dm'; const id = 'M-aicr-go-' + m.id.replace(/[^A-Za-z0-9_-]/g, '');
+  const c = CHATS.find(x=>x.id===m.chat); const own = c?.ai && c?.kind==='dm'; const id = 'M-aicg-rgo' + m.id.replace(/[^A-Za-z0-9_-]/g, '');
   const body = (own ? '' : `@${pname(m.by)} `) + '✅ ' + out;
   if(own || !aicLive()){ if(!MESSAGES.some(x=>x.id===id)){ MESSAGES.push({id, chat:m.chat, by:'asst:' + offer.agent, kind:'assistant', text:body.slice(0, 3800), at:aicIso(), files:[], mentions:own ? [] : [m.by], replyTo:m.id, asker:m.by}); recordChange(); } }
   else await aicGcSay(offer.agent, body.slice(0, 3800), id, null, m.chat);
@@ -53577,7 +53577,7 @@ async function aicRadarGo(m, offer){ const lang = offer.lang || aicLangX(m.text)
 AIC.radarOffer = AIC.radarOffer || {};
 async function aicRadarRun(m, lead, o={}){ const c = CHATS.find(x=>x.id===m.chat); const lang = aicLangX(m.text); const own = !!o.own; const T = aicRadarText(m.by, lang, false);
   if(T.R.act.pms.length) AIC.radarOffer[m.chat] = {agent:lead, pms:T.R.act.pms, by:m.by, at:Date.now(), lang};
-  const id = 'M-aicr-' + m.id.replace(/[^A-Za-z0-9_-]/g, ''); const body = (own ? '' : `@${pname(m.by)} `) + T.text; aicTyping(m.chat, lead, true, 'scanning operations'); await aicPause(900);
+  const id = 'M-aicg-r' + m.id.replace(/[^A-Za-z0-9_-]/g, ''); const body = (own ? '' : `@${pname(m.by)} `) + T.text; aicTyping(m.chat, lead, true, 'scanning operations'); await aicPause(900);
   if(own || !aicLive()){ if(!MESSAGES.some(x=>x.id===id)){ MESSAGES.push({id, chat:m.chat, by:'asst:' + lead, kind:'assistant', text:body.slice(0, 3800), at:aicIso(), files:[], mentions:own ? [] : [m.by], replyTo:m.id, asker:m.by}); AIC.seen.add(id); recordChange(); } }
   else await aicGcSay(lead, body.slice(0, 3800), id, null, m.chat);
   aicTyping(m.chat, lead, false); try{ if(CURRENT==='chat' && CHAT_OPEN===m.chat){ updateMessages(c); const sc = el('chatScroll'); if(sc) sc.scrollTop = sc.scrollHeight; } }catch(e){} return true; }
@@ -53594,9 +53594,16 @@ setInterval(aicRadarDaily, 5*60e3); setTimeout(aicRadarDaily, 20e3);
 { const _cv = aicConverse; aicConverse = async function(m, forced, o={}){ try{ const c = CHATS.find(x=>x.id===m.chat); const text = aicStrip(m.text) || String(m.text||'').trim(); const own = !!(c?.ai && c?.kind==='dm');
     const offer = AIC.radarOffer[m.chat]; if(offer && offer.by===m.by && Date.now() - offer.at < 45*60e3 && AIC_YES.test(text)){ await aicRadarGo(m, offer); return; }
     const lead = forced || o.agents?.[0] || aicLeadFor(m.by);
-    if(aicRadarIntent(text) && !(c?.kind==='client')){ if(!MESSAGES.some(x=>x.id==='M-aicr-' + m.id.replace(/[^A-Za-z0-9_-]/g, ''))) await aicRadarRun(m, lead, {own}); return; }
-    if(aicFindIntent(text)){ if(!MESSAGES.some(x=>x.id.startsWith('M-aicf-' + m.id.replace(/[^A-Za-z0-9_-]/g, '') + '-'))) await aicFindRun(m, lead, text, {own}); return; }
-  }catch(e){ console.warn('aic find', e); } return _cv.apply(this, arguments); }; }
+    if(aicRadarIntent(text) && !(c?.kind==='client')){ if(!MESSAGES.some(x=>x.id==='M-aicg-r' + m.id.replace(/[^A-Za-z0-9_-]/g, ''))) await aicRadarRun(m, lead, {own}); return; }
+    if(aicFindIntent(text)){ if(!MESSAGES.some(x=>x.id.startsWith('M-aicg-f' + m.id.replace(/[^A-Za-z0-9_-]/g, '') + '-'))) await aicFindRun(m, lead, text, {own}); return; }
+  }catch(e){ console.warn('aic find', e); if(aicFindIntent(aicStrip(m.text)||m.text) || aicRadarIntent(aicStrip(m.text)||m.text)){ await aicFail(m, forced || o.agents?.[0] || aicLeadFor(m.by), e); return; } } return _cv.apply(this, arguments); }; }
+/* an action failed: say what actually failed, keep the request on record, and don't let another assistant guess an answer */
+async function aicFail(m, agent, err){ const c = CHATS.find(x=>x.id===m.chat); const own = !!(c?.ai && c?.kind==='dm'); const lang = aicLangX(m.text); const why = String(err?.message || err || 'unknown error').slice(0, 160);
+  AIC.failures = [...(AIC.failures||[]), {at:aicIso(), agent, chat:m.chat, msg:m.id, why}].slice(-50);
+  try{ aicTypingOffAll?.(); }catch(e){}
+  const body = (own ? '' : `@${pname(m.by)} `) + aicL(lang, `⚠️ I couldn’t finish that: ${why}. Nothing was guessed — please try again in a moment; if it keeps failing, Ops Suite Support can check it.`, `⚠️ Hindi ko natapos: ${why}. Wala akong hinulaan — paki-try ulit mamaya; kung paulit-ulit, ipa-check sa Ops Suite Support.`);
+  const id = 'M-aicg-x' + m.id.replace(/[^A-Za-z0-9_-]/g, ''); if(MESSAGES.some(x=>x.id===id)) return;
+  try{ if(own || !aicLive()){ MESSAGES.push({id, chat:m.chat, by:'asst:' + agent, kind:'assistant', text:body, at:aicIso(), files:[], mentions:own ? [] : [m.by], replyTo:m.id, asker:m.by}); recordChange(); } else await aicGcSay(agent, body, id, null, m.chat); }catch(e){ console.warn('aic fail post', e); } }
 // Jose’s own engine leaves report / file / radar requests to the coordinated flow
 if(typeof joseWanted==='function'){ const _jw2 = joseWanted; joseWanted = function(m){ try{ const t = typeof josePlain==='function' ? josePlain(m?.text||'') : String(m?.text||''); if(m?.by===PERSON && aicCan() && (aicFindIntent(t) || aicRadarIntent(t))) return false; }catch(e){} return _jw2.apply(this, arguments); }; }
 /* the facts an assistant gives the live AI for free-form questions now include its scope's reports and VA numbers */

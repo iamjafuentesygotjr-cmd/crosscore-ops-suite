@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-06 · 11';
+const BUILD_ID = '2026-12-06 · 12';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -53623,6 +53623,45 @@ if(!el('aicResStyle')){ const st = document.createElement('style'); st.id = 'aic
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-hyper', build:'2026-12-06 · 11', type:'feature', modules:['t71_aicmd'],
   title:'Assistants now pull reports, files and links, and work as one team', text:'Ask for anyone’s reports (“give me the reports of Kiara and Tricia’s VAs”), a file, a link or what was decided in a chat. The assistant that owns the data answers with the actual records and an Open button. When something is missing, it messages the real person and posts the reply back. Ask “what needs attention?” for the ops radar; the COO, CEO and PMs also get it every morning in their assistant inbox.',
   steps:['In any internal GC or your assistant inbox: “send me the latest reports of Tricia’s VAs”', 'Tap Open ↗ on a line to view the report, file or message', '“Ano ang kailangan ng attention?” → reply “sige” to start the follow-ups'], audience:{groups:['ceo','coo','hr','manager']}});
+
+/* ===== t72_cbreports.js — “Reports only” client links: the client portal shows just the Reports page, and the latest
+   report pops up every time the link is opened. Turned on per link (Client access → Representatives → Reports-only view). ===== */
+const cbRepOnly = () => !!(CB.data && CB.data.link && CB.data.link.reportsOnly);
+/* demo mode: the in-browser backend reads the flag from the link, like the database does */
+{ const _d = cbDemo; cbDemo = async function(action, a){ const r = await _d.apply(this, arguments);
+    try{ if(action==='load' && r && r.ok){ const db = DemoBackend.read(); const l = db ? await cbDemoLink(db) : null;
+      if(l && l.reportsOnly){ r.link = {...(r.link||{}), reportsOnly:true}; r.posts = []; r.leadgen = null; r.social = null; r.feedback = (r.feedback||[]).filter(f=>/^report:/.test(f.item||'')); } } }catch(e){}
+    return r; }; }
+/* the portal shell: one menu item, no deliverable counters; the newest report opens on arrival (once per visit) */
+{ const _r = cbRender; cbRender = function(){
+    if(cbRepOnly()){ CB.view = 'reports'; CB.open = null;
+      if(!CB.repAuto){ CB.repAuto = true; const R = (CB.data.reports||[]).slice().sort((a, b)=>String(b.sharedAt||b.to||'').localeCompare(String(a.sharedAt||a.to||''))); if(R[0]) CB.rep = R[0].id; } }
+    const out = _r.apply(this, arguments);
+    if(cbRepOnly()){ try{ const nav = document.querySelector('#cbApp .cb-nav'); if(nav) nav.innerHTML = `<button class="on" onclick="cbClose();cbRender();scrollTo(0,0)"><span>📊</span>Reports</button>`;
+        const cli = document.querySelector('#cbApp .cb-cli span'); if(cli) cli.textContent = 'Performance reports';
+        const top = document.querySelector('#cbApp .cb-top > div'); if(top) top.innerHTML = (CB.data.reports||[]).length ? `<button class="cb-pill" onclick="cbOpenReport('${esc(((CB.data.reports||[]).slice().sort((a, b)=>String(b.sharedAt||b.to||'').localeCompare(String(a.sharedAt||a.to||'')))[0]||{}).id||'')}')">Open latest report</button>` : '';
+        document.querySelectorAll('#cbApp .cb-note').forEach(n=>{ if(/approve|approv/i.test(n.textContent)) n.remove(); });
+        if(!(CB.data.reports||[]).length){ const b = document.querySelector('#cbApp .cb-body'); if(b) b.innerHTML = '<div class="cb-panel"><h3>Performance reports</h3><p class="cb-dim">Your first report will appear here as soon as the team shares it.</p></div>'; } }catch(e){} }
+    return out; }; }
+/* nothing else may switch the view away from Reports (menus, counters, the content hub) */
+if(typeof cbxNav==='function'){ const _n = cbxNav; cbxNav = function(){ if(cbRepOnly()) return; return _n.apply(this, arguments); }; }
+if(typeof cbfMount==='function'){ const _m = cbfMount; cbfMount = function(){ if(cbRepOnly()) return; return _m.apply(this, arguments); }; }
+if(typeof cbfChrome==='function'){ const _c = cbfChrome; cbfChrome = function(){ if(cbRepOnly()) return; return _c.apply(this, arguments); }; }
+
+/* ---------- staff side: switch a link to “Reports only” ---------- */
+function cbSetRepOnly(id, on){ const l = cbSet(id, {reportsOnly:!!on}, on ? 'reports-only on' : 'reports-only off'); if(!l) return toast('Only the client’s PM or a head can change this');
+  audit(`${on ? 'Limited' : 'Restored'} the ${cname(l.client)} client portal ${on ? 'to reports only' : 'to all sections'} for ${l.name||l.label}`); toast(on ? 'This link now shows Reports only — the latest report opens automatically' : 'This link shows every section again'); cbAccessModal(l.client); }
+{ const _t = cbTabReps; cbTabReps = function(c, pk){ let h = _t.apply(this, arguments);
+    const L = CBLINKS.filter(l=>l.client===c.id && !l.revoked).sort((a, b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+    h = h.replace('<button class="btn primary" onclick="cbGenerate()">', `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:4px 0 10px"><input type="checkbox" id="cbRepOnlyNew" style="width:auto;margin-top:3px"> <span><b>📊 Reports only</b> — the client sees just their shared reports (no overview or other services), and the latest report pops up every time they open the link</span></label><button class="btn primary" onclick="cbGenerate()">`);
+    if(L.length) h += `<div class="card" style="margin-top:12px"><div class="card-b"><b style="font-size:13px">📊 Reports-only view</b><div class="hint" style="margin:2px 0 8px">Switch on to show the client only the Reports page. The newest shared report opens automatically each time they open their link.</div>
+      ${L.map(l=>`<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:4px 0"><input type="checkbox" style="width:auto" ${l.reportsOnly?'checked':''} onchange="cbSetRepOnly('${l.id}', this.checked)"> ${esc(l.name||l.label)} <span class="hint">${esc(l.email||'')}</span>${l.reportsOnly?' <span class="badge b-scheduled">Reports only</span>':''}</label>`).join('')}</div></div>`;
+    return h; }; }
+{ const _g = cbGenerate; cbGenerate = async function(){ const on = !!el('cbRepOnlyNew')?.checked; const r = await _g.apply(this, arguments);
+    try{ if(on && CBU.fresh && CBU.fresh.link && !CBU.fresh.link.reportsOnly){ cbSet(CBU.fresh.link.id, {reportsOnly:true}, 'reports-only on'); cbAccessModal(CBU.fresh.link.client); } }catch(e){} return r; }; }
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'cb-reports-only', build:'2026-12-06 · 12', type:'improvement', modules:['t72_cbreports'],
+  title:'Client links can show Reports only', text:'Client access → Representatives → Reports-only view. The client sees only their shared reports, and the latest report pops up every time they open their link. Ziba’s link is already set this way.',
+  steps:['Open a client → Client access', 'Representatives → Reports-only view → tick the person', 'Or tick “Reports only” when generating a new link'], audience:{groups:['ceo','coo','manager']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

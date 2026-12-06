@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-06 · 7';
+const BUILD_ID = '2026-12-06 · 8';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -52438,7 +52438,8 @@ const AICDEMO = {
     const c = {id:p.id || uid('AIC-'), agent:p.agent, agentName:aicAgentName(p.agent), by:reqBy, byName:pname(reqBy), at:aicIso(), updatedAt:aicIso(), text:String(p.text||'').slice(0, 2000), lang:p.lang||'en', intent:p.intent||'followup',
       title:String(p.title||p.text||'').slice(0, 160), topic:p.topic||'', message:p.message||'', until:p.until||'reply', record:p.record||null, every:Number(p.every)||0, escalateDays:p.escalateDays ?? 7, deadline:p.deadline||null,
       notify:p.notify||'each', targets:tg, children:[], status:'Received', depth:parent ? 1 : 0, meeting:p.meeting||null, task:p.task||null, source:p.source||'assistant', log:[],
-      ...(parent ? {parent:parent.id, parentAgent:parent.agent, parentBy:parent.by, reportChat:parent.reportChat} : {reportChat:aicDemoThread(p.agent, aicAgentOwner(p.agent) || by, by)})};
+      ...(parent ? {parent:parent.id, parentAgent:parent.agent, parentBy:parent.by, reportChat:parent.reportChat} : {reportChat:aicDemoThread(p.agent, aicAgentOwner(p.agent) || by, by)}), ...((parent?.originChat || p.originChat) ? {originChat:parent?.originChat || p.originChat} : {})};
+    if(!parent && p.originChat){ const oc = CHATS.find(x=>x.id===p.originChat); if(!oc || !(aicIsExec(by) || (oc.members||[]).includes(by))) throw new Error('You are not in that group chat'); }
     aicLog(c, `Received from ${pname(reqBy)}${parent ? ' via ' + aicAgentName(parent.agent) : ''}`);
     c.targets.forEach((t, i)=>aicDemoSend(c, i, (p.messages||{})[t.k] || p.message || p.topic || '', 'Message sent'));
     c.status = c.targets.length ? aicStatusOf(c) : 'Acknowledged'; return c; },
@@ -52492,6 +52493,7 @@ const AICDEMO = {
     if(!changed) return false;
     c.status = aicStatusOf({...c, status:'In Progress'}); c.updatedAt = aicIso();
     const rc = c.parent ? {...c, by:c.parentBy, agent:c.parentAgent} : c, pre = c.parent ? `→ ${aicAgentName(c.parentAgent)}: ` : '', from = c.parent ? c.agent : null;
+    if(replies.length && c.originChat && CHATS.some(x=>x.id===c.originChat)) aicDemoPost(c.parentAgent || c.agent, c.originChat, '📬 ' + aicL(c.lang, `Update received${c.parent ? ' via ' + aicAgentName(c.agent) : ''} — verified reply (in their own words): `, `Update received${c.parent ? ' via ' + aicAgentName(c.agent) : ''} — verified reply (sariling sagot nila): `) + replies.join(' · '), [], `M-aico-${c.id.replace('AIC-', '')}-r${Date.now()}`, {aicmd:c.id, aicGc:true, verified:true});
     if(replies.length && ['each','reply'].includes(c.notify||'each')) aicDemoReport(rc, pre + aicL(c.lang, `Update on “${c.title.slice(0, 100)}” — ${replies.join(' · ')}`, `Update sa “${c.title.slice(0, 100)}” — ${replies.join(' · ')}`), 'r' + Date.now() + Math.random().toString(36).slice(2, 5), from);
     if(['Completed','Acknowledged by Management'].includes(c.status) && !['Completed','Acknowledged by Management'].includes(st0) && (c.notify||'each')!=='none'){
       const who = c.targets.map(x=>first(x.k) || x.label).join(', ');
@@ -52628,7 +52630,7 @@ async function aicHandle(text, o={}){
   return null;
 }
 async function aicCreate(agent, P, x){ const p = {agent, text:P.text, lang:P.lang, intent:x.intent, title:x.title, topic:x.topic||'', message:x.message||'', messages:x.messages||null, until:x.until||'reply', record:x.record||null, every:x.every||0,
-    deadline:x.deadline||null, notify:x.notify||'each', targets:x.targets||[], children:x.children||[], summary:x.summary||'', meeting:x.meeting||null, task:x.task||null, source:P.source||'assistant'};
+    deadline:x.deadline||null, notify:x.notify||'each', targets:x.targets||[], children:x.children||[], summary:x.summary||'', meeting:x.meeting||null, task:x.task||null, source:P.source||'assistant', ...(x.originChat ? {originChat:x.originChat} : {}), ...(x.escalateDays!=null ? {escalateDays:x.escalateDays} : {})};
   return await aicRpc('cc_aic_create', {p}); }
 const aicNoCycle = lang => aicL(lang, `No quarterly evaluation is open yet — the first one opens on ${peDayYmd(peCfg().firstOpen)}. There’s nothing pending to follow up.`, `Wala pang bukas na quarterly evaluation — magbubukas ang una sa ${peDayYmd(peCfg().firstOpen)}. Wala pang pending na ifo-follow up.`);
 
@@ -52755,7 +52757,7 @@ function aicMentionAgent(m){ const t = String(m.text||''); const c = CHATS.find(
 const aicReplyId = id => 'M-aicre-' + String(id).replace(/[^A-Za-z0-9_-]/g, '');
 async function aicAnswerMessage(m, agent){ if(MESSAGES.some(x=>x.id===aicReplyId(m.id))) return; AIC.busySet = AIC.busySet || new Set(); if(AIC.busySet.has(m.id)) return; AIC.busySet.add(m.id); AIC.seen.add(m.id);
   const c = CHATS.find(x=>x.id===m.chat); const text = String(m.text||'').replace(/(^|\s)@[\w'’ -]*?(assistant|cora)\b/ig, ' ').trim();
-  let reply = null; try{ reply = await aicHandle(text, {agent, chat:c, source:'chat'}); }catch(e){ reply = '⚠ ' + e.message; } if(reply==null) return false;
+  let reply = null; try{ reply = await aicHandle(text, {agent, chat:c, source:'chat'}); }catch(e){ reply = '⚠ ' + e.message; } if(reply==null) return false; if(reply===''){ AIC.seen.add(aicReplyId(m.id)); return true; }
   const own = c?.ai && c.kind==='dm'; const id = aicReplyId(m.id);
   if(MESSAGES.some(x=>x.id===id)) return true;
   MESSAGES.push({id, chat:m.chat, ...(own ? {} : {thread:m.thread || m.id}), by:'asst:' + agent, kind:'assistant', text:(own ? '' : `@${pname(PERSON)} `) + reply.slice(0, 3800), at:aicIso(), files:[], mentions:[PERSON], replyTo:m.id, asker:PERSON});
@@ -52773,7 +52775,7 @@ function aicScan(){ if(!SYNC.ready || !PEOPLE[PERSON] || !aicCan()) return; if(!
 if(typeof joseAnswer==='function'){ const _ja = joseAnswer; joseAnswer = async function(m, retry){ const t = josePlain(m.text||'');
     if(aicCan() && aicCanUse('pa-coo') && aicIsCommand(t, {chat:CHATS.find(x=>x.id===m.chat)})){ const id = joseReplyId(m.id); if(MESSAGES.some(x=>x.id===id)) return;
       let reply = null; try{ reply = await aicHandle(t, {agent:'pa-coo', chat:CHATS.find(x=>x.id===m.chat), source:'chat'}); }catch(e){ reply = '⚠ ' + e.message; }
-      if(reply!=null && !MESSAGES.some(x=>x.id===id)){ MESSAGES.push({id, chat:m.chat, thread:m.thread||m.id, by:JOSE_KEY, kind:'assistant', text:`@${pname(PERSON)} ${reply}`.slice(0, 3800), at:aicIso(), files:[], mentions:[PERSON], replyTo:m.id, asker:PERSON}); JM.known.add(id); recordChange(); return; } }
+      if(reply==='') return; if(reply!=null && !MESSAGES.some(x=>x.id===id)){ MESSAGES.push({id, chat:m.chat, thread:m.thread||m.id, by:JOSE_KEY, kind:'assistant', text:`@${pname(PERSON)} ${reply}`.slice(0, 3800), at:aicIso(), files:[], mentions:[PERSON], replyTo:m.id, asker:PERSON}); JM.known.add(id); recordChange(); return; } }
     return _ja.apply(this, arguments); }; }
 
 /* the report thread is listed with the person's other assistant threads */
@@ -52808,7 +52810,7 @@ RENDER.aicmd = () => { const v = el('v-aicmd'); if(!v) return; if(!aicCan()){ v.
       return `<div class="aic-row" onclick="AIC.open='${c.id}';RENDER.aicmd()">${aiAva(c.agent, 30)}<div class="t"><b>${esc(c.title)}</b><span>${esc(c.byName||pname(c.by))} → ${esc(c.agentName||aicAgentName(c.agent))}${c.parent ? ' · delegated' : ''} · ${esc(mtDate(c.at))} ${esc(mtTime(c.at))}${T.length ? ` · ${done}/${T.length} done` : ''}${(c.children||[]).length ? ` · ${c.children.length} delegation${c.children.length===1?'':'s'}` : ''}${c.every ? ` · every ${c.every}d` : ''}</span></div>${aicBadge(c.status)}</div>`; }).join('') || '<div class="empty">Nothing here.</div>'}</div></div>`; };
 function aicDetailHTML(c){ const own = PERSON===c.by || aicIsExec(); const K = AICMD.filter(x=>(c.children||[]).includes(x.id)); const par = c.parent ? AICMD.find(x=>x.id===c.parent) : null;
   const A2A = MESSAGES.filter(m=>m.aicmd && (m.aicmd===c.id || (c.children||[]).includes(m.aicmd)) && m.a2a).sort((a, b)=>a.at.localeCompare(b.at));
-  const tg = t => `<div>${t.k ? av(P(t.k)) + ' ' + esc(pname(t.k)) : '💬 ' + esc(t.label||'')}</div><div>${aicBadge(t.status==='Responded' ? 'In Progress' : t.status==='Awaiting Response' ? 'Awaiting Response' : t.status==='Completed' ? 'Completed' : t.status==='Failed' ? 'Failed — Requires Attention' : t.status==='Follow-Up Required' ? 'Follow-Up Required' : t.status).replace(/>[^<]+</, '>' + esc(t.status) + '<')}<div class="hint">${(t.sent||[]).length} sent${t.lastSent ? ' · last ' + esc(mtDate(t.lastSent)) + ' ' + esc(mtTime(t.lastSent)) : ''}</div></div><div>${t.response ? `“${esc(String(t.response.text).slice(0, 240))}” <span class="hint">${esc(mtDate(t.response.at))} ${esc(mtTime(t.response.at))}</span>` : '<span class="hint">no reply yet</span>'}${t.error ? `<div class="hint" style="color:var(--bad)">${esc(t.error)}</div>` : ''}</div>`;
+  const tg = t => `<div>${t.k ? av(P(t.k)) + ' ' + esc(pname(t.k)) : '💬 ' + esc(t.label||'')}</div><div>${aicBadge(t.status==='Responded' ? 'In Progress' : t.status==='Awaiting Response' ? 'Awaiting Response' : t.status==='Completed' ? 'Completed' : t.status==='Failed' ? 'Failed — Requires Attention' : t.status==='Follow-Up Required' ? 'Follow-Up Required' : t.status).replace(/>[^<]+</, '>' + esc(t.status) + '<')}<div class="hint">${(t.sent||[]).length} sent${t.lastSent ? ' · last ' + esc(mtDate(t.lastSent)) + ' ' + esc(mtTime(t.lastSent)) : ''}</div></div><div>${t.response ? `<b title="The person's own words">✅ Verified reply:</b> “${esc(String(t.response.text).slice(0, 240))}” <span class="hint">${esc(mtDate(t.response.at))} ${esc(mtTime(t.response.at))}</span>` : '<span class="hint">no reply yet</span>'}${t.error ? `<div class="hint" style="color:var(--bad)">${esc(t.error)}</div>` : ''}</div>`;
   return `<button class="btn ghost" onclick="AIC.open=null;RENDER.aicmd()">← All commands</button>
     <div class="card" style="margin-top:10px"><div class="card-h" style="flex-wrap:wrap;gap:8px"><div style="display:flex;gap:10px;align-items:center">${aiAva(c.agent, 36)}<div><h3 style="margin:0">${esc(c.title)}</h3><div class="hint">${esc(c.byName||pname(c.by))} → ${esc(c.agentName||aicAgentName(c.agent))} · ${esc(mtDate(c.at, {long:true}))} ${esc(mtTime(c.at))}</div></div></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${aicBadge(c.status)}
@@ -52876,9 +52878,9 @@ if(typeof jwfPanelHTML==='function'){ const _jp = jwfPanelHTML; jwfPanelHTML = f
 /* ---------- 13. the assistants talk to each other in the evaluation group chat, in real time ---------- */
 const AIC_GC = 'chat-peval';
 const aicGcOk = () => CHATS.some(c=>c.id===AIC_GC && (c.members||[]).includes(PERSON));
-async function aicGcSay(agent, text, mid, ref){ if(!aicGcOk()) return false;
-  if(!aicLive()){ const ok = aicDemoPost(agent, AIC_GC, text, [], mid, {aicGc:true, ...(ref ? {aicmd:ref} : {})}); recordChange(); try{ if(CURRENT==='chat' && CHAT_OPEN===AIC_GC) updateMessages(CHATS.find(c=>c.id===AIC_GC)); }catch(e){} return ok; }
-  const {data, error} = await BACKEND.sb.rpc('cc_aic_gc', {p_agent:agent, p_text:text, p_mid:mid, p_ref:ref||null}); if(error) throw new Error(error.message);
+async function aicGcSay(agent, text, mid, ref, chat=AIC_GC){ const ch = CHATS.find(c=>c.id===chat); if(!ch || !(ch.members||[]).includes(PERSON)) return false;
+  if(!aicLive()){ const ok = aicDemoPost(agent, chat, text, [], mid, {aicGc:true, ...(ref ? {aicmd:ref} : {})}); recordChange(); try{ if(CURRENT==='chat' && CHAT_OPEN===chat) updateMessages(ch); }catch(e){} return ok; }
+  const {data, error} = await BACKEND.sb.rpc('cc_aic_gc', {p_agent:agent, p_text:text, p_mid:mid, p_ref:ref||null, p_chat:chat}); if(error) throw new Error(error.message);
   await aicPull(); return !!data; }
 /* one exchange: each assistant speaks in turn, a moment apart, so everyone in the GC sees the conversation unfold */
 async function aicGcConvo(lines, ref){ if(!aicGcOk() || !lines.length) return 0; const base = 'M-aicg-' + (ref||uid('')).replace(/^AIC-/, '').replace(/[^A-Za-z0-9_-]/g, '') + '-' + Date.now().toString(36); let n = 0;
@@ -52942,7 +52944,7 @@ async function aicEvalCheck(agent, P){ const lang = P.lang; const L = (en, tl) =
 // in the evaluation GC, answers are posted in the conversation itself (not in a side thread)
 { const _am = aicAnswerMessage; aicAnswerMessage = async function(m, agent){ if(m.chat!==AIC_GC) return _am.apply(this, arguments);
     if(MESSAGES.some(x=>x.id===aicReplyId(m.id))) return; AIC.busySet = AIC.busySet || new Set(); if(AIC.busySet.has(m.id)) return; AIC.busySet.add(m.id); AIC.seen.add(m.id); const c = CHATS.find(x=>x.id===m.chat);
-    const text = String(m.text||'').replace(/(^|\s)@[\w'’ -]*?(assistant|cora)\b/ig, ' ').trim(); let reply = null; try{ reply = await aicHandle(text, {agent, chat:c, source:'chat'}); }catch(e){ reply = '⚠ ' + e.message; } if(reply==null) return false;
+    const text = String(m.text||'').replace(/(^|\s)@[\w'’ -]*?(assistant|cora)\b/ig, ' ').trim(); let reply = null; try{ reply = await aicHandle(text, {agent, chat:c, source:'chat'}); }catch(e){ reply = '⚠ ' + e.message; } if(reply==null) return false; if(reply===''){ AIC.seen.add(aicReplyId(m.id)); return true; }
     const id = aicReplyId(m.id); if(MESSAGES.some(x=>x.id===id)) return true;
     const short = /\n\n/.test(reply) && /pinag-uusapan|discussing it|coordinat/i.test(reply) ? reply.split(/\n\n/)[0] : reply;
     MESSAGES.push({id, chat:m.chat, by:'asst:' + agent, kind:'assistant', text:`@${pname(PERSON)} ${short}`.slice(0, 3800), at:aicIso(), files:[], mentions:[PERSON], replyTo:m.id, asker:PERSON, aicGc:true});
@@ -52952,8 +52954,9 @@ async function aicEvalCheck(agent, P){ const lang = P.lang; const L = (en, tl) =
 { const _ja2 = joseAnswer; joseAnswer = async function(m, retry){ if(m.chat===AIC_GC && aicCan() && aicIsCommand(josePlain(m.text||''), {chat:CHATS.find(x=>x.id===m.chat)})) return aicAnswerMessage({...m, text:josePlain(m.text||'')}, 'pa-coo'); return _ja2.apply(this, arguments); }; }
 // demo: progress from the 5-minute check is also posted in the GC (the database does the same)
 { const _dr = aicDemoReport; aicDemoReport = function(c, text, key, agent){ const ok = _dr.apply(this, arguments);
+    if(ok && c.originChat && (['esc','done','alldone'].includes(key) || /^p/.test(key)) && CHATS.some(x=>x.id===c.originChat)) aicDemoPost(agent || c.agent, c.originChat, '🤖 ' + text, [], `M-aico-${c.id.replace('AIC-', '')}-${key}`, {aicmd:c.id, aicGc:true});
     const isEval = String(c.record?.type||'').startsWith('pe-') || (c.targets||[]).some(t=>String(t.record?.type||'').startsWith('pe-'));
-    if(ok && isEval && (['esc','done','alldone'].includes(key) || /^p/.test(key)) && CHATS.some(x=>x.id===AIC_GC)) aicDemoPost(agent || c.agent, AIC_GC, '🤖 ' + text, [], `M-aicg-${c.id.replace('AIC-', '')}-${key}`, {aicmd:c.id, aicGc:true});
+    if(ok && isEval && c.originChat!==AIC_GC && (['esc','done','alldone'].includes(key) || /^p/.test(key)) && CHATS.some(x=>x.id===AIC_GC)) aicDemoPost(agent || c.agent, AIC_GC, '🤖 ' + text, [], `M-aicg-${c.id.replace('AIC-', '')}-${key}`, {aicmd:c.id, aicGc:true});
     return ok; }; }
 
 /* the back-and-forth: after the reports, the assistants ask each other about what they found and agree who does what */
@@ -53038,9 +53041,9 @@ async function aicPhrase(agent, draft, facts, lang){ // the AI only rewrites the
     const t = String(r?.text||'').trim(); const nums = (draft.match(/\d+/g)||[]).filter(n=>!(t.match(/\d+/g)||[]).includes(n));
     return t && !nums.length && t.length < 900 ? t : draft; }catch(e){ return draft; } }
 const aicPause = ms => new Promise(r=>setTimeout(r, ms));
-async function aicSayLive(agent, act, make, ref, i, base){ aicTyping(AIC_GC, agent, true, act); try{ const r = await make(); if(!r) return null; const ai = aicLive() && typeof aiChat==='function'; if(ai) aicTyping(AIC_GC, agent, true, 'typing'); const text = ai ? await aicPhrase(agent, r.text, r.facts||'', r.lang||'taglish') : r.text;
-    await aicPause(Math.min(1400, 500 + text.length*4)); if(AIC.stopTalk) return null; await aicGcSay(agent, '🤖 ' + text, `${base}-${i}`, ref); try{ const sc = el('chatScroll'); if(CURRENT==='chat' && CHAT_OPEN===AIC_GC && sc) sc.scrollTop = sc.scrollHeight; }catch(e){} return text; }
-  finally{ aicTyping(AIC_GC, agent, false); } }
+async function aicSayLive(agent, act, make, ref, i, base, chat=AIC_GC){ aicTyping(chat, agent, true, act); try{ const r = await make(); if(!r) return null; const ai = aicLive() && typeof aiChat==='function'; if(ai) aicTyping(chat, agent, true, 'typing'); const text = ai ? await aicPhrase(agent, r.text, r.facts||'', r.lang||'taglish') : r.text;
+    await aicPause(Math.min(1400, 500 + text.length*4)); if(AIC.stopTalk) return null; await aicGcSay(agent, '🤖 ' + text, `${base}-${i}`, ref, chat); try{ const sc = el('chatScroll'); if(CURRENT==='chat' && CHAT_OPEN===chat && sc) sc.scrollTop = sc.scrollHeight; }catch(e){} return text; }
+  finally{ aicTyping(chat, agent, false); } }
 async function aicEvalTalk(agent, P, m){ const lang = P.lang==='en' ? 'en' : 'taglish'; const L = (en, tl) => aicL(lang, en, tl); AIC.stopTalk = false; AIC.talking = m?.id || 'x'; AIC.talkLang = lang;
   const lead = aicCanUse(agent) ? agent : aicMyAgent(); const asker = PERSON; const c = await aicCreate(lead, P, {intent:'report', title:L('Evaluation check in the GC', 'Evaluation check sa GC'), until:'once', notify:'none', targets:[]});
   const base = 'M-aicg-' + c.id.replace(/^AIC-/, '').replace(/[^A-Za-z0-9_-]/g, '') + '-' + Date.now().toString(36); let i = 0; const hr = HR_KEYS()[0];
@@ -53073,6 +53076,61 @@ async function aicTalkStopped(lead, c, base, i){ aicTypingOffAll(AIC_GC); AIC.ta
 { const _sc3 = aicScan; aicScan = function(){ try{ if(AIC.talking) MESSAGES.filter(m=>m.chat===AIC_GC && !isAssistantKey(m.by) && !AIC.seen.has(m.id) && Date.now() - Date.parse(m.at||0) < 60e3).forEach(m=>{
       if(/\b(teka|wait|stop|hold on|sandali|saglit|hinto)\b/i.test(m.text||'')){ AIC.stopTalk = true; AIC.stopBy = m.text; } }); }catch(e){} return _sc3.apply(this, arguments); }; }
 { const _ar2 = SYNC.applyRemote; SYNC.applyRemote = function(ups){ try{ if(AIC.talking) (ups||[]).forEach(r=>{ const d = r.data || r; if(r.collection==='messages' && d.chat===AIC_GC && !isAssistantKey(d.by) && /\b(teka|wait|stop|hold on|sandali|saglit|hinto)\b/i.test(d.text||'')){ AIC.stopTalk = true; AIC.stopBy = d.text; } }); }catch(e){} return _ar2.apply(this, arguments); }; }
+
+/* ---------- 16. "What's the latest update on …?" in any group chat → the PMs' assistants ask their PMs → verified replies come back to that GC ---------- */
+const AIC_ASKUPD = /\b(latest update|any update|update on|status of|status ng|update sa|updates? (from|ng)|ano na (ang |yung )?(update|status|balita)|kumusta na (yung|ang|ang mga)|what'?s the (latest|status|progress)|progress (on|ng|sa)|where are we on)\b/i;
+const AIC_ASKTOPIC = /\b(deliverables?|reports?|tasks?|requirements?|outputs?|content|posts?|sop|onboarding|setup|documents?|captions?|designs?|videos?)\b/i;
+{ const _p3 = aicParse; aicParse = function(text, o={}){ const raw = aicNorm(text), l = raw.toLowerCase();
+    if(AIC_ASKUPD.test(l) && AIC_ASKTOPIC.test(l) && !/\bevaluation\b/.test(l) && !/\b(follow up|remind|paalala|schedule|meeting|cancel)\b/.test(l)) return {raw, text, lang:aicLang(raw), kind:'askupdate', people:aicPeople(raw, o.ctx), client:cmdClient(l)};
+    return _p3.apply(this, arguments); }; }
+function aicLateFor(pm){ const C = CLIENTS.filter(c=>!isEnded(c) && pmsOf(c.id).includes(pm)).map(c=>c.id); const today = manilaDate(); const done = ['Approved','Completed','Posted','Published','Scheduled'];
+  const T = TASKS.filter(t=>C.includes(t.client) && !done.includes(t.status) && t.due); const dk = t => (typeof dayKey==='function' ? dayKey(t.due) : manilaDate(new Date(t.due)));
+  return {late:T.filter(t=>dk(t) < today), today:T.filter(t=>dk(t)===today), approve:T.filter(t=>t.status==='For Approval')}; }
+async function aicAskUpdate(agent, P, o={}){ const lang = P.lang==='en' ? 'en' : 'taglish'; const L = (en, tl) => aicL(lang, en, tl); const chat = o.chat && o.chat.kind!=='dm' ? o.chat : null;
+  const topic = (P.raw.match(/\b(?:on|sa|of|ng|about|regarding)\s+(?:the\s+|yung\s+|ang\s+)?((?:pending\s+)?(?:[\w' -]+?\s+)?(?:deliverables?|reports?|tasks?|requirements?|outputs?|content|posts?|sop|onboarding|setup|documents?|captions?|designs?|videos?))\b/i)?.[1] || P.raw.match(AIC_ASKTOPIC)?.[0] || 'deliverables').trim();
+  if(!P.client && chat?.kind==='client' && chat.client) P = {...P, client:client(chat.client)};
+  let pms = (P.people||[]).filter(k=>PEOPLE[k]?.role==='manager'); const vas = (P.people||[]).filter(k=>PEOPLE[k]?.role==='employee');
+  if(!pms.length && P.client) pms = pmsOf(P.client.id).filter(k=>PEOPLE[k]?.role==='manager');
+  if(!pms.length && !vas.length){ pms = aicPMs().filter(k=>{ const x = aicLateFor(k); return x.late.length || x.today.length; }); if(!pms.length) pms = aicPMs(); }
+  pms = pms.filter(k=>aicCanReach(k)); const asks = [...pms.map(k=>({k, agent:paForPM(k)?.id})), ...vas.filter(k=>aicCanReach(k)).map(k=>({k, agent:paForPM(vaPMs(k)[0])?.id}))];
+  if(!asks.length) return L('Whose update should I get?', 'Kanino ko kukunin ang update?');
+  const by = first(PERSON), role = PEOPLE[PERSON]?.role==='coo' ? ' (COO)' : PEOPLE[PERSON]?.role==='ceo' ? ' (CEO)' : PEOPLE[PERSON]?.role==='hr' ? ' (HR)' : '';
+  const facts = k => { if(PEOPLE[k]?.role!=='manager') return ''; const x = aicLateFor(k); const c = P.client ? x.late.filter(t=>t.client===P.client.id) : x.late;
+    return (c.length || x.today.length) ? L(`📊 From the records (not yet confirmed by ${first(k)}): ${c.length} overdue${c.length ? ' (' + uniq(c.map(t=>cname(t.client))).slice(0, 3).join(', ') + ')' : ''}, ${x.today.length} due today, ${x.approve.length} waiting for approval.`, `📊 Mula sa records (hindi pa kumpirmado ni ${first(k)}): ${c.length} overdue${c.length ? ' (' + uniq(c.map(t=>cname(t.client))).slice(0, 3).join(', ') + ')' : ''}, ${x.today.length} due ngayon, ${x.approve.length} naghihintay ng approval.`) : L('📊 From the records: nothing overdue right now.', '📊 Mula sa records: walang overdue ngayon.'); };
+  const msgFor = k => L(`Hi ${first(k)}! ${by}${role} is asking for the latest update on ${topic}${P.client ? ' for ' + P.client.name : ''}. ${facts(k)} Could you share the current progress and the expected completion? Just reply here and I’ll pass it on. Thank you!`,
+    `Hi ${first(k)}! Tanong ni ${by}${role}: ano na ang latest update sa ${topic}${P.client ? ' ng ' + P.client.name : ''}? ${facts(k)} Paki-share ng current progress at kailan expected matapos. Mag-reply ka lang dito at ipapasa ko. Salamat po!`).replace(/\s{2,}/g, ' ');
+  const children = [], direct = [], msgs = {};
+  asks.forEach(a=>{ if(a.agent && a.agent!==agent) children.push({agent:a.agent, text:P.text, lang, intent:'askupdate', title:L(`Latest update — ${topic} (${first(a.k)})`, `Latest update — ${topic} (${first(a.k)})`), topic, until:'reply', every:1, escalateDays:2, targets:[{k:a.k}], messages:{[a.k]:msgFor(a.k)}});
+    else { direct.push({k:a.k}); msgs[a.k] = msgFor(a.k); } });
+  const c = await aicCreate(agent, P, {intent:'askupdate', title:L(`Latest update — ${topic}`, `Latest update — ${topic}`), topic, until:'reply', every:1, escalateDays:2, targets:direct, messages:msgs, children, originChat:chat?.id || null});
+  aicSetCtx(agent, c);
+  const K = AICMD.filter(x=>(c.children||[]).includes(x.id));
+  if(chat){ AIC.stopTalk = false; AIC.talkLang = lang; const base = 'M-aicg-' + c.id.replace(/^AIC-/, '').replace(/[^A-Za-z0-9_-]/g, '') + '-' + Date.now().toString(36); let i = 0;
+    (async()=>{ AIC.talking = c.id;
+      await aicSayLive(agent, 'coordinating with the other assistants', async()=>({lang, text:L(`@${pname(PERSON)} On it! ${K.map(k=>aicAt(k.agent)).join(' ')} — please get the latest on ${topic} from your PMs.${direct.length ? ` I’ll ask ${direct.map(x=>first(x.k)).join(', ')} myself.` : ''}`, `@${pname(PERSON)} Sige po! ${K.map(k=>aicAt(k.agent)).join(' ')} — paki-kuha ang latest sa ${topic} from your PMs.${direct.length ? ` Ako na ang magtatanong kay ${direct.map(x=>first(x.k)).join(', ')}.` : ''}`)}), c.id, i++, base, chat.id);
+      for(const k of K){ if(AIC.stopTalk) break; const t = k.targets[0]; const pm = t?.k;
+        await aicSayLive(k.agent, 'sending the request', async()=>({lang, text:`→ ${aicAgentName(agent)}: ` + (t?.status==='Failed' ? L(`I couldn’t message ${first(pm)} — ${t.error||'error'}.`, `Hindi ko na-message si ${first(pm)} — ${t.error||'error'}.`)
+          : L(`Got it! I messaged ${first(pm)} in her AI inbox. ${facts(pm)} I’ll pass on her answer as soon as she replies, and follow up daily until then.`, `Got it! Na-message ko na si ${first(pm)} sa AI inbox niya. ${facts(pm)} Ipapasa ko agad ang sagot niya, at magfo-follow up ako araw-araw hanggang sumagot siya.`))}), c.id, i++, base, chat.id); }
+      if(!AIC.stopTalk) await aicSayLive(agent, 'typing', async()=>({lang, text:L(`Thanks! I’ll post the verified update here the moment they reply. If there’s no answer in 2 days I’ll flag it here.`, `Thanks! Ipo-post ko dito ang verified update pagka-reply nila. Kapag walang sagot in 2 days, ifa-flag ko dito.`)}), c.id, i++, base, chat.id);
+      AIC.talking = null; aicTypingOffAll(chat.id); })();
+    return ''; }
+  return L(`Sure. ${aicSentLine({targets:[...(c.targets||[]), ...K.flatMap(k=>k.targets)]}, lang)} ${K.length ? `(through ${aicList(K.map(k=>aicAgentName(k.agent)), lang)}) ` : ''}I’ll tell you here as soon as they reply — only their actual words, nothing assumed — and follow up daily until they do.`,
+    `Sige po. ${aicSentLine({targets:[...(c.targets||[]), ...K.flatMap(k=>k.targets)]}, lang)} ${K.length ? `(sa pamamagitan ni ${aicList(K.map(k=>aicAgentName(k.agent)), lang)}) ` : ''}Sasabihan kita dito pagka-reply nila — sariling sagot nila lang, walang hula — at magfo-follow up ako araw-araw hanggang sumagot sila.`); }
+{ const _h3 = aicHandle; aicHandle = async function(text, o={}){ const agent = o.agent || aicMyAgent(); const P = aicParse(text, {ctx:aicCtx(agent), chat:o.chat});
+    if(P?.kind==='askupdate' && aicCan()){ if(!aicCanUse(agent)) return aicL(P.lang, 'Please ask your own assistant for that.', 'Paki-utos sa sarili mong assistant.'); try{ return await aicAskUpdate(agent, P, o); }catch(e){ return aicL(P.lang, `⚠ I couldn’t do that — ${e.message}. Nothing was sent.`, `⚠ Hindi ko nagawa — ${e.message}. Walang naipadala.`); } }
+    return _h3.apply(this, arguments); }; }
+/* in any group chat: an exec / HR / PM asking for the latest update (no tag needed) is picked up by their own assistant */
+{ const _sc4 = aicScan; aicScan = function(){ try{ if(SYNC.ready && PEOPLE[PERSON] && aicCan() && AIC.seeded) MESSAGES.filter(m=>m.by===PERSON && !AIC.seen.has(m.id) && m.text && !/(^|\s)@/.test(m.text) && Date.now() - Date.parse(m.at||0) < 60e3).forEach(m=>{
+      const c = CHATS.find(x=>x.id===m.chat); if(!c || c.kind==='dm' || c.ai) return;
+      if(AIC_ASKUPD.test(m.text) && AIC_ASKTOPIC.test(m.text)){ AIC.seen.add(m.id); aicAnswerMessage(m, aicMyAgent()); } }); }catch(e){} return _sc4.apply(this, arguments); }; }
+/* the person being asked replies in their own AI inbox → their assistant thanks them and passes it on right away (verified, their own words) */
+{ const _sc5 = aicScan; aicScan = function(){ try{ if(SYNC.ready && PEOPLE[PERSON] && AIC.seeded) MESSAGES.filter(m=>m.by===PERSON && !AIC.seen.has(m.id) && m.text).forEach(m=>{
+      const c = CHATS.find(x=>x.id===m.chat); if(!c?.ai) return;
+      const cmd = AICMD.find(x=>!AIC_DONE.includes(x.status) && x.status!=='Paused' && (x.targets||[]).some(t=>t.k===PERSON && t.chat===m.chat && !t.response && (t.sent||[]).length && Date.parse(t.sent[0]) < Date.parse(m.at)));
+      if(!cmd) return; AIC.seen.add(m.id); const lang = aicLang(m.text) === 'en' ? cmd.lang : 'taglish'; const to = cmd.parent ? aicAgentName(cmd.parentAgent) : first(cmd.by);
+      const ag = String(c.agent||'').replace(/^asst:/, ''); const id = 'M-aicack-' + m.id.replace(/[^A-Za-z0-9_-]/g, '');
+      if(!MESSAGES.some(x=>x.id===id)){ MESSAGES.push({id, chat:m.chat, by:'asst:' + ag, kind:'assistant', text:aicL(lang, `Thank you! 🙏 I’m passing your update to ${to} now, word for word.`, `Salamat po! 🙏 Ipapasa ko na kay ${to} ang update mo, word for word.`), at:new Date(Date.parse(m.at) + 500).toISOString(), files:[], replyTo:m.id}); AIC.seen.add(id); recordChange(); }
+      setTimeout(()=>{ if(aicLive()) aicTick(true); else AICDEMO.cc_aic_tick(); }, 600); }); }catch(e){ console.warn('aic reply', e); } return _sc5.apply(this, arguments); }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

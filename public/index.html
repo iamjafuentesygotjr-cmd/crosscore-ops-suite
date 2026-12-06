@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-06 · 2';
+const BUILD_ID = '2026-12-06 · 3';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -51356,6 +51356,8 @@ function peMgmtChatDemo(){ const mem = uniq([...peBoss(), ...pePMKeys()]); let c
   if(!c){ c = {id:'chat-peval', kind:'group', name:'HR Performance Evaluation — AI Monitoring & Reports', members:mem, private:true, locked:true, agent:PE_AGENT, at:peNow(), desc:'Automatic reports on the quarterly performance evaluations. Grades and comments are never posted here.'}; CHATS.push(c); }
   else if(mem.some(k=>!(c.members||[]).includes(k))) c.members = uniq([...(c.members||[]), ...mem]);
   return c.id; }
+function peWelcomeDemo(){ const c = peCfg(), f = new Date(`${c.firstOpen||'2027-01-30'}T00:00:00Z`).toLocaleDateString('en-US', {month:'long', day:'numeric', year:'numeric', timeZone:'UTC'});
+  return pePostDemo(peMgmtChatDemo(), `🤖 Welcome to HR Performance Evaluation — AI Monitoring & Reports.\nThis private group is for the CEO, COO, HR and the Project Managers (no VAs). I post here when evaluations open, when self-evaluations and PM assessments are submitted, when HR approves and releases reports (“ready for release”), when an HR meeting is required, booked or completed, when reports are acknowledged, and a daily monitoring report at ${c.dailyHour ?? 9}:00. Grades and comments are never posted here.\nFirst official evaluation: ${f} (Cycle 1), then every April 30, July 30 and October 30.`, [], 'M-pe-welcome'); }
 function pePostDemo(chat, text, mentions=[], mid=null, link=null){ const id = mid || uid('M-pe'); if(MESSAGES.some(m=>m.id===id)) return false;
   MESSAGES.push({id, chat, by:PE_AGENT, kind:'assistant', text, at:peNow(), files:[], mentions, ...(link ? {link} : {})}); return true; }
 const peMgmtDemo = (text, mid, link) => pePostDemo(peMgmtChatDemo(), '🤖 ' + text, [], mid, link);
@@ -51399,7 +51401,7 @@ const peCleanGrades = (criteria, g) => { const o = {}; (criteria||[]).forEach(cr
 
 const PEDEMO = {
   cc_pe_cfg(){ return peCfg(); },
-  cc_pe_tick(){ const c = peCfg(); if(!c.enabled) return {enabled:false}; const qi = peDue(Date.now(), c); if(!qi) return {enabled:true, cycle:null}; peMgmtChatDemo();
+  cc_pe_tick(){ const c = peCfg(); if(!c.enabled) return {enabled:false}; peWelcomeDemo(); const qi = peDue(Date.now(), c); if(!qi) return {enabled:true, cycle:null}; peMgmtChatDemo();
     let cyc = PECYCLE.find(x=>x.id===qi.id);
     if(!cyc){ cyc = {...qi, status:'Open', createdAt:peNow()}; PECYCLE.push(cyc);
       peMgmtDemo(`Evaluation Initiated — the quarterly performance evaluation for ${qi.label} is now open (coverage ${qi.coverFrom} to ${qi.coverTo}). All active VAs and PMs are being notified.`, 'M-pe-open-'+qi.id, {view:'perfeval'}); peLogDemo(qi.id, 'Cycle opened'); }

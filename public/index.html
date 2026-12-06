@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-06 · 5';
+const BUILD_ID = '2026-12-06 · 7';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -52258,7 +52258,7 @@ const aicThreadId = (agent, k) => aiChatIdFor('asst:'+agent, k);
 function aicReportChat(agent, by){ return aicThreadId(agent, by); }
 
 /* ---------- 2. language ---------- */
-const AIC_TL = /\b(po|opo|mo|ko|ka|ako|siya|sila|nila|niya|kami|tayo|natin|namin|yung|iyong|ang|ng|nang|sa|si|sina|kay|kina|na|pa|ba|din|rin|lang|muna|naman|kung|kapag|pag|pero|tapos|ano|sino|bakit|paano|kailan|saan|ito|iyan|yan|dito|hindi|wala|meron|may|lahat|bukas|kahapon|ngayon|mamaya|paki|pakisabi|gawin|gawan|isama|dagdag|ituloy|huwag|wag|tanungin|kamustahin|kumustahin|balitaan|sagot|nagpapasa|magpasa|ipasa|salamat|sige|oo)\b/gi;
+const AIC_TL = /\b(po|opo|mo|ko|ka|ako|siya|sila|nila|niya|kami|kayo|ninyo|nyo|niyo|usap|mag|tayo|natin|namin|yung|iyong|ang|ng|nang|sa|si|sina|kay|kina|na|pa|ba|din|rin|lang|muna|naman|kung|kapag|pag|pero|tapos|ano|sino|bakit|paano|kailan|saan|ito|iyan|yan|dito|hindi|wala|meron|may|lahat|bukas|kahapon|ngayon|mamaya|paki|pakisabi|gawin|gawan|isama|dagdag|ituloy|huwag|wag|tanungin|kamustahin|kumustahin|balitaan|sagot|nagpapasa|magpasa|ipasa|salamat|sige|oo)\b/gi;
 const AIC_EN = /\b(the|and|please|with|about|regarding|their|them|they|have|has|been|still|send|follow|remind|meeting|report|update|status|everyone|team|pending|tomorrow|today|who|what|when|ask|tell|check|create|schedule|all|for|to|of|is|are)\b/gi;
 function aicLang(t){ const s = String(t||''); const tl = (s.match(AIC_TL)||[]).length, en = (s.match(AIC_EN)||[]).length, w = s.split(/\s+/).filter(Boolean).length || 1;
   if(tl >= 2 && en >= 2) return 'taglish'; if(tl >= 2 || (tl >= 1 && w <= 4 && /\b(po|mo|na|ba|sila|niya)\b/i.test(s))) return tl > en*2 ? 'tl' : 'taglish'; return 'en'; }
@@ -52912,6 +52912,7 @@ async function aicEvalCheck(agent, P){ const lang = P.lang; const L = (en, tl) =
   const lines = [{agent:lead, text:'🤖 ' + ask}];
   if(lead!=='cora') lines.push({agent:'cora', text:'🤖 → ' + aicAgentName(lead) + ': ' + R.hr}); else lines.push({agent:'cora', text:'🤖 ' + R.hr});
   R.team.filter(t=>t.agent!==lead || lead==='cora').forEach(t=>lines.push({agent:t.agent, text:'🤖 ' + t.text}));
+  lines.push(...aicDialogue(lead, R, lang));
   const todo = [...(!R.slots ? [L('HR to add meeting times', 'HR: magdagdag ng meeting times')] : []), ...(R.noEv.length ? [L(`assign an evaluator to ${R.noEv.length} people (HR Management → Reassign)`, `mag-assign ng evaluator sa ${R.noEv.length} tao (HR Management → Reassign)`)] : []), ...(!R.wsumOk ? [L('fix the criteria weights', 'ayusin ang criteria weights')] : [])];
   lines.push({agent:lead, text:'🤖 ' + L(`Summary for ${first(PERSON)}: ${R.team.length} PM team${R.team.length===1?'':'s'} reported. ${todo.length ? 'To do: ' + todo.join('; ') + '.' : 'Everything is ready ✓.'} I’ll keep monitoring and post here when evaluations open.`, `Summary para kay ${first(PERSON)}: nag-report ang ${R.team.length} PM team. ${todo.length ? 'Kailangang gawin: ' + todo.join('; ') + '.' : 'Ready na lahat ✓.'} Tuloy ang monitoring ko at magpo-post ako dito kapag bukas na ang evaluations.`)});
   const c = await aicCreate(agent, P, {intent:'report', title:R.cy ? L(`Status check — ${R.cy.label}`, `Status check — ${R.cy.label}`) : L('Evaluation readiness check', 'Evaluation readiness check'), until:'once', notify:'none', targets:[]});
@@ -52954,6 +52955,124 @@ async function aicEvalCheck(agent, P){ const lang = P.lang; const L = (en, tl) =
     const isEval = String(c.record?.type||'').startsWith('pe-') || (c.targets||[]).some(t=>String(t.record?.type||'').startsWith('pe-'));
     if(ok && isEval && (['esc','done','alldone'].includes(key) || /^p/.test(key)) && CHATS.some(x=>x.id===AIC_GC)) aicDemoPost(agent || c.agent, AIC_GC, '🤖 ' + text, [], `M-aicg-${c.id.replace('AIC-', '')}-${key}`, {aicmd:c.id, aicGc:true});
     return ok; }; }
+
+/* the back-and-forth: after the reports, the assistants ask each other about what they found and agree who does what */
+function aicDialogue(lead, R, lang){ const L = (en, tl) => aicL(lang, en, tl); const out = []; const say = (agent, text) => out.push({agent, text:'🤖 ' + text});
+  const hr = HR_KEYS()[0]; const hrN = hr ? first(hr) : 'HR'; const coraIn = lead!=='cora';
+  if(R.noEv.length){ const names = R.noEv.slice(0, 6).map(x=>first(x.k)).join(', ');
+    if(coraIn){ say(lead, L(`@Cora — who will assign an evaluator to ${names}${R.noEv.length > 6 ? '…' : ''}? Are they on a client team at all?`, `@Cora — sino ang mag-a-assign ng evaluator kina ${names}${R.noEv.length > 6 ? '…' : ''}? Wala ba silang client team?`));
+      const unassigned = R.noEv.filter(x=>!CLIENTS.some(c=>!isEnded(c) && (c.team||[]).includes(x.k))).length;
+      say('cora', L(`→ ${aicAgentName(lead)}: ${unassigned} of them are not on any active client team, so no PM is linked to them. ${hr ? `@${pname(hr)}` : 'HR'} can choose their evaluator in Performance Evaluation → HR Management → Reassign evaluator, or add them to a client in VA Assignments. I’ll remind ${hrN}.`,
+        `→ ${aicAgentName(lead)}: ${unassigned} sa kanila ay wala sa kahit anong active client team, kaya walang PM na naka-link. Puwedeng piliin ni ${hr ? '@' + pname(hr) : 'HR'} ang evaluator nila sa Performance Evaluation → HR Management → Reassign evaluator, o i-add sila sa client sa VA Assignments. Ire-remind ko si ${hrN}.`)); } }
+  if(!R.slots && coraIn){ say(lead, L(`@Cora, there are no HR meeting times yet. People who score 75% and below must book one before they can see their report.`, `@Cora, wala pang HR meeting times. Kailangan mag-book ng mga 75% pababa bago nila makita ang report nila.`));
+    say('cora', L(`→ ${aicAgentName(lead)}: Noted. ${hr ? '@' + pname(hr) : 'HR'}, please add a few times in Performance Evaluation → HR meetings before January 30. I’ll check again next week.`, `→ ${aicAgentName(lead)}: Noted po. ${hr ? '@' + pname(hr) : 'HR'}, paki-add ng ilang oras sa Performance Evaluation → HR meetings bago mag-Jan 30. Iche-check ko ulit next week.`)); }
+  // a VA shared by two PMs with overdue work: the two assistants agree who follows up
+  const late = aicTaskState(); const shared = uniq(late.map(t=>t.assignee)).map(k=>({k, pms:R.team.filter(t=>aicTeam(t.pm).includes(k)).map(t=>t.pm)})).filter(x=>x.pms.length > 1)[0];
+  if(shared){ const t = late.find(x=>x.assignee===shared.k); const owner = pmsOf(t.client).find(p=>shared.pms.includes(p)) || shared.pms[0]; const other = shared.pms.find(p=>p!==owner);
+    const aO = paForPM(owner)?.id, aX = paForPM(other)?.id;
+    if(aO && aX){ say(aX, L(`@${aicAgentName(aO)} — ${first(shared.k)} is on both our teams and has an overdue item (“${coraTrim(t.title, 50)}”, ${cname(t.client)}). Who follows up?`, `@${aicAgentName(aO)} — nasa team natin pareho si ${first(shared.k)} at may overdue siya (“${coraTrim(t.title, 50)}”, ${cname(t.client)}). Sino sa atin ang magfo-follow up?`));
+      say(aO, L(`→ ${aicAgentName(aX)}: That’s ${cname(t.client)}, ${first(owner)}’s client — I’ll take it so ${first(shared.k)} only hears from one of us.`, `→ ${aicAgentName(aX)}: Client ni ${first(owner)} ang ${cname(t.client)} — ako na ang bahala para isang assistant lang ang kumausap kay ${first(shared.k)}.`)); } }
+  // a PM team with nobody on it
+  const empty = R.team.find(t=>!aicTeam(t.pm).length);
+  if(empty && empty.agent!==lead){ say(lead, L(`@${aicAgentName(empty.agent)} — 0 VAs on ${first(empty.pm)}’s clients. Is that right?`, `@${aicAgentName(empty.agent)} — 0 VA sa mga client ni ${first(empty.pm)}. Tama ba iyon?`));
+    say(empty.agent, L(`→ ${aicAgentName(lead)}: Yes — no VA is assigned to ${first(empty.pm)}’s active clients in VA Assignments, so there’s no one for ${first(empty.pm)} to assess this cycle. ${first(empty.pm)} still does her own self-evaluation.`, `→ ${aicAgentName(lead)}: Opo — walang VA na naka-assign sa mga active client ni ${first(empty.pm)} sa VA Assignments, kaya wala siyang ie-evaluate ngayong cycle. Gagawa pa rin si ${first(empty.pm)} ng sarili niyang self-evaluation.`)); }
+  return out; }
+// “mag-usap kayo” / “pag-usapan ninyo” in the evaluation GC (no @ needed) starts the exchange
+{ const _p2 = aicParse; aicParse = function(text, o={}){ const raw = aicNorm(text), l = raw.toLowerCase();
+    if(/\b(mag ?usap kayo|usap kayo|nag ?uusap|mag ?usap|pag ?usapan (ninyo|nyo|niyo)|talk to each other|discuss (it|this|among yourselves)|kayong mga (ai|assistant))\b/.test(l)) return {raw, text, lang:aicLang(raw), kind:'evalcheck'};
+    return _p2.apply(this, arguments); }; }
+{ const _sc = aicScan; aicScan = function(){ if(!SYNC.ready || !PEOPLE[PERSON] || !aicCan() || !AIC.seeded) return _sc.apply(this, arguments);
+    MESSAGES.filter(m=>m.chat===AIC_GC && m.by===PERSON && !AIC.seen.has(m.id) && m.text && !/(^|\s)@/.test(m.text)).forEach(m=>{
+      if(/\b(mag ?usap kayo|usap kayo|nag ?uusap|mag ?usap|pag ?usapan (ninyo|nyo|niyo)|talk to each other|kayong mga (ai|assistant)|assistants?,|hey (ai|assistants))\b/i.test(m.text)){ AIC.seen.add(m.id); aicAnswerMessage(m, aicIsExec() ? 'pa-coo' : aicMyAgent()); } });
+    return _sc.apply(this, arguments); }; }
+
+/* ---------- 14. live typing & activity indicators for the assistants (synced to every device in the chat) ---------- */
+TY.act = TY.act || new Map();
+const AIC_TY = new Map();   // chat|agent → keep-alive timer
+{ const _on = tyOn; tyOn = function(chat, p){ if(!p || !isAssistantKey(p.who)) return _on.apply(this, arguments);
+    let M = TY.who.get(chat); if(!M){ M = new Map(); TY.who.set(chat, M); } const key = p.who + '|' + (p.dev||'');
+    if(p.t==='stop'){ M.delete(key); TY.act.delete(key); } else { M.set(key, Date.now() + 6500); if(p.act) TY.act.set(key, p.act); else TY.act.delete(key); }
+    tyDraw(); }; }
+/* on: an assistant starts working in this chat; act = what it is really doing ("checking evaluation records"); off = message sent / failed / cancelled */
+function aicTyping(chat, agent, on, act){ if(!chat || !agent) return; const who = 'asst:' + String(agent).replace(/^asst:/, ''); const k = chat + '|' + who; const p = {t:on ? 'typing' : 'stop', who, dev:'aic-' + TY.dev, at:Date.now(), ...(act ? {act} : {})};
+  try{ tyOn(chat, p); }catch(e){}
+  try{ if(tyLive()){ const o = tyJoin(chat); if(o?.ok) o.ch.send({type:'broadcast', event:'ty', payload:p}); else if(o) o.pend = p; } }catch(e){}
+  clearInterval(AIC_TY.get(k)); AIC_TY.delete(k);
+  if(on) AIC_TY.set(k, setInterval(()=>aicTyping(chat, agent, true, act), 3200));
+  else setTimeout(()=>{ if(!AIC_TY.has(k)){ const M = TY.who.get(chat); if(M) [...M.keys()].filter(x=>x.startsWith(who + '|aic-')).forEach(x=>M.delete(x)); tyDraw(); } }, 50); }
+function aicTypingOffAll(chat){ [...AIC_TY.keys()].filter(k=>!chat || k.startsWith(chat + '|')).forEach(k=>{ const [c, w] = [k.slice(0, k.lastIndexOf('|asst:')), k.slice(k.lastIndexOf('|asst:') + 1)]; aicTyping(c, w, false); }); }
+addEventListener('pagehide', ()=>aicTypingOffAll());
+/* the indicator text: "Tricia's Assistant is checking evaluation records…", "Tricia's Assistant and Yam's Assistant are typing…", "3 AI Assistants are typing…" */
+function aicTyAgents(chat){ const M = TY.who.get(chat); if(!M) return []; const now = Date.now(), out = new Map();
+  M.forEach((exp, key)=>{ const who = key.split('|')[0]; if(exp >= now && isAssistantKey(who) && !out.has(who)) out.set(who, TY.act.get(key) || ''); }); return [...out.entries()]; }
+{ const _tt = tyText; tyText = function(chat){ const A = aicTyAgents(chat); if(!A.length) return _tt.apply(this, arguments);
+    const humans = tyNames(chat).filter(k=>!isAssistantKey(k)).map(first); const nm = w => aicAgentName(w.replace(/^asst:/, ''));
+    let t = A.length===1 ? `${nm(A[0][0])} is ${A[0][1] || 'typing'}` : A.length===2 ? `${nm(A[0][0])} and ${nm(A[1][0])} are ${A.every(a=>!a[1]) ? 'typing' : 'working'}` : `${A.length} AI Assistants are working`;
+    if(humans.length) t = `${humans.join(', ')} and ${t.replace(/ is | are /, m=>' ' + (A.length + humans.length > 1 ? 'are ' : 'is '))}`.replace(/ is (typing|working)$/, ' are $1');
+    return t; }; }
+{ const _td = tyDraw; tyDraw = function(){ const r = _td.apply(this, arguments);
+    try{ if(CURRENT==='chat' && CHAT_OPEN){ const row = el('chatPane')?.querySelector(':scope > .ty-row'); const A = aicTyAgents(CHAT_OPEN);
+        if(row && A.length && !row.querySelector('.aic-ty-av')){ const av = A.slice(0, 3).map(([w])=>{ const a = assistant(w); return a ? `<img class="aic-ty-av" src="${faceURI(a.face)}" alt="">` : ''; }).join(''); row.insertAdjacentHTML('afterbegin', `<span class="aic-ty-avs">${av}</span>`); row._h = null; } } }catch(e){}
+    return r; }; }
+if(!el('aicTyStyle')){ const st = document.createElement('style'); st.id = 'aicTyStyle'; st.textContent = `.aic-ty-avs{display:inline-flex}.aic-ty-av{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--panel,#fff);margin-left:-5px;box-shadow:0 1px 2px rgba(0,0,0,.12)}.aic-ty-avs .aic-ty-av:first-child{margin-left:0}
+.ty-row .ty-dots i{animation-duration:1.1s}`; document.head.appendChild(st); }
+
+/* what the assistant is actually doing for each kind of instruction */
+function aicActFor(P, lang){ const k = P?.kind; const L = (en, tl) => aicL(lang, en, tl);
+  return ({followup:'sending follow-ups', message:'sending messages', announce:'posting the announcement', meeting:'checking calendar availability',
+    meetcancel:'updating the calendar', meetmove:'checking calendar availability', meetrsvp:'checking confirmations', meetremind:'scheduling reminders',
+    meetlink:'creating the meeting link', task:'updating records', report:'preparing a report', sendreport:'preparing a report',
+    delegate:'coordinating with the other assistants', evalcheck:'checking evaluation records', status:'checking replies', control:'updating the instruction'})[k] || 'typing'; }
+
+/* answers in chats show the real activity while they are being worked on */
+{ const _am2 = aicAnswerMessage; aicAnswerMessage = async function(m, agent){ const c = CHATS.find(x=>x.id===m.chat); const P = aicParse(String(m.text||'').replace(/(^|\s)@[\w'’ -]*?(assistant|cora)\b/ig, ' '), {chat:c});
+    if(P?.kind==='evalcheck' && m.chat===AIC_GC){ if(MESSAGES.some(x=>x.id===aicReplyId(m.id))) return; AIC.busySet = AIC.busySet || new Set(); if(AIC.busySet.has(m.id)) return; AIC.busySet.add(m.id); AIC.seen.add(m.id);
+      try{ await aicEvalTalk(agent, P, m); }catch(e){ aicTypingOffAll(AIC_GC); console.warn(e); } return true; }
+    aicTyping(m.chat, agent, true, aicActFor(P, P?.lang||aicLang(m.text)));
+    try{ return await _am2.apply(this, arguments); } finally { aicTyping(m.chat, agent, false); } }; }
+
+/* ---------- 15. the evaluation GC conversation: each turn is worked out from the records when it is reached, phrased naturally (AI when configured) ---------- */
+async function aicPhrase(agent, draft, facts, lang){ // the AI only rewrites the record-based draft in a natural voice; it may not add facts
+  if(!aicLive() || typeof aiChat!=='function') return draft;
+  try{ const r = await Promise.race([aiChat(`You are ${aicAgentName(agent)}, an AI assistant inside Cross Core Ops Suite, writing ONE chat message in a management group chat. Sound like a friendly Filipino Gen Z professional: ${lang==='en' ? 'natural English' : 'natural Taglish'}, warm, concise (1–3 short sentences), at most one emoji. Keep every @mention, name, number and date from the draft EXACTLY. Do not add facts, promises or numbers that are not in the draft. Never mention grades or scores. Output only the message.`, `FACTS: ${facts}\nDRAFT: ${draft}`), new Promise(ok=>setTimeout(()=>ok(null), 9000))]);
+    const t = String(r?.text||'').trim(); const nums = (draft.match(/\d+/g)||[]).filter(n=>!(t.match(/\d+/g)||[]).includes(n));
+    return t && !nums.length && t.length < 900 ? t : draft; }catch(e){ return draft; } }
+const aicPause = ms => new Promise(r=>setTimeout(r, ms));
+async function aicSayLive(agent, act, make, ref, i, base){ aicTyping(AIC_GC, agent, true, act); try{ const r = await make(); if(!r) return null; const ai = aicLive() && typeof aiChat==='function'; if(ai) aicTyping(AIC_GC, agent, true, 'typing'); const text = ai ? await aicPhrase(agent, r.text, r.facts||'', r.lang||'taglish') : r.text;
+    await aicPause(Math.min(1400, 500 + text.length*4)); if(AIC.stopTalk) return null; await aicGcSay(agent, '🤖 ' + text, `${base}-${i}`, ref); try{ const sc = el('chatScroll'); if(CURRENT==='chat' && CHAT_OPEN===AIC_GC && sc) sc.scrollTop = sc.scrollHeight; }catch(e){} return text; }
+  finally{ aicTyping(AIC_GC, agent, false); } }
+async function aicEvalTalk(agent, P, m){ const lang = P.lang==='en' ? 'en' : 'taglish'; const L = (en, tl) => aicL(lang, en, tl); AIC.stopTalk = false; AIC.talking = m?.id || 'x'; AIC.talkLang = lang;
+  const lead = aicCanUse(agent) ? agent : aicMyAgent(); const asker = PERSON; const c = await aicCreate(lead, P, {intent:'report', title:L('Evaluation check in the GC', 'Evaluation check sa GC'), until:'once', notify:'none', targets:[]});
+  const base = 'M-aicg-' + c.id.replace(/^AIC-/, '').replace(/[^A-Za-z0-9_-]/g, '') + '-' + Date.now().toString(36); let i = 0; const hr = HR_KEYS()[0];
+  const cfg = peCfg(); const cy = peCurCycle(); const pms = aicPMs().filter(k=>paForPM(k)); const others = [...(lead!=='cora' ? ['cora'] : []), ...pms.map(k=>paForPM(k).id).filter(a=>a!==lead)];
+  // 1. the lead acknowledges and brings in the others
+  await aicSayLive(lead, 'checking evaluation records', async()=>{ const days = Math.ceil((Date.parse(cfg.firstOpen + 'T00:00:00+08:00') - Date.now())/864e5);
+    return {lang, text:L(`@${pname(asker)} Sure! ${others.map(aicAt).join(' ')} — ${cy ? `quick check on ${cy.label}: what’s still pending on your side?` : `readiness check for the first evaluation on ${peDayYmd(cfg.firstOpen)} (${days} days to go) — how are your teams?`}`,
+      `@${pname(asker)} Sige po! ${others.map(aicAt).join(' ')} — ${cy ? `quick check sa ${cy.label}: ano pa ang pending sa inyo?` : `readiness check para sa first evaluation sa ${peDayYmd(cfg.firstOpen)} (${days} days na lang) — kumusta ang teams ninyo?`}`), facts:`asker ${pname(asker)}; cycle ${cy?.label||'none yet'}`}; }, c.id, i++, base);
+  if(AIC.stopTalk) return aicTalkStopped(lead, c, base, i);
+  // 2. everyone checks their own records at the same time (several typing at once), then answers in turn
+  const R = aicReadiness(lang, lead); const answerers = [...(lead!=='cora' ? [{agent:'cora', text:R.hr}] : []), ...R.team.filter(t=>t.agent!==lead).map(t=>({agent:t.agent, text:t.text.replace(/^→ [^:]+: /, '')}))];
+  answerers.forEach(a=>aicTyping(AIC_GC, a.agent, true, a.agent==='cora' ? 'checking HR settings' : 'checking team records'));
+  await aicPause(900);
+  for(const a of answerers){ if(AIC.stopTalk) break; await aicSayLive(a.agent, 'typing', async()=>({lang, text:`→ ${aicAgentName(lead)}: ${a.text}`, facts:a.text}), c.id, i++, base); }
+  answerers.forEach(a=>aicTyping(AIC_GC, a.agent, false)); if(AIC.stopTalk) return aicTalkStopped(lead, c, base, i);
+  // 3. follow-up questions between them, each worked out from what was just reported
+  for(const turn of aicDialogue(lead, aicReadiness(lang, lead), lang)){ if(AIC.stopTalk) break; const t = turn.text.replace(/^🤖 /, '');
+    await aicSayLive(turn.agent, turn.agent===lead ? 'reading the replies' : 'checking records', async()=>({lang, text:t, facts:t}), c.id, i++, base); }
+  if(AIC.stopTalk) return aicTalkStopped(lead, c, base, i);
+  // 4. HR side acknowledges, the lead wraps up with the verified numbers
+  if(lead!=='cora') await aicSayLive('cora', 'typing', async()=>({lang, text:cy ? L(`Thanks, guys! Please ping me here once people submit so I can review right away.`, `Thanks, guys! Paki-update ako dito once may nag-submit para ma-review ko agad.`) : L(`Thanks, guys! I’ll handle the HR side with ${hr ? first(hr) : 'HR'} and post here once it’s done.`, `Thanks, guys! Ako na bahala sa HR side kasama si ${hr ? first(hr) : 'HR'} at magpo-post ako dito kapag tapos na.`), facts:''}), c.id, i++, base);
+  await aicSayLive(lead, 'preparing the summary', async()=>{ const R2 = aicReadiness(lang, lead); const E = aicEvalState(); const pend = cy ? uniq([...E.self.map(s=>s.person), ...E.assess.map(s=>s.evaluator)]).length : 0;
+    const todo = [...(!R2.slots ? [L('HR meeting times', 'HR meeting times')] : []), ...(R2.noEv.length ? [L(`evaluators for ${R2.noEv.length} people`, `evaluator para sa ${R2.noEv.length} tao`)] : []), ...(!R2.wsumOk ? [L('criteria weights', 'criteria weights')] : [])];
+    return {lang, text:cy ? L(`Okay! ${pend} people still pending as of now. I’ll keep monitoring and update ${first(asker)} once there’s progress.`, `Okay! ${pend} pa ang pending as of now. Imo-monitor ko at ia-update ko si ${first(asker)} kapag may progress na.`)
+      : L(`Okay! ${R2.team.length} PM teams checked. ${todo.length ? 'Still to do: ' + todo.join(', ') + '.' : 'All set ✓.'} I’ll keep monitoring and post here when evaluations open.`, `Okay! Na-check ang ${R2.team.length} PM teams. ${todo.length ? 'Kulang pa: ' + todo.join(', ') + '.' : 'All set na ✓.'} Tuloy ang monitoring ko at magpo-post ako dito pag bukas na ang evaluations.`), facts:''}; }, c.id, i++, base);
+  aicTypingOffAll(AIC_GC); AIC.talking = null;
+  try{ await aicRpc('cc_aic_control', {p_id:c.id, p_action:'log', p_data:{act:`Evaluation check discussed in the GC (${i} messages)`}}); }catch(e){} }
+async function aicTalkStopped(lead, c, base, i){ aicTypingOffAll(AIC_GC); AIC.talking = null; await aicGcSay(lead, '🤖 ' + aicL(AIC.talkLang || aicLang(AIC.stopBy||''), 'Okay, pausing here. 👍 Tag me when you want us to continue.', 'Sige po, hinto muna kami dito. 👍 I-tag mo lang ako kapag itutuloy na.'), `${base}-${i}`, c.id); }
+/* a person can jump in: "teka", "wait", "stop muna" pauses the exchange; anything else is answered as usual */
+{ const _sc3 = aicScan; aicScan = function(){ try{ if(AIC.talking) MESSAGES.filter(m=>m.chat===AIC_GC && !isAssistantKey(m.by) && !AIC.seen.has(m.id) && Date.now() - Date.parse(m.at||0) < 60e3).forEach(m=>{
+      if(/\b(teka|wait|stop|hold on|sandali|saglit|hinto)\b/i.test(m.text||'')){ AIC.stopTalk = true; AIC.stopBy = m.text; } }); }catch(e){} return _sc3.apply(this, arguments); }; }
+{ const _ar2 = SYNC.applyRemote; SYNC.applyRemote = function(ups){ try{ if(AIC.talking) (ups||[]).forEach(r=>{ const d = r.data || r; if(r.collection==='messages' && d.chat===AIC_GC && !isAssistantKey(d.by) && /\b(teka|wait|stop|hold on|sandali|saglit|hinto)\b/i.test(d.text||'')){ AIC.stopTalk = true; AIC.stopBy = d.text; } }); }catch(e){} return _ar2.apply(this, arguments); }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

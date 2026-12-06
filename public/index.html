@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-06 · 9';
+const BUILD_ID = '2026-12-06 · 11';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -52352,7 +52352,7 @@ function aicParse(text, o={}){
   if(/\b(gawan (mo )?(ng|si|ni)? ?task|gawan mo si \w+ ng task|create (a )?task|mag ?create (ka )?ng task|assign (a |this )?task|bigyan (mo )?(ng )?task|new task for)\b/.test(l)) return {...base, kind:'task', people};
   // reports / record questions
   const reportQ = /\b(sino pa|sino ang (hindi|di)|who (still )?(has ?n'?t|have ?n'?t|has not|have not|is still)|pending|incomplete|hindi pa (nagpapasa|nagsu ?submit|tapos)|overdue|check (all|lahat)|lahat ng portals?|report (of|on)|generate (a |an )?(\w+ )?report|organizational performance|status (ng|of) (team|lahat|all)|update on all|give me an update|bigyan mo ako ng update|consolidated|naka ?release na|released the evaluation|has hr released)\b/.test(l);
-  const delegateQ = named.filter(a=>a!=='cora' && a!=='pa-coo').length || (pms.length && (teamish || dom==='eval') && /\b(follow up|ask|tanungin|kamustahin|kumustahin|check|alamin|why|bakit|status|ano na|sino pa)\b/.test(l));
+  const delegateQ = (named.filter(a=>a!=='cora' && a!=='pa-coo').length && /\b(follow|ask|tanungin|kamustahin|kumustahin|check|alamin|why|bakit|status|ano na|sino pa|pending|remind|paki|update|report|balitaan|ilan|sino|kumusta|kamusta)\b/.test(l) && !/^\W*(salamat|thanks?|thank you|ty)\b/.test(l.replace(/^@?[\w' .-]*?(assistant|ai)\s*/, ''))) || (pms.length && (teamish || dom==='eval') && /\b(follow up|ask|tanungin|kamustahin|kumustahin|check|alamin|why|bakit|status|ano na|sino pa)\b/.test(l));
   if(delegateQ) return {...base, kind:'delegate', dom, pms:uniq([...pms, ...named.map(aicAgentOwner).filter(k=>k && PEOPLE[k]?.role==='manager')]), every:aicEvery(l), people};
   if(reportQ && !/\b(paki ?message|sabihin|send (this|the)|announce)\b/.test(l)){
     const send = /\b(send|i ?send|ipadala)\b.*\b(to|kay|kina|sa)\b/.test(l) && people.length ? people : null;
@@ -53123,7 +53123,7 @@ async function aicAskUpdate(agent, P, o={}){ const lang = P.lang==='en' ? 'en' :
 { const _sc4 = aicScan; aicScan = function(){ try{ if(SYNC.ready && PEOPLE[PERSON] && aicCan() && AIC.seeded) MESSAGES.filter(m=>m.by===PERSON && !AIC.seen.has(m.id) && m.text && !/(^|\s)@/.test(m.text) && Date.now() - Date.parse(m.at||0) < 60e3).forEach(m=>{
       const c = CHATS.find(x=>x.id===m.chat); if(!c || c.kind==='dm' || c.ai) return;
       if(AIC_ASKUPD.test(m.text) && AIC_ASKTOPIC.test(m.text)){ AIC.seen.add(m.id); aicAnswerMessage(m, aicMyAgent()); } }); }catch(e){} return _sc4.apply(this, arguments); }; }
-const aicAsksAI = t => (/\?\s*$/.test(String(t).trim()) || /^(kumusta|kamusta|ilan|sino|kailan|bakit|paano|ano|anong|what|how|who|when|why|can you|could you|pwede mo|paki|remind|balitaan|update mo ako)\b/i.test(String(t).trim())) && !/\b(tapos na|done|submitted|nag-?submit|na-?submit|naipasa|completed|nagawa|ok na|okay na|finished|na-?send)\b/i.test(t);
+const aicAsksAI = t => (/\?\s*$/.test(String(t).trim()) || aicFindIntent(t) || aicRadarIntent(t) || /^(kumusta|kamusta|ilan|sino|kailan|bakit|paano|ano|anong|what|how|who|when|why|can you|could you|pwede mo|paki|remind|balitaan|update mo ako)\b/i.test(String(t).trim())) && !/\b(tapos na|done|submitted|nag-?submit|na-?submit|naipasa|completed|nagawa|ok na|okay na|finished|na-?send)\b/i.test(t);
 /* the person being asked replies in their own AI inbox → their assistant thanks them and passes it on right away (verified, their own words) */
 { const _sc5 = aicScan; aicScan = function(){ try{ if(SYNC.ready && PEOPLE[PERSON] && AIC.seeded) MESSAGES.filter(m=>m.by===PERSON && !AIC.seen.has(m.id) && m.text).forEach(m=>{
       const c = CHATS.find(x=>x.id===m.chat); if(!c?.ai) return;
@@ -53164,12 +53164,15 @@ function aicResponders(m, text){ const l = text.toLowerCase(); const me = m.by; 
   return [lead]; }
 function aicFmtWhen(iso){ return iso ? `${mtDate(iso)} ${mtTime(iso)}` : '—'; }
 /* the answer to one question, from the records (and the assistant's own command history) */
-async function aicAnswerQ(agent, text, asker, chat){ const raw = aicNorm(text), l = raw.toLowerCase(); const lang = aicLang(raw)==='en' ? 'en' : 'taglish'; const L = (en, tl) => aicL(lang, en, tl);
+async function aicAnswerQ(agent, text, asker, chat, o={}){ const raw = aicNorm(text), l = raw.toLowerCase(); const lang = aicLangX(raw); const L = (en, tl) => aicL(lang, en, tl);
   const sc = aicScopeOf(agent); const who = sc.pm ? (asker===sc.pm ? L('your team', 'team mo') : L(`${first(sc.pm)}'s team`, `team ni ${first(sc.pm)}`)) : L('the whole team', 'buong team');
   const E = aicEvalState(); const inScope = k => !sc.team || sc.team.includes(k) || k===sc.pm;
   const mine = AICMD.filter(c=>c.agent===agent || (c.children||[]).some(id=>AICMD.find(x=>x.id===id)?.agent===agent)).flatMap(c=>c.agent===agent ? [c] : AICMD.filter(x=>(c.children||[]).includes(x.id) && x.agent===agent));
   const active = mine.filter(c=>!AIC_DONE.includes(c.status) && c.status!=='Cancelled');
   const tgs = active.flatMap(c=>(c.targets||[]).map(t=>({...t, c}))).filter(t=>t.k && inScope(t.k));
+  const CH = CHATS.find(x=>x.id===chat); const clientChat = CH?.kind==='client' ? CH.client : null; const nm = first(asker) || '';
+  // in a client's GC: never talk about evaluations, HR or pay — that stays internal
+  if(clientChat && AIC_INTERNAL.test(l)) return {text:L(`That one’s internal, ${nm} — let’s talk about it in your assistant inbox instead 🙂`, `Internal yan, ${nm} — sa assistant inbox mo na lang natin pag-usapan 🙂`)};
   // remind me at …
   const rm = /\b(remind|paalala(han)?|i ?remind)\s+(mo\s+)?(ako|me)\b/.test(l) && calWhen(aicWhenText(raw));
   if(rm && rm.at && !rm.now){ if(rm.past) return {text:L('That time has already passed — what time instead?', 'Lumipas na ang oras na iyan — anong oras na lang?')};
@@ -53185,6 +53188,7 @@ async function aicAnswerQ(agent, text, asker, chat){ const raw = aicNorm(text), 
     const last = active[0]; if(last && aicCanUse(agent)){ try{ await aicRpc('cc_aic_control', {p_id:last.id, p_action:'modify', p_data:{notify:'each'}}); }catch(e){}
       return {text:L(`Will do! I’ll message you as soon as there’s a new reply or submission on “${last.title}”.`, `Sure po! Ime-message kita agad kapag may bagong reply o submission sa “${last.title}”.`)}; }
     return {text:L(`Noted — there’s nothing pending for me to watch right now. ${E.cy ? '' : `Evaluations open on ${peDayYmd(peCfg().firstOpen)}.`}`, `Noted — wala pa akong pending na mino-monitor ngayon. ${E.cy ? '' : `Magbubukas ang evaluations sa ${peDayYmd(peCfg().firstOpen)}.`}`)}; }
+  { const S = await aicSocial(agent, raw, l, asker, chat, {lang, L, sc, who, E, inScope, clientChat, nm, o}); if(S) return S; }
   // when was the last follow-up / next reminder
   if(/\b(kailan|when)\b.*\b(follow|remind|message|na-follow|nag-follow)\w*|\b(last|latest) (follow ?up|reminder)|next reminder|susunod na reminder\b/.test(l)){
     if(!tgs.length) return {text:L(`I haven’t followed up anyone for ${who} yet — nothing is pending on my side.`, `Wala pa akong fina-follow up para sa ${who} — walang pending sa side ko.`)};
@@ -53232,15 +53236,17 @@ async function aicAnswerQ(agent, text, asker, chat){ const raw = aicNorm(text), 
   const facts = {asker:pname(asker), assistant:aicAgentName(agent), scope:who, today:manilaDate(), evaluation:E.cy ? {cycle:E.cy.label, selfPending:E.self.length, assessPending:E.assess.length, forHR:E.hr.length, released:E.released.length} : {firstOpens:peCfg().firstOpen},
     overdue:aicTaskState(sc.team || undefined).length, myOpenFollowUps:tgs.map(t=>({person:pname(t.k), status:t.status, lastSent:t.lastSent, reply:t.response?.text||null})).slice(0, 12),
     upcomingMeetings:mtList().filter(x=>x.status!=='cancelled' && Date.parse(x.start) > Date.now() && ((x.participants||[]).includes(asker) || x.organizer===asker)).slice(0, 5).map(x=>({title:x.title, start:x.start}))};
-  if(aicLive() && typeof aiChat==='function'){ try{ const r = await Promise.race([aiChat(`You are ${aicAgentName(agent)}, an AI assistant inside Cross Core Ops Suite answering ${pname(asker)} in a work chat. Answer the question directly using ONLY the JSON facts. If the facts don't contain the answer, say exactly what you don't have and offer to ask the responsible person. ${lang==='en' ? 'English' : 'Natural Gen Z Taglish'}, friendly and professional, 1–3 sentences, no grades or scores.`, `FACTS: ${JSON.stringify(facts)}\nQUESTION: ${text}`), new Promise(ok=>setTimeout(()=>ok(null), 12000))]);
+  if(clientChat){ facts.evaluation = undefined; facts.myOpenFollowUps = undefined; facts.overdue = undefined; facts.client = aicClientFacts(clientChat); } else { try{ Object.assign(facts, aicIntelFacts(agent, asker)); }catch(e){} }
+  if(aicLive() && typeof aiChat==='function'){ try{ const r = await Promise.race([aiChat(`You are ${aicAgentName(agent)}, an AI assistant inside Cross Core Ops Suite talking with ${pname(asker)} in a work chat${clientChat ? ' that the client can also read (keep it client-safe: no internal HR, evaluation or pay topics)' : ''}. Reply to whatever they said — a question, an instruction, small talk or a request for writing help — naturally and helpfully, like a friendly coworker. Any statement about people, work, numbers or dates must come ONLY from the JSON facts; if the facts don't contain it, say exactly what you don't have and offer to ask the responsible person. Never invent records. ${lang==='en' ? 'English' : 'Natural Gen Z Taglish'}, friendly and professional, 1–3 sentences (longer only for a requested draft), no grades or scores.`, `FACTS: ${JSON.stringify(facts)}\nQUESTION: ${text}`), new Promise(ok=>setTimeout(()=>ok(null), 12000))]);
       if(r?.text) return {text:String(r.text).trim(), act:'checking records', ai:true}; }catch(e){} }
+  if(!aicIsQuestion(raw.replace(/^@[\w'’ .-]*?(assistant|cora|jose)\b/i, '').trim())) return {text:L(`Got it, ${nm} 👍 Noted. Want me to set a reminder or follow up on it for you?`, `Got it, ${nm} 👍 Noted ko yan. Gusto mo bang i-remind kita o i-follow up ko ito para sa’yo?`)};
   return {text:L(`I don’t have that in Ops Suite yet. ${sc.pm ? `Want me to ask ${first(sc.pm)}?` : 'Want me to ask the responsible person?'} I can tell you about evaluations, deliverables, follow-ups, meetings and last week’s numbers.`, `Wala pa akong record niyan sa Ops Suite. ${sc.pm ? `Gusto mo bang tanungin ko si ${first(sc.pm)}?` : 'Gusto mo bang tanungin ko ang responsible person?'} Kaya kong sagutin ang evaluations, deliverables, follow-ups, meetings at numbers last week.`)}; }
-async function aicConverse(m, forced){ const c = CHATS.find(x=>x.id===m.chat); if(!c) return; const text = String(m.text||'').replace(/(^|\s)@[\w'’ -]*?(assistant|cora)\b/ig, ' ').trim();
-  const own = c.ai && c.kind==='dm'; const R = forced ? [forced] : aicResponders(m, text); const lang = aicLang(text)==='en' ? 'en' : 'taglish';
+async function aicConverse(m, forced, o={}){ const c = CHATS.find(x=>x.id===m.chat); if(!c) return; const text = aicStrip(m.text) || String(m.text||'').trim();
+  const own = c.ai && c.kind==='dm'; const R = forced ? [forced] : o.agents?.length ? o.agents : aicResponders(m, text); const lang = aicLangX(text);
   for(const agent of R.slice(0, 4)){ const id = 'M-aicq-' + m.id.replace(/[^A-Za-z0-9_-]/g, '') + '-' + agent.replace(/[^A-Za-z0-9_-]/g, ''); if(MESSAGES.some(x=>x.id===id)) continue;
     aicTyping(m.chat, agent, true, 'checking records');
-    try{ const a = await aicAnswerQ(agent, text, m.by, m.chat); if(!a?.text) continue; if(a.act) aicTyping(m.chat, agent, true, a.act);
-      const body = a.ai ? a.text : await aicPhrase(agent, a.text, a.text, lang);
+    try{ const a = await aicAnswerQ(agent, text, m.by, m.chat, {own, addressed:!!(forced || o.agents)}); if(!a?.text) continue; if(a.act) aicTyping(m.chat, agent, true, a.act);
+      const body = a.ai || a.raw ? a.text : await aicPhrase(agent, a.text, a.text, lang);
       await aicPause(Math.min(1200, 400 + body.length*3));
       const final = (own ? '' : (R.length > 1 || m.by!==aicAgentOwner(agent) ? `@${pname(m.by)} ` : '')) + body;
       if(own || !aicLive()){ if(!MESSAGES.some(x=>x.id===id)){ MESSAGES.push({id, chat:m.chat, by:'asst:' + agent, kind:'assistant', text:final.slice(0, 3800), at:aicIso(), files:[], mentions:own ? [] : [m.by], replyTo:m.id, asker:m.by, aicGc:!own}); AIC.seen.add(id); recordChange(); } }
@@ -53254,16 +53260,369 @@ const aicConvChat = c => c && (c.id===AIC_GC || (typeof opsChat==='function' && 
     try{ if(SYNC.ready && PEOPLE[PERSON] && aicCan() && AIC.seeded){ AIC.convSeen = AIC.convSeen || new Set();
       MESSAGES.filter(m=>m.by===PERSON && m.text && !AIC.convSeen.has(m.id) && Date.now() - Date.parse(m.at||0) < 90e3).forEach(m=>{ AIC.convSeen.add(m.id);
         const c = CHATS.find(x=>x.id===m.chat); if(!c) return; const t = String(m.text).trim();
+        const handled = aicHandled(m);
+        // a personal thread with an assistant: it always answers (Jose's own engine gets the first go in his thread)
+        if(c.ai && c.kind==='dm'){ const ag = String(c.agent||''); if(!ag.startsWith('asst:')) return; const isJose = typeof JOSE_KEY!=='undefined' && ag===JOSE_KEY;
+          if((c.members||[]).length > 1 && !(aicAsksAI(t) || AIC_GREET.test(t))) return;   // a shared follow-up thread: statements are replies to the follow-up, not chat
+          const quick = aicFindIntent(t) || aicRadarIntent(t) || (AIC.radarOffer?.[m.chat] && AIC_YES.test(t));
+          setTimeout(()=>{ if(!MESSAGES.some(x=>x.chat===m.chat && x.by!==PERSON && Date.parse(x.at) >= Date.parse(m.at)) && !AIC.busySet?.has(m.id) && !(isJose && JM?.busy?.has?.(m.id))) aicConverse(m, ag.replace(/^asst:/, '')); }, quick ? 1500 : isJose ? 9000 : 6000); return; }
+        // spoken to by name or tag, in any chat (client GCs included): that assistant answers, whatever the message is
+        const addr = aicAddressed(m, c);
+        if(addr.length){ const talk = aicIsTalk(aicStrip(t), c, true); const josey = addr.includes('pa-coo') && typeof joseChatOk==='function' && (()=>{ try{ return joseChatOk(c); }catch(e){ return false; } })();
+          const quick = aicFindIntent(aicStrip(t)) || aicRadarIntent(aicStrip(t));
+          setTimeout(()=>{ if(!aicHandled(m)) aicConverse(m, null, {agents:addr}); }, quick ? 1200 : talk ? (josey ? 9000 : 1200) : 9000); return; }
+        { const of = AIC.radarOffer?.[m.chat]; if(of && of.by===m.by && AIC_YES.test(t) && Date.now() - of.at < 45*60e3){ setTimeout(()=>aicConverse(m, of.agent), 900); return; } }
         if(AIC_SILENT.test(t)) return;
-        const handled = MESSAGES.some(x=>x.replyTo===m.id || x.id===aicReplyId(m.id) || x.id===joseReplyId?.(m.id)) || AIC.busySet?.has(m.id);
-        const ownThread = c.ai && c.kind==='dm' && (c.members||[]).length===1;
-        if(ownThread){ const ag = String(c.agent||''); if(!ag.startsWith('asst:') || ag===JOSE_KEY) return;
-          setTimeout(()=>{ if(!MESSAGES.some(x=>x.chat===m.chat && x.by!==PERSON && Date.parse(x.at) >= Date.parse(m.at)) && !AIC.busySet?.has(m.id)) aicConverse(m, ag.replace(/^asst:/, '')); }, 6000); return; }
         if(!aicConvChat(c)) return;
+        if(aicFindIntent(t) || aicRadarIntent(t)){ if(!handled) setTimeout(()=>{ if(!aicHandled(m)) aicConverse(m); }, 1200); return; }
         const P = aicParse(t, {chat:c}); if(P && ['evalcheck','askupdate'].includes(P.kind)) return;   // those flows answer themselves
         if(handled) return;
         if(AIC_Q.test(t) || P) setTimeout(()=>{ if(!MESSAGES.some(x=>x.replyTo===m.id || x.id===aicReplyId(m.id) || x.id===(typeof joseReplyId==='function' ? joseReplyId(m.id) : '')) && !AIC.busySet?.has(m.id)) aicConverse(m); }, 1200); }); } }catch(e){ console.warn('aic conv', e); }
     return r; }; }
+
+/* ---------- 18. talking with an assistant: anything said to it gets an answer ---------- */
+const AIC_INTERNAL = /\b(evaluations?|assessments?|self[- ]?eval|grades?|scores?|marka|hr|salary|sahod|payroll|memo|disciplin\w*)\b/i;
+const AIC_TL2 = /\b(salamat|po|opo|ako|ikaw|mo|ko|naman|ba|ng|sa|yung|lang|kasi|mamaya|bukas|ngayon|kumusta|kamusta|musta|pwede|paki\w*|ano|sino|ilan|bakit|kailan|wala|meron|may|tayo|natin|kayo|sila|nila)\b/i;
+const aicLangX = t => aicLang(t)==='en' && !AIC_TL2.test(String(t||'').replace(/(^|\s)@[\w'’ -]*?(assistant|cora)\b/ig, ' ')) ? 'en' : 'taglish';
+const aicIsQuestion = t => /\?/.test(t) || /\bba\b/i.test(t) || /^(sino|ilan|ano|anong|kailan|bakit|paano|saan|nasaan|kumusta|kamusta|how|what|who|when|why|where|which|is|are|do|does|did|can|could|would|will|should)\b/i.test(String(t).trim());
+const AIC_GREET = /^(hi+|hello+|helo|hey+|yo|hoy|uy|good (morning|afternoon|evening|day)|magandang (umaga|hapon|gabi|araw)|gm|morning|musta|kumusta|kamusta|sup)\b/i;
+const AIC_DO = /\b(paki\w*|please|follow ?up|i ?follow|remind (sila|them|si|kay|kina|her|him)|i ?remind (sila|si|kay)|tanungin|ask (her|him|them|\w+ to)|sabihin|sabihan (mo )?(si|sila|kay)|i ?message|message (si|kay|sila)|schedule|i ?schedule|book|cancel|gawan|create|assign|ipadala|send|i ?send|announce|post (sa|in|it)|i ?post|ituloy|itigil|pause|resume|isama|idagdag)\b/i;
+function aicStrip(t){ return String(t||'').replace(/(^|\s)@[\w'’ -]*?(assistant|cora)\b/ig, ' ').replace(/(^|\s)@jose\b/ig, ' ')
+  .replace(/^\s*(hi |hello |hey |uy |hoy )?(jose|cora|coo (ai )?assistant|[\w]+['’]s (assistant|ai))\s*[,:!-]\s*/i, (m0, g)=>g ? g : '').replace(/\s*,\s*(jose|cora)\s*([?!.]*)\s*$/i, '$2').replace(/\s+/g, ' ').trim(); }
+// the assistants a message speaks to: an @tag, or a name used to call them ("Jose, …", "Cora …", "… , Jose?", "Tricia's assistant, …")
+function aicAddressed(m, c){ const t = String(m.text||''); const out = [];
+  try{ if(c?.kind!=='dm' || !c?.ai){ const ag = aicMentionAgent(m); if(ag) out.push(ag); } }catch(e){}
+  if(typeof JOSE_RE!=='undefined' && JOSE_RE.test(t)) out.push('pa-coo');
+  const w = t.replace(/^@/, '').split(/\s+/); const head = w.slice(0, 4).join(' '), tail = w.slice(-3).join(' ');
+  const voc = s => aicAgentsNamed(s); const lead = /^\s*(hi |hello |hey |uy |hoy |good morning |good afternoon )?(jose|cora|coo (ai )?assistant|[\w]+['’]s (assistant|ai))\b/i.test(t.replace(/^@/, ''));
+  if(lead) out.push(...voc(head)); if(/,\s*(jose|cora)\s*[?!.]*\s*$/i.test(t)) out.push(...voc(tail));
+  return uniq(out).filter(a=>a==='cora' || a==='pa-coo' || pmAssistants().some(x=>x.id===a)); }
+// conversation (answer it) vs an instruction (the command engine does it)
+function aicIsTalk(text, c, addressed){ if(aicFindIntent(text) || aicRadarIntent(text) || AIC_YES.test(String(text||'').trim())) return true; if(c?.kind==='client' && AIC_INTERNAL.test(text)) return true; let P = null; try{ P = aicParse(text, {chat:c}); }catch(e){} if(!P) return true;
+  if(P.kind==='control') return P.action==='ack';
+  if(addressed && c?.id!==AIC_GC && ['delegate','askupdate'].includes(P.kind) && !AIC_DO.test(text)) return true;   // asked straight to one assistant outside the evaluation GC: it answers itself
+  if(['delegate','askupdate','evalcheck'].includes(P.kind)) return !AIC_DO.test(text) && /^\W*(salamat|thanks?|thank you|ty|hi+|hello+|hey+|good (morning|afternoon|evening))\b/i.test(text);   // those flows answer themselves; only pure thanks / greetings are chat
+  return false; }
+function aicHandled(m){ const k = String(m.id).replace(/[^A-Za-z0-9_-]/g, '');
+  return MESSAGES.some(x=>x.replyTo===m.id || x.id===aicReplyId(m.id) || (typeof joseReplyId==='function' && x.id===joseReplyId(m.id)) || String(x.id).startsWith('M-aicq-' + k + '-') || String(x.id).startsWith('M-aicg-q' + k + '-'))
+    || !!AIC.busySet?.has(m.id) || !!(typeof JM!=='undefined' && JM?.busy?.has?.(m.id)); }
+// a tagged assistant never runs small talk through the command engine, and a command nobody could run still gets an answer
+{ const _am = aicAnswerMessage; aicAnswerMessage = async function(m, agent){ const c = CHATS.find(x=>x.id===m.chat);
+    if(!(c?.ai && c.kind==='dm') && aicAddressed(m, c).includes(agent) && aicIsTalk(aicStrip(m.text), c, true)) return false;   // (client GCs: internal topics never reach the command engine — see aicIsTalk)
+    if(c?.ai && c.kind==='dm' && aicIsTalk(aicStrip(m.text), c) && !aicParse(aicStrip(m.text), {chat:c})) return false;
+    const r = await _am.apply(this, arguments); if(r===false){ AIC.busySet?.delete(m.id); setTimeout(()=>{ if(!aicHandled(m)) aicConverse(m, agent); }, 50); } return r; }; }
+function aicClientFacts(cid){ const cl = CLIENTS.find(x=>x.id===cid); const tm = (cl?.team||[]).filter(k=>activePeople().includes(k)); let o = 0, d = 0, r = 0, w = 0; const late = [];
+  tm.forEach(k=>{ try{ const it = paItems(cid, k); o += it.overdue.length; d += it.dueToday.length; r += it.revisions.length; w += it.waiting.length; if(it.overdue.length) late.push([k, it.overdue.length]); }catch(e){} });
+  const done7 = TASKS.filter(t=>t.client===cid && (t.history||[]).some(h=>/approved|posted|published|completed/i.test(h.act||'') && Date.now() - Date.parse(h.at) < 7*864e5)).length;
+  return {client:cname(cid), dueToday:d, waitingApproval:w, inRevision:r, overdue:o, overdueBy:late.map(([k, n])=>`${first(k)} (${n})`), approvedOrPostedLast7Days:done7}; }
+/* small talk, greetings, thanks, "what can you do", drafting help, the day's plan, a client's deliverables — all from the records */
+async function aicSocial(agent, raw, l, asker, chat, X){ const {L, sc, who, E, inScope, clientChat, nm, lang} = X; const words = raw.split(/\s+/).filter(Boolean).length;
+  const workish = /\b(team|teams|va|vas|evaluations?|eval|assessments?|deliverables?|tasks?|overdue|status|report|clients?|follow|reminders?|meetings?|pending|submit\w*|performance|week|numbers|leads?|plano|plan|agenda|schedule|draft)\b/.test(l);
+  const dk = d => typeof dayKey==='function' ? dayKey(d) : manilaDate(new Date(d)); const today = manilaDate();
+  const meIn = x => (x.participants||[]).includes(asker) || x.organizer===asker;
+  const snap = () => { if(clientChat){ const F = aicClientFacts(clientChat); return [L(`${F.dueToday} due today`, `${F.dueToday} due ngayon`), L(`${F.waitingApproval} waiting for approval`, `${F.waitingApproval} naghihintay ng approval`), F.overdue ? L(`${F.overdue} overdue`, `${F.overdue} overdue`) : L('nothing overdue', 'walang overdue')]; }
+    const b = []; if(E.cy){ const n = E.self.filter(s=>inScope(s.person)).length + E.assess.filter(s=>inScope(s.person) || s.evaluator===sc.pm).length; if(n) b.push(L(`${n} evaluation${n===1?'':'s'} pending`, `${n} pending na evaluation`)); }
+    const od = aicTaskState(sc.team || undefined).length; b.push(od ? L(`${od} overdue deliverable${od===1?'':'s'}`, `${od} overdue na deliverable`) : L('no overdue deliverables', 'walang overdue na deliverable'));
+    let mt = []; try{ mt = mtList().filter(x=>x.status!=='cancelled' && dk(x.start)===today && Date.parse(x.start) > Date.now() && meIn(x)); }catch(e){} if(mt.length) b.push(L(`${mt.length} meeting${mt.length===1?'':'s'} later (${mtTime(mt[0].start)})`, `${mt.length} meeting mamaya (${mtTime(mt[0].start)})`));
+    return b; };
+  const scopeName = clientChat ? cname(clientChat) : who;
+  // thanks
+  if(/\b(salamat|thanks?|thank you|ty|tysm|appreciate (it|you|this))\b/.test(l) && words <= 14 && !/\?/.test(raw) && !AIC_DO.test(raw.replace(/\b(salamat|thanks?|thank you)\b.*/i, '')))
+    return {text:L(`You’re welcome, ${nm}! 🙌 Just tag me if you need anything else.`, `Walang anuman, ${nm}! 🙌 I-tag mo lang ako kung may kailangan ka pa.`), raw:true};
+  // how are you
+  if(/\b(kumusta|kamusta|musta) (ka|ka na|ka naman|po kayo|kayo|ang araw mo|araw mo|ka today|ka ngayon)\b|\bhow are you|how('?s| is) (it going|your day)|\bok(ay)? ka lang\b/.test(l) && !/\b(team|status|deliverables?|evaluations?|clients?)\b/.test(l))
+    return {text:L(`Doing great, thanks for asking ${nm}! 😊 No coffee needed on my side lol. Quick look at ${scopeName}: ${snap().join(', ')}. Anything you want me to check?`, `Okay naman ako, thanks sa pag-ask ${nm}! 😊 AI lang ako kaya walang pagod hehe. Quick look sa ${scopeName}: ${snap().join(', ')}. May gusto ka bang ipa-check?`), raw:true, act:'checking records'};
+  // greeting
+  if(AIC_GREET.test(l) && !workish && words <= 8)
+    return {text:L(`Hi ${nm}! 👋 Quick snapshot for ${scopeName}: ${snap().join(', ')}. What can I do for you?`, `Hi ${nm}! 👋 Quick update sa ${scopeName}: ${snap().join(', ')}. Ano’ng maitutulong ko?`), raw:true, act:'checking records'};
+  // what can you do
+  if(/\b(ano(ng)? (ang )?(kaya|pwede|magagawa|maitutulong) mo(ng)?( gawin)?|anong kaya mo|what can you do|how can you help|paano ka (gamitin|makakatulong)|what do you do|ano trabaho mo|help me\b|tulungan mo ako\b(?!.*\b(draft|gumawa|isulat|sumulat|message|mensahe))|commands?)\b/.test(l))
+    return {text:L(`Here’s what I can do for ${scopeName}:\n• Answer from the records — evaluations, deliverables, overdue items, follow-ups, meetings, last week’s numbers\n• Follow people up and report back (“follow up the team about …”)\n• Watch the portal and tell you when someone submits (“update me when they submit”)\n• Reminders (“remind me at 3 PM to …”)\n• Schedule meetings and create tasks\n• Draft messages and announcements for you to review\nJust ask in plain words 🙂`,
+      `Eto yung kaya kong gawin para sa ${scopeName}:\n• Sumagot mula sa records — evaluations, deliverables, overdue, follow-ups, meetings, numbers last week\n• Mag-follow up sa tao at mag-report back (“i-follow up mo ang team about …”)\n• Bantayan ang portal at sabihan ka pag may nag-submit (“balitaan mo ako pag nag-submit sila”)\n• Reminders (“remind mo ako mamayang 3 PM …”)\n• Mag-schedule ng meetings at gumawa ng tasks\n• Mag-draft ng messages at announcements na ire-review mo\nSabihin mo lang in plain words 🙂`), raw:true};
+  // draft a message
+  if(/\b(draft|i-?draft|idraft|mag-?draft|compose|isulat|sumulat|i-?sulat|gawan mo (ako )?ng (message|mensahe|announcement|email|post|caption|reminder)|gumawa (ka )?ng (message|mensahe|announcement|email)|write (me )?(a|an) (message|announcement|email|reminder|note|post))\b/.test(l)){
+    const team = /\b(team|vas?|lahat|everyone|all)\b/.test(l); const topic = (raw.match(/\b(?:about|tungkol sa|regarding|re:?|para sa)\s+(.+?)[.?!]*$/i)||[])[1] || '';
+    const ev = /\b(evaluation|self[- ]?eval|assessment)\b/.test(l), dl = /\b(deliverables?|overdue|deadline|tasks?|late)\b/.test(l), mtg = /\b(meeting|call|huddle)\b/.test(l);
+    const greet = team ? L('Hi team! 👋', 'Hi team! 👋') : L('Hi! 👋', 'Hi! 👋'); let d;
+    if(aicLive() && typeof aiChat==='function'){ try{ const facts = clientChat ? aicClientFacts(clientChat) : {scope:who, evaluation:E.cy ? {cycle:E.cy.label, selfPending:E.self.filter(s=>inScope(s.person)).length} : {firstOpens:peCfg().firstOpen}, overdue:aicTaskState(sc.team || undefined).length};
+        const r = await Promise.race([aiChat(`Write a short chat message that ${pname(asker)} can send${team ? ' to their team' : ''}. Use ONLY the JSON facts for any numbers or dates; never invent. ${lang==='en' ? 'English' : 'Natural Gen Z Taglish, polite (po)'}. Return only the message text.`, `FACTS: ${JSON.stringify(facts)}\nREQUEST: ${raw}`), new Promise(ok=>setTimeout(()=>ok(null), 12000))]); if(r?.text) d = String(r.text).trim().replace(/^["“]|["”]$/g, ''); }catch(e){} }
+    if(!d){ if(ev) d = E.cy ? L(`${greet} Friendly reminder that the ${E.cy.label} evaluation is open. If you haven’t submitted your self-evaluation yet, please finish it in the portal (Performance Evaluation) before the deadline. Message me if you get stuck. Thank you! 🙏`, `${greet} Paalala lang po na open na ang ${E.cy.label} evaluation. Kung hindi pa kayo nakakapag-submit ng self-evaluation, pakitapos po sa portal (Performance Evaluation) bago ang deadline. Message n’yo lang ako kung may tanong. Salamat po! 🙏`)
+        : L(`${greet} Heads up — our quarterly performance evaluation opens on ${peDayYmd(peCfg().firstOpen)}. You’ll get a notification when your self-evaluation is ready. Thank you! 🙏`, `${greet} Heads up po — magbubukas ang quarterly performance evaluation natin sa ${peDayYmd(peCfg().firstOpen)}. Makaka-receive kayo ng notification kapag ready na ang self-evaluation ninyo. Salamat po! 🙏`);
+      else if(dl){ const od = clientChat ? aicClientFacts(clientChat).overdue : aicTaskState(sc.team || undefined).length; d = L(`${greet} Quick check on deliverables — ${od ? `we have ${od} overdue item${od===1?'':'s'} right now` : 'we’re all caught up, nice work'}. Please update the status in the portal and let me know if anything is blocking you. Thank you! 🙏`, `${greet} Quick check lang po sa deliverables — ${od ? `may ${od} tayong overdue ngayon` : 'wala tayong overdue, nice work'}. Pakiupdate po ang status sa portal at sabihan n’yo ako kung may blocker. Salamat po! 🙏`); }
+      else if(mtg) d = L(`${greet} Let’s have a quick meeting${topic ? ` about ${topic}` : ''}. I’ll send the invite with the time and link. Please confirm when you see it. Thank you!`, `${greet} Magkaroon tayo ng quick meeting${topic ? ` tungkol sa ${topic}` : ''}. Ise-send ko ang invite with time at link. Paki-confirm po pag nakita n’yo. Salamat!`);
+      else if(topic && !/\b(team|message|mensahe)\b/i.test(topic)) d = L(`${greet} Quick update about ${topic}: [add the details here]. Let me know if you have questions. Thank you! 🙏`, `${greet} Quick update po tungkol sa ${topic}: [ilagay dito ang details]. Sabihan n’yo lang ako kung may tanong. Salamat po! 🙏`);
+      else d = L(`${greet} Quick check-in — how’s your workload this week? If you have blockers or need help with anything, just message me. Thank you! 🙏`, `${greet} Quick check-in lang po — kumusta ang workload ninyo this week? Kung may blockers o kailangan ng tulong, message n’yo lang ako. Salamat po! 🙏`); }
+    return {text:L(`Here’s a draft you can use:\n\n“${d}”\n\nWant me to post it${team ? ' in the team GC' : ''}, or change anything?`, `Eto yung draft na pwede mong gamitin:\n\n“${d}”\n\nGusto mo bang i-post ko na${team ? ' sa team GC' : ''}, o may babaguhin ka?`), raw:true, act:'drafting a message'}; }
+  // plan / agenda for today or tomorrow
+  if(/\b(plano|plan|plans|agenda|schedule|sched|gagawin|lakad|naka-?schedule|calendar|meron ba tayo|may meeting ba)\b/.test(l) && /\b(bukas|tomorrow|today|ngayon|ngayong araw|mamaya|tonight)\b/.test(l)){
+    const tmr = /\b(bukas|tomorrow)\b/.test(l); const day = tmr ? manilaDate(new Date(Date.now() + 864e5)) : today; const done = ['Approved','Completed','Posted','Published','Scheduled'];
+    let mts = []; try{ mts = mtList().filter(x=>x.status!=='cancelled' && dk(x.start)===day && meIn(x)); }catch(e){}
+    const due = TASKS.filter(t=>t.due && dk(t.due)===day && !done.includes(t.status) && (clientChat ? t.client===clientChat : (!sc.team || sc.team.includes(t.assignee))) && activePeople().includes(t.assignee));
+    const rms = (typeof REMINDERS!=='undefined' ? REMINDERS : []).filter(r=>!r.done && (r.to===asker || r.owner===asker) && r.due && dk(r.due)===day);
+    const od = clientChat ? aicClientFacts(clientChat).overdue : aicTaskState(sc.team || undefined).length; const evDay = !E.cy && peCfg().firstOpen===day;
+    const D = L(tmr ? 'Tomorrow' : 'Today', tmr ? 'Bukas' : 'Ngayon');
+    const mtTxt = mts.length ? mts.slice(0, 4).map(x=>`${mtTime(x.start)} ${x.title}`).join('; ') : L('no meetings', 'walang meeting');
+    const byA = {}; due.forEach(t=>{ byA[t.assignee] = (byA[t.assignee]||0) + 1; });
+    return {text:L(`${D} (${mtDate(day + 'T12:00:00+08:00')}) for ${scopeName}: ${mtTxt}; ${due.length} deliverable${due.length===1?'':'s'} due${due.length ? ' (' + Object.entries(byA).slice(0, 5).map(([k, n])=>`${first(k)} ${n}`).join(', ') + ')' : ''}${rms.length ? `; reminders: ${rms.slice(0, 3).map(r=>`${mtTime(r.due)} ${r.text}`).join('; ')}` : ''}${evDay ? '; the quarterly evaluation opens' : ''}.${od ? ` Plus ${od} overdue to catch up on — I’d clear those first.` : due.length ? ' Focus: the deliverables due.' : ' Light day — good time to get ahead.'}`,
+      `${D} (${mtDate(day + 'T12:00:00+08:00')}) para sa ${scopeName}: ${mtTxt}; ${due.length} na deliverable ang due${due.length ? ' (' + Object.entries(byA).slice(0, 5).map(([k, n])=>`${first(k)} ${n}`).join(', ') + ')' : ''}${rms.length ? `; reminders: ${rms.slice(0, 3).map(r=>`${mtTime(r.due)} ${r.text}`).join('; ')}` : ''}${evDay ? '; magbubukas ang quarterly evaluation' : ''}.${od ? ` Plus ${od} na overdue — unahin natin yun.` : due.length ? ' Focus: yung mga due na deliverables.' : ' Chill day — good time para mag-advance.'}`), act:'checking the calendar'}; }
+  // in a client's GC: that client's deliverables
+  if(clientChat && /\b(status|deliverables?|tasks?|update|ano na|kumusta|kamusta|progress|overdue|pending|due|approval|revisions?|dito|here)\b/.test(l)){ const F = aicClientFacts(clientChat);
+    return {text:L(`${F.client} deliverables right now: ${F.dueToday} due today, ${F.waitingApproval} waiting for approval, ${F.inRevision} in revision, ${F.overdue} overdue${F.overdueBy.length ? ' (' + F.overdueBy.join(', ') + ')' : ''}. ${F.approvedOrPostedLast7Days} approved/posted in the last 7 days.`,
+      `${F.client} deliverables as of now: ${F.dueToday} due ngayon, ${F.waitingApproval} naghihintay ng approval, ${F.inRevision} for revision, ${F.overdue} overdue${F.overdueBy.length ? ' (' + F.overdueBy.join(', ') + ')' : ''}. ${F.approvedOrPostedLast7Days} ang na-approve/na-post sa last 7 days.`), act:'checking deliverables'}; }
+  return null; }
+// a client can read its GC: Jose never runs internal HR/evaluation questions there either (section 18 answers “that’s internal” instead)
+if(typeof joseAnswer==='function'){ const _j3 = joseAnswer; joseAnswer = async function(m){ const c = CHATS.find(x=>x.id===m?.chat); if(c?.kind==='client' && AIC_INTERNAL.test(String(m?.text||''))) return; return _j3.apply(this, arguments); }; }
+
+/* ---------- 19. Hyper AI: every assistant reads its scope's records (PM reports, performance and lead-gen reports, VA scorecards and EODs, files, links, past decisions),
+   pulls in the other assistants that own the data, asks the real person when something is missing, and keeps an eye on what needs attention.
+   Everything runs on the asker's own device, so an assistant only ever sees what the asker is already allowed to see. ---------- */
+const AIC_FIND = /\b(reports?|eods?|end[- ]of[- ]day|scorecards?|files?|documents?|docs?|attachments?|links?|urls?|folders?|sops?|decks?|spreadsheets?|sheets?|kopya|copies|copy of|resources?|drive)\b/i;
+const AIC_FIND_V = /\?|\b(give|send|share|show|pull|get|find|look ?for|hanap\w*|pakita\w*|ipakita|ibigay|bigay\w*|kunin|kuha\w*|ipasa|patingin|pahingi|hingi\w*|nasaan|saan|where|latest|recent|meron ba|may\b.*\bba|can i see|can you|could you|i need|kailangan ko|need ko|asan|nasan|open)\b/i;
+const AIC_FIND_NOT = /\b(follow ?up|remind|paalala|tanungin|kamustahin|ask (her|him|them|si|kay)|gawa(n|in)? (ka |mo )?(ng|nang)|create|make|draft|write|sumulat|isulat|i ?draft|schedule|cancel|i ?post|announce)\b/i;
+const AIC_CONVO = /\b(napag-?usapan|pinag-?usapan|usapan|conversations?|discussions?|discussed|decided|decisions?|desisyon|napagkasunduan|agreed|commitments?|sinabi ni|said about|what did .* say|ano sinabi)\b/i;
+const AIC_RADAR = /\b(needs? (my )?attention|kailangan ng attention|anything i should know|what should i (know|follow up|look at)|ano(ng)? (dapat|kailangan) ko(ng)? (malaman|i ?follow ?up|asikasuhin|tingnan|bantayan)|ops radar|radar|brief me|briefing|anong problema|any (issues|problems|red flags)|may problema ba|red flags?|what('?s| is) (urgent|on fire|slipping)|ano ang urgent|ano(ng)? pending (sa|ng) (lahat|buong|company))\b/i;
+const AIC_MONEY = /\b(payroll|payslips?|salary|salaries|sahod|pay ?rates?|rates?|invoices?|billing|finance|financial|bank|tax(es)?|bir|sss|philhealth|pag-?ibig)\b/i;
+const AIC_FIND_SELF = /^\W*(i'?ll|i will|i'?m|i am|we'?ll|we will|here('?s| is| are)|heto|eto|ito na|attached|sending|sent|ise-?send ko|isesend ko|ipapasa ko|i-?send ko|send ko na|done|tapos na|ok na|uploaded|na-?upload)\b/i;
+function aicFindIntent(t){ const l = String(t||'').toLowerCase(); if(AIC_FIND_SELF.test(l)) return false; return (AIC_FIND.test(l) && AIC_FIND_V.test(l) && !AIC_FIND_NOT.test(l)) || (AIC_CONVO.test(l) && AIC_FIND_V.test(l) && !AIC_FIND_NOT.test(l)); }
+const aicRadarIntent = t => AIC_RADAR.test(String(t||'')) && !AIC_FIND_NOT.test(String(t||''));
+const aicLeadFor = k => k===cooKey() ? 'pa-coo' : aicMyAgent(k);
+const aicSeesAll = (k=PERSON) => aicIsExec(k) || PEOPLE[k]?.role==='hr';
+/* the assistant that owns a subject's records */
+function aicOwnerOf(s){ const pmA = k => paForPM(k)?.id || null;
+  if(s.kind==='pm') return pmA(s.k) || (s.k===cooKey() ? 'pa-coo' : 'cora');
+  if(s.kind==='team') return pmA(s.pm) || 'cora';
+  if(s.kind==='va'){ const c = CLIENTS.find(c=>!isEnded(c) && (c.team||[]).includes(s.k) && pmsOf(c.id).some(k=>paForPM(k))); return c ? pmA(pmsOf(c.id).find(k=>paForPM(k))) : 'cora'; }
+  if(s.kind==='client'){ const pm = pmsOf(s.id).find(k=>paForPM(k)); return pm ? pmA(pm) : 'cora'; }
+  return 'cora'; }
+/* who / what the message is about */
+function aicSubjects(raw, asker, chat){ const l = raw.toLowerCase(); const al = aicAliases(); const out = []; const add = s => { if(!out.some(x=>JSON.stringify(x)===JSON.stringify(s))) out.push(s); };
+  const CH = CHATS.find(x=>x.id===chat); if(CH?.kind==='client' && CH.client) return [{kind:'client', id:CH.client}];
+  const named = aicNamedIn(l).filter(k=>!isAssistantKey(k) && PEOPLE[k] && PEOPLE[k].role!=='client');
+  named.forEach(k=>{ const toks = al[k] || []; const re = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if(toks.some(t=>new RegExp(`\\b${re(t)}'?s (ai|assistant)\\b|\\b(ai|assistant) (ni|of) ${re(t)}\\b`).test(l)) && !toks.some(t=>new RegExp(`\\b${re(t)}'?s (vas?|team|people|staff|virtual)`).test(l))) return;
+    const teamOf = toks.some(t=>new RegExp(`\\b${re(t)}'?s\\s+(vas?|team|virtual assistants?|people|staff|members)\\b|\\b(vas?|team|mga vas?|virtual assistants?|members)\\s+(ni|of|nina|under)\\s+${re(t)}\\b|\\bteam\\s+${re(t)}\\b`).test(l));
+    const r = PEOPLE[k].role;
+    if(teamOf && r==='manager') add({kind:'team', pm:k});
+    else if(r==='employee') add({kind:'va', k});
+    else add({kind:'pm', k}); });
+  if(/\b(team ko|my team|sa team ko|team namin|my vas|mga va ko|vas ko|my people)\b/.test(l) && PEOPLE[asker]?.role==='manager') add({kind:'team', pm:asker});
+  if(/\b(my reports?|reports? ko|report ko)\b/.test(l)) add({kind:'pm', k:asker});
+  if(/\b(lahat ng pms?|all (the )?pms|all project managers|every pm|bawat pm|each pm)\b/.test(l)) aicPMs().forEach(k=>add({kind:'pm', k}));
+  if(/\b(lahat ng vas?|all (the )?vas|all virtual assistants|every va|bawat va|each va)\b/.test(l)) aicPMs().filter(k=>aicTeam(k).length).forEach(pm=>add({kind:'team', pm}));
+  try{ const cl = typeof cmdClient==='function' ? cmdClient(l) : null; if(cl && !named.some(k=>(al[k]||[]).some(t=>String(cl.name).toLowerCase().startsWith(t)))) add({kind:'client', id:cl.id}); }catch(e){}
+  return out; }
+function aicMaySee(asker, s){ if(aicIsExec(asker) || PEOPLE[asker]?.role==='hr') return true; const r = PEOPLE[asker]?.role;
+  if(r==='manager' || r==='creative'){ const team = aicTeam(asker); if(s.kind==='pm') return s.k===asker; if(s.kind==='team') return s.pm===asker; if(s.kind==='va') return team.includes(s.k); if(s.kind==='client') return pmsOf(s.id).includes(asker) || (client(s.id)?.team||[]).includes(asker); }
+  return false; }
+function aicPeriod(l){ const tz = typeof RP_TZ!=='undefined' ? RP_TZ : 'Asia/Manila'; const today = typeof rpToday==='function' ? rpToday(tz) : manilaDate();
+  const wk = () => typeof rpPeriod==='function' ? rpPeriod('weekly', today) : null;
+  if(/\b(last week|nakaraang linggo|previous week|noong isang linggo)\b/.test(l)){ const p = wk(); return {key:'lastweek', p:p && typeof rpShift==='function' ? rpShift(p, -1) : p, en:'last week', tl:'last week'}; }
+  if(/\b(this month|ngayong buwan|monthly|month)\b/.test(l)) return {key:'month', p:typeof rpPeriod==='function' ? rpPeriod('monthly', today) : null, en:'this month', tl:'ngayong buwan'};
+  if(/\b(today|ngayon|ngayong araw|daily|eod)\b/.test(l)) return {key:'today', p:{kind:'custom', from:today, to:today}, en:'today', tl:'ngayon'};
+  return {key:'latest', p:wk(), en:'this week', tl:'ngayong linggo'}; }
+const aicInP = (iso, P) => { if(!iso || !P?.p) return true; const d = String(typeof dayKey==='function' ? dayKey(iso) : String(iso).slice(0, 10)); return d >= P.p.from && d <= P.p.to; };
+const aicD = iso => iso ? mtDate(iso) : '';
+/* resource line: label · detail · date · source tag · open link (rendered as a button) */
+const AIC_SRC = {human:['✅ submitted by a person', '✅ submitted ng tao'], system:['🤖 computed from portal activity', '🤖 computed mula sa portal activity'], draft:['📝 draft — not yet approved', '📝 draft — hindi pa approved'], file:['📎 shared file', '📎 shared file'], link:['🔗 link', '🔗 link']};
+function aicResLine(r, lang){ const src = AIC_SRC[r.src] ? aicL(lang, AIC_SRC[r.src][0], AIC_SRC[r.src][1]) : ''; const href = r.url && /^https?:\/\//.test(r.url) ? r.url : r.ref ? `cc://${r.ref}` : '';
+  return `• ${r.icon || '📄'} ${r.label}${r.sub ? ' — ' + r.sub : ''}${r.at ? ' · ' + aicD(r.at) : ''}${src ? ' · ' + src : ''}${href ? ' ' + href : ''}`; }
+const aicEodRe = /\b(eod|end[- ]of[- ]day|daily update|daily report|update for today|done today|accomplished|accomplishments?|tasks? (done|completed) today|today'?s update)\b/i;
+function aicEod(k, days=3){ return MESSAGES.filter(m=>m.by===k && m.text && aicEodRe.test(m.text) && Date.now() - Date.parse(m.at||0) < days*864e5 && CHATS.some(c=>c.id===m.chat && c.kind!=='dm')).sort((a, b)=>String(b.at).localeCompare(String(a.at)))[0] || null; }
+/* one VA's numbers for the period, across the clients they work on */
+function aicVaCard(k, P, pm){ const C = CLIENTS.filter(c=>!isEnded(c) && (c.team||[]).includes(k) && (!pm || pmsOf(c.id).includes(pm)));
+  let done = 0, onTime = 0, cmt = 0, leads = 0, over = 0, wait = 0, rev = 0, ov = []; 
+  C.forEach(c=>{ try{ if(typeof rpCompute==='function' && P?.p){ const r = rpCompute(c.id, P.p, {va:k, light:true, noVA:true}); if(r){ done += r.tasks?.completed||0; onTime += Math.round((r.tasks?.completed||0) * (r.tasks?.onTimeRate||0) / 100); cmt += r.comments?.verified||0; leads += r.leads?.added||0; if(r.overall!=null) ov.push(r.overall); } } }catch(e){}
+    try{ const it = paItems(c.id, k); over += it.overdue.length; wait += it.waiting.length; rev += it.revisions.length; }catch(e){} });
+  if(!done){ done = TASKS.filter(t=>t.assignee===k && C.some(c=>c.id===t.client) && (t.history||[]).some(h=>/approved|posted|published|completed/i.test(h.act||'') && aicInP(h.at, P))).length; }
+  const lgw = (typeof LGWEEK!=='undefined' ? LGWEEK : []).filter(r=>r.va===k).sort((a, b)=>String(b.to||'').localeCompare(String(a.to||'')))[0] || null;
+  return {k, clients:C.map(c=>c.id), done, onTime, cmt, leads, over, wait, rev, overall:ov.length ? Math.round(ov.reduce((a, b)=>a+b, 0)/ov.length) : null, eod:aicEod(k), lgw}; }
+function aicVaLine(v, lang){ const bits = [];
+  bits.push(aicL(lang, `${v.done} deliverable${v.done===1?'':'s'} done`, `${v.done} deliverable na tapos`)); if(v.cmt) bits.push(aicL(lang, `${v.cmt} verified comments`, `${v.cmt} verified comments`)); if(v.leads) bits.push(`${v.leads} leads`);
+  bits.push(v.over ? aicL(lang, `⚠️ ${v.over} overdue`, `⚠️ ${v.over} overdue`) : aicL(lang, '0 overdue', '0 overdue')); if(v.wait) bits.push(aicL(lang, `${v.wait} waiting approval`, `${v.wait} for approval`)); if(v.overall!=null) bits.push(aicL(lang, `${v.overall}% of target`, `${v.overall}% ng target`));
+  const eod = v.eod ? aicL(lang, ` · EOD ${aicD(v.eod.at)} ✅ cc://msg/${v.eod.id}`, ` · EOD ${aicD(v.eod.at)} ✅ cc://msg/${v.eod.id}`) : aicL(lang, ' · no EOD in 3 days', ' · walang EOD sa 3 araw');
+  const lg = v.lgw ? ` · ${aicL(lang, 'lead-gen report', 'lead-gen report')} ${v.lgw.label||''} (${v.lgw.status}) cc://lgw/${v.lgw.id}` : '';
+  return `• ${first(v.k)} — ${bits.join(', ')}${eod}${lg}`; }
+/* everything an assistant can pull for one subject */
+function aicCollect(s, P, lang, o={}){ const L = (en, tl) => aicL(lang, en, tl); const res = [], lines = [], missing = []; let title = '';
+  const pmRep = k => REPORTS.filter(r=>r.by===k).sort((a, b)=>String(b.at||'').localeCompare(String(a.at||'')));
+  const perfOf = ids => PERFREPORTS.filter(x=>ids.includes(x.client) && x.status!=='Superseded' && (!o.clientSafe || x.clientVisible)).sort((a, b)=>String(b.to||'').localeCompare(String(a.to||'')) || String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+  const lgwOf = ids => (typeof LGWEEK!=='undefined' ? LGWEEK : []).filter(r=>ids.includes(r.client) && (!o.clientSafe || /publish|sent|final|approved/i.test(r.status||''))).sort((a, b)=>String(b.to||'').localeCompare(String(a.to||'')));
+  const perfRes = x => ({icon:'📊', label:`${cname(x.client)} — ${x.label || (x.from + ' – ' + x.to)}`, sub:`${(typeof RP_KINDS!=='undefined' && RP_KINDS[x.kind]) || x.kind || ''} ${L('performance report', 'performance report')} (${x.status})`, at:x.updatedAt||x.at, src:['Approved','Finalized'].includes(x.status) ? 'human' : 'draft', ref:`perf/${x.id}`});
+  const lgwRes = r => ({icon:'📈', label:`${cname(r.client)} — ${L('lead-gen report', 'lead-gen report')} ${r.label||''}`, sub:`${r.status}${r.va ? ' · ' + first(r.va) : ''}`, at:r.publishedAt||r.updatedAt||r.to, src:/publish|sent|final|approved/i.test(r.status||'') ? 'human' : 'draft', ref:`lgw/${r.id}`});
+  const files = (ids, people) => MESSAGES.filter(m=>(m.files||[]).length && ((ids.length && CHATS.some(c=>c.id===m.chat && c.kind==='client' && ids.includes(c.client))) || (people.length && people.includes(m.by) && CHATS.some(c=>c.id===m.chat && c.kind!=='dm'))))
+    .sort((a, b)=>String(b.at).localeCompare(String(a.at))).slice(0, 4).flatMap(m=>(m.files||[]).slice(0, 2).map((f, i)=>({icon:'📎', label:f.name || L('file', 'file'), sub:`${first(m.by)} · ${CHATS.find(c=>c.id===m.chat)?.name || ''}`, at:m.at, src:'file', ref:`file/${m.id}~${i}`})));
+  if(s.kind==='pm'){ const k = s.k; title = L(`${first(k)}’s reports`, `reports ni ${first(k)}`); const ids = CLIENTS.filter(c=>!isEnded(c) && pmsOf(c.id).includes(k)).map(c=>c.id);
+    const R = pmRep(k); const inP = R.filter(r=>aicInP(r.at, P)); (inP.length ? inP : R).slice(0, 3).forEach(r=>res.push({icon:'📝', label:r.title, sub:`${r.kind}${r.client ? ' · ' + cname(r.client) : ''}${r.period ? ' · ' + r.period : ''} (${r.status})`, at:r.at, src:'human', ref:`pmreport/${r.id}`}));
+    const pf = perfOf(ids); uniq(pf.map(x=>x.client)).slice(0, 4).forEach(cid=>res.push(perfRes(pf.find(x=>x.client===cid))));
+    const lw = lgwOf(ids); uniq(lw.map(x=>x.client)).slice(0, 3).forEach(cid=>res.push(lgwRes(lw.find(x=>x.client===cid))));
+    if(PEOPLE[k]?.role==='manager' && aicTeam(k).length){ try{ lines.push('• ' + aicTeamStatus(k, lang).text + ' ' + L('(🤖 live from the portal)', '(🤖 live mula sa portal)')); }catch(e){} }
+    if(!R.filter(r=>Date.now() - Date.parse(r.at||0) < 7*864e5).length) missing.push({k, what:L('a PM report for this week', 'PM report ngayong linggo'), why:R.length ? L(`latest PM report is from ${aicD(R[0].at)}`, `ang latest PM report ay noong ${aicD(R[0].at)}`) : L('no PM report submitted yet', 'wala pang na-submit na PM report')}); }
+  else if(s.kind==='team' || s.kind==='va'){ const pm = s.kind==='team' ? s.pm : null; const team = s.kind==='team' ? aicTeam(pm) : [s.k];
+    title = s.kind==='team' ? L(`${first(pm)}’s VA reports`, `VA reports ng team ni ${first(pm)}`) : L(`${first(s.k)}’s reports`, `reports ni ${first(s.k)}`);
+    const cards = team.slice(0, 14).map(k=>aicVaCard(k, P, pm)); cards.forEach(v=>lines.push(aicVaLine(v, lang)));
+    if(team.length > 14) lines.push(L(`…and ${team.length - 14} more VAs.`, `…at ${team.length - 14} pang VA.`));
+    const ids = uniq(cards.flatMap(v=>v.clients)); const pf = perfOf(ids); uniq(pf.map(x=>x.client)).slice(0, 3).forEach(cid=>res.push(perfRes(pf.find(x=>x.client===cid))));
+    if(s.kind==='va') res.push(...files([], [s.k]).slice(0, 3));
+    const noEod = cards.filter(v=>!v.eod && !v.done); const owner = pm || pmsOf(cards[0]?.clients?.[0] || '').find(k=>PEOPLE[k]?.role==='manager');
+    if(noEod.length && owner) missing.push({k:owner, what:L(`the latest update/EOD of ${aicList(noEod.map(v=>first(v.k)), 'en')}`, `latest update/EOD nina ${aicList(noEod.map(v=>first(v.k)), 'tl')}`), why:L('no EOD or completed work in the last 3 days', 'walang EOD o natapos na trabaho sa last 3 days')}); }
+  else if(s.kind==='client'){ const c = client(s.id) || {}; title = L(`${cname(s.id)} reports & resources`, `reports at resources ng ${cname(s.id)}`);
+    const pf = perfOf([s.id]); pf.slice(0, 3).forEach(x=>res.push(perfRes(x))); lgwOf([s.id]).slice(0, 2).forEach(r=>res.push(lgwRes(r)));
+    if(!o.clientSafe) REPORTS.filter(r=>r.client===s.id).sort((a, b)=>String(b.at||'').localeCompare(String(a.at||''))).slice(0, 2).forEach(r=>res.push({icon:'📝', label:r.title, sub:`${r.kind} · ${first(r.by)} (${r.status})`, at:r.at, src:'human', ref:`pmreport/${r.id}`}));
+    const links = [...(c.links||[]).filter(x=>x.url).map(x=>({p:x.platform||x.label||'Link', u:x.url})), ...(c.linkedin ? [{p:'LinkedIn', u:c.linkedin}] : []), ...(c.sopUrl && !o.clientSafe ? [{p:'SOP', u:c.sopUrl}] : []), ...(c.drive ? [{p:'Drive folder', u:c.drive}] : []), ...(c.folder ? [{p:'Folder', u:c.folder}] : [])];
+    uniq(links.map(x=>x.u)).slice(0, 5).forEach(u=>{ const x = links.find(y=>y.u===u); res.push({icon:'🔗', label:`${x.p}`, src:'link', url:u}); });
+    if(!o.clientSafe) res.push(...files([s.id], []).slice(0, 3));
+    try{ const F = aicClientFacts(s.id); lines.push('• ' + L(`Deliverables now: ${F.dueToday} due today, ${F.waitingApproval} waiting approval, ${F.inRevision} in revision, ${F.overdue} overdue; ${F.approvedOrPostedLast7Days} approved/posted in 7 days (🤖 live)`, `Deliverables ngayon: ${F.dueToday} due today, ${F.waitingApproval} for approval, ${F.inRevision} for revision, ${F.overdue} overdue; ${F.approvedOrPostedLast7Days} na-approve/na-post sa 7 days (🤖 live)`)); }catch(e){} }
+  return {s, title, res, lines, missing}; }
+/* files, documents and links by keyword (latest version first), and past conversations/decisions */
+const AIC_STOPW = new Set('the a an of for to and or in on at me my mo ko ng ang sa si ni yung ung na pa po ba can you could please give send share show pull get find where latest recent file files document documents doc docs link links report reports copy kopya ng nang naman lang pakita patingin pahingi hanap hanapin kunin ibigay bigay pasa nasaan saan asan meron may need kailangan i we our their his her about tungkol regarding with from last this week'.split(' '));
+function aicKeywords(raw){ const al = aicAliases(); const names = new Set(Object.values(al).flat()); return uniq(raw.toLowerCase().replace(/[^a-z0-9ñ\- ]/g, ' ').split(/\s+/).filter(w=>w.length >= 3 && !AIC_STOPW.has(w) && !names.has(w))); }
+function aicChatsFor(k){ return CHATS.filter(c=>(c.members||[]).includes(k) && !(c.kind==='dm' && c.ai)); }
+function aicFindFiles(raw, asker, lang, kw, only=[]){ kw = kw || aicKeywords(raw); if(!kw.length) return []; const inOnly = chat => !only.length || CHATS.some(c=>c.id===chat && (c.kind!=='client' || only.includes(c.client))); const L = (en, tl) => aicL(lang, en, tl); const ok = new Set(aicChatsFor(asker).map(c=>c.id)); const hit = s => { const t = String(s||'').toLowerCase(); return kw.filter(w=>t.includes(w)).length; };
+  const F = []; MESSAGES.forEach(m=>{ if(!ok.has(m.chat) || !(m.files||[]).length || !inOnly(m.chat)) return; (m.files||[]).forEach((f, i)=>{ const sc = hit(f.name)*2 + hit(m.text); if(sc) F.push({sc, name:String(f.name||'').toLowerCase().replace(/[\s_\-()]*(v\d+|final|copy|\d+)?(\.\w+)?$/,'') , r:{icon:'📎', label:f.name || 'file', sub:`${first(m.by)} · ${CHATS.find(c=>c.id===m.chat)?.name || L('chat', 'chat')}`, at:m.at, src:'file', ref:`file/${m.id}~${i}`}}); }); });
+  (typeof KB!=='undefined' ? KB : []).forEach(a=>{ if(a.status && a.status!=='Approved') return; try{ const au = COLL.kb.aud(a); if(au && !au.includes(asker)) return; }catch(e){} const sc = hit(a.title)*2 + hit(a.body); if(sc) F.push({sc, name:'kb:'+a.id, r:{icon:'📘', label:a.title, sub:L('knowledge base', 'knowledge base') + (a.category ? ' · ' + a.category : ''), at:a.updatedAt||a.at, src:'human', ref:`kb/${a.id}`}}); });
+  REPORTS.forEach(r=>{ const sc = hit(r.title)*2 + hit(r.body) + hit(cname(r.client||'')); if(sc) F.push({sc, name:'rp:'+r.id, r:{icon:'📝', label:r.title, sub:`${r.kind} · ${first(r.by)} (${r.status})`, at:r.at, src:'human', ref:`pmreport/${r.id}`}}); });
+  CLIENTS.filter(c=>!isEnded(c) && (!only.length || only.includes(c.id)) && (aicIsExec(asker) || pmsOf(c.id).includes(asker) || PEOPLE[asker]?.role==='hr')).forEach(c=>{ const nameHit = hit(c.name); [...(c.links||[]).filter(x=>x.url).map(x=>[x.platform||x.label||'Link', x.url]), ...(c.sopUrl ? [['SOP', c.sopUrl]] : []), ...(c.drive ? [['Drive folder', c.drive]] : [])].forEach(([p, u])=>{ const sc = (nameHit ? 1 : 0) + hit(p)*2 + hit(u); if(sc >= 2 || (nameHit && kw.some(w=>/link|sop|drive|folder|profile|page/.test(w)))) F.push({sc, name:'url:'+u, r:{icon:'🔗', label:`${c.name} — ${p}`, src:'link', url:u}}); }); });
+  const best = {}; F.sort((a, b)=>b.sc - a.sc || String(b.r.at||'').localeCompare(String(a.r.at||''))).forEach(x=>{ const g = best[x.name]; if(!g) best[x.name] = {...x, n:1}; else { g.n++; if(String(x.r.at||'') > String(g.r.at||'') && x.sc >= g.sc) best[x.name] = {...x, n:g.n}; } });
+  return Object.values(best).sort((a, b)=>b.sc - a.sc || String(b.r.at||'').localeCompare(String(a.r.at||''))).slice(0, 6).map(x=>x.n > 1 ? {...x.r, sub:(x.r.sub ? x.r.sub + ' · ' : '') + L(`latest of ${x.n} versions`, `latest sa ${x.n} na version`)} : x.r); }
+function aicFindConvo(raw, asker, lang, subjects){ const kw = aicKeywords(raw.replace(AIC_CONVO, ' ')); const ok = new Set(aicChatsFor(asker).map(c=>c.id)); const ppl = subjects.filter(s=>s.k).map(s=>s.k); const cls = subjects.filter(s=>s.kind==='client').map(s=>s.id);
+  const M = MESSAGES.filter(m=>ok.has(m.chat) && m.text && !m.sys && !isAssistantKey(m.by) && (!cls.length || CHATS.some(c=>c.id===m.chat && cls.includes(c.client))) && (!ppl.length || ppl.includes(m.by)))
+    .map(m=>({m, sc:kw.filter(w=>String(m.text).toLowerCase().includes(w)).length + (/\b(decided|decision|approved|agreed|go with|final|let'?s|sige|game|confirmed|desisyon|napagkasunduan)\b/i.test(m.text) ? 1 : 0)})).filter(x=>x.sc > (kw.length ? 0 : 0) && (kw.length ? kw.some(w=>String(x.m.text).toLowerCase().includes(w)) : true))
+    .sort((a, b)=>b.sc - a.sc || String(b.m.at).localeCompare(String(a.m.at))).slice(0, 4);
+  return M.map(({m})=>({icon:'💬', label:`${first(m.by)}: “${String(m.text).replace(/\s+/g, ' ').slice(0, 110)}${String(m.text).length > 110 ? '…' : ''}”`, sub:CHATS.find(c=>c.id===m.chat)?.name || '', at:m.at, src:'human', ref:`msg/${m.id}`})); }
+/* the whole retrieval: answer + who helped + what is missing */
+function aicFindPlan(text, asker, chat, lang){ const l = text.toLowerCase(); const L = (en, tl) => aicL(lang, en, tl); const CH = CHATS.find(x=>x.id===chat); const clientSafe = CH?.kind==='client';
+  if(AIC_MONEY.test(l)) return {deny:L('Payroll, rates and other finance records stay in the Finance module — I don’t share those in chat. 🔒', 'Ang payroll, rates at iba pang finance records ay nasa Finance module lang — hindi ko sine-share yan sa chat. 🔒')};
+  if(/\b(hr ?(files?|docs?|documents?|201)|201 files?|contracts?|warning letters?|memos?|incident reports?|disciplin\w*)\b/.test(l) && !(PEOPLE[asker]?.role==='hr' || aicIsExec(asker))) return {deny:L('HR documents are confidential — please ask HR directly. 🔒', 'Confidential ang HR documents — kay HR mo na lang po hingin. 🔒')};
+  if(/\b(hr ?(files?|docs?|documents?|201)|201 files?|contracts?|warning letters?|memos?)\b/.test(l)) return {deny:L('HR documents stay in the HR Documents module (confidential) — I won’t post them in chat. Open HR Documents to view them. 🔒', 'Nasa HR Documents module lang ang HR documents (confidential) — hindi ko ipo-post sa chat. Buksan mo ang HR Documents para makita. 🔒')};
+  const P = aicPeriod(l); let S = aicSubjects(text, asker, chat); const wantsFiles = /\b(files?|documents?|docs?|attachments?|links?|urls?|folders?|sops?|decks?|sheets?|spreadsheets?|drive|kopya|copies|copy of)\b/.test(l) && !/\breports?\b/.test(l);
+  const wantsConvo = AIC_CONVO.test(l); const denied = S.filter(s=>!aicMaySee(asker, s)); S = S.filter(s=>aicMaySee(asker, s));
+  if(!S.length && !wantsFiles && !wantsConvo && /\b(reports?|eods?|scorecards?)\b/.test(l)){ if(PEOPLE[asker]?.role==='manager') S = [{kind:'team', pm:asker}, {kind:'pm', k:asker}]; else if(aicSeesAll(asker)) S = aicPMs().map(k=>({kind:'pm', k})); }
+  const parts = (wantsFiles || wantsConvo) ? [] : S.slice(0, 6).map(s=>({...aicCollect(s, P, lang, {clientSafe}), owner:aicOwnerOf(s)}));
+  const extra = [...(wantsConvo ? aicFindConvo(text, asker, lang, S) : []), ...(wantsFiles || (!parts.length && !wantsConvo) ? aicFindFiles(text, asker, lang, null, S.filter(s=>s.kind==='client').map(s=>s.id)) : [])];
+  return {P, S, parts, extra, denied, wantsFiles, wantsConvo, clientSafe}; }
+function aicPartText(x, lang){ const L = (en, tl) => aicL(lang, en, tl); const out = [];
+  out.push(`**${x.title.charAt(0).toUpperCase() + x.title.slice(1)}**`); out.push(...x.lines); out.push(...x.res.map(r=>aicResLine(r, lang)));
+  if(!x.lines.length && !x.res.length) out.push(L('• Nothing on record yet.', '• Wala pang record.'));
+  return out.join('\n'); }
+/* run it: in a group chat the assistants coordinate in the open; in a personal thread the lead assistant answers with each assistant's part */
+async function aicFindRun(m, lead, text, o={}){ const c = CHATS.find(x=>x.id===m.chat); if(!c) return false; const lang = aicLangX(text); const L = (en, tl) => aicL(lang, en, tl); const asker = m.by; const own = !!o.own;
+  const F = aicFindPlan(text, asker, m.chat, lang); const say = async (agent, body, n) => { const id = `M-aicf-${m.id.replace(/[^A-Za-z0-9_-]/g, '')}-${n}`; if(MESSAGES.some(x=>x.id===id)) return;
+      aicTyping(m.chat, agent, true, n==='a' ? 'coordinating with the other assistants' : 'pulling reports and files'); await aicPause(Math.min(1400, 500 + body.length));
+      if(own || !aicLive()){ MESSAGES.push({id, chat:m.chat, by:'asst:' + agent, kind:'assistant', text:body.slice(0, 3800), at:aicIso(), files:[], mentions:own ? [] : [asker], replyTo:m.id, asker, aicGc:!own}); AIC.seen.add(id); recordChange(); }
+      else { await aicGcSay(agent, body.slice(0, 3800), id, null, m.chat); AIC.seen.add(id); }
+      aicTyping(m.chat, agent, false); try{ if(CURRENT==='chat' && CHAT_OPEN===m.chat){ updateMessages(c); const sc = el('chatScroll'); if(sc) sc.scrollTop = sc.scrollHeight; } }catch(e){} };
+  const at = own ? '' : `@${pname(asker)} `; const stamp = L(`as of ${mtTime(aicIso())}`, `as of ${mtTime(aicIso())}`);
+  if(F.deny){ await say(lead, at + F.deny, 'd'); return true; }
+  const deniedTxt = F.denied.length ? '\n' + L(`🔒 I can’t share ${aicList(F.denied.map(s=>s.k ? first(s.k) + '’s' : s.pm ? first(s.pm) + '’s team’s' : cname(s.id) + '’s'), 'en')} records with you — they’re outside your access.`, `🔒 Hindi ko maibigay ang records ${aicList(F.denied.map(s=>s.k ? 'ni ' + first(s.k) : s.pm ? 'ng team ni ' + first(s.pm) : 'ng ' + cname(s.id)), 'tl')} — labas sa access mo.`) : '';
+  // files / links / past conversations only
+  if(!F.parts.length){ const body = F.extra.length ? (F.wantsConvo ? L(`Here’s what I found in the conversations you’re in (${stamp}):`, `Ito ang nakita ko sa mga conversation mo (${stamp}):`) : L(`Here’s what I found (${stamp}) — newest version first:`, `Ito ang nakita ko (${stamp}) — latest version muna:`)) + '\n' + F.extra.map(r=>aicResLine(r, lang)).join('\n')
+      : L(`I couldn’t find that in the reports, files, links or chats you have access to. Tell me the client, person or file name and I’ll look again — or I can ask the responsible PM for it.`, `Wala akong nakita niyan sa reports, files, links o chats na may access ka. Sabihin mo ang client, tao o file name at hahanapin ko ulit — o pwede kong tanungin ang responsible PM.`);
+    await say(lead, at + body + deniedTxt, 'f'); AIC_LAST[m.chat] = {agent:lead, at:Date.now(), topic:text.slice(0, 80), asker}; return true; }
+  // group the parts by the assistant that owns the data
+  const by = {}; F.parts.forEach(x=>{ (by[x.owner] = by[x.owner] || []).push(x); }); const owners = Object.keys(by); const others = owners.filter(a=>a!==lead);
+  // missing records → the owning assistant asks the real person (only people the asker may reach; never the asker)
+  const asks = []; F.parts.forEach(x=>x.missing.forEach(ms=>{ if(ms.k && ms.k!==asker && aicCanReach(ms.k, asker) && !asks.some(a=>a.k===ms.k)) asks.push({...ms, owner:x.owner}); }));
+  const missTxt = asks.length ? L(`Missing: ${asks.map(a=>`${first(a.k)} — ${a.what} (${a.why})`).join('; ')}. I’ve messaged ${aicList(asks.map(a=>first(a.k)), 'en')} directly and I’ll post the reply here.`, `Kulang: ${asks.map(a=>`${first(a.k)} — ${a.what} (${a.why})`).join('; ')}. Na-message ko na si ${aicList(asks.map(a=>first(a.k)), 'tl')} directly at ipo-post ko dito ang sagot.`) : '';
+  const nRes = F.parts.reduce((a, x)=>a + x.res.length, 0), nHum = F.parts.reduce((a, x)=>a + x.res.filter(r=>r.src==='human').length, 0), nVa = F.parts.reduce((a, x)=>a + x.lines.filter(t=>/^• \S+ — \d+ deliverable/.test(t)).length, 0);
+  const sumBits = [nHum ? L(`${nHum} human-submitted report${nHum===1?'':'s'} ✅`, `${nHum} report na submitted ng tao ✅`) : '', nRes - nHum ? L(`${nRes - nHum} other record${nRes - nHum===1?'':'s'} (drafts, files, links)`, `${nRes - nHum} pang record (drafts, files, links)`) : '', nVa ? L(`${nVa} VA scorecard${nVa===1?'':'s'} computed from portal activity 🤖`, `${nVa} VA scorecard na computed mula sa portal activity 🤖`) : ''].filter(Boolean);
+  const sumTxt = (sumBits.length ? aicList(sumBits, lang) + '.' : L('Nothing submitted on record yet.', 'Wala pang naka-submit sa records.')) + (nRes || F.parts.some(x=>x.lines.some(t=>/cc:\/\//.test(t))) ? L(' Tap **Open** on any line to view it.', ' I-tap ang **Open** sa bawat line para makita.') : '');
+  const extraTxt = F.extra.length ? '\n' + L('Related files/links:', 'Related files/links:') + '\n' + F.extra.slice(0, 4).map(r=>aicResLine(r, lang)).join('\n') : '';
+  if(own || !others.length){ const body = (others.length ? L(`I pulled this together with ${aicList(others.map(aicAgentName), 'en')} (${stamp}):`, `Pinagsama ko ito kasama si ${aicList(others.map(aicAgentName), 'tl')} (${stamp}):`) : L(`Here’s what’s on record (${stamp}):`, `Ito ang nasa records (${stamp}):`)) + '\n\n'
+      + owners.map(a=>(others.length ? `🤝 _${L('From', 'Galing kay')} ${aicAgentName(a)}_\n` : '') + by[a].map(x=>aicPartText(x, lang)).join('\n\n')).join('\n\n') + extraTxt + '\n\n' + sumTxt + (missTxt ? '\n' + missTxt : '') + deniedTxt;
+    await say(lead, at + body, 'r'); }
+  else { // visible AI-to-AI coordination in the group chat
+    await say(lead, `${others.map(aicAt).join(' ')} ${L(`${first(asker)} needs ${aicList(F.parts.filter(x=>x.owner!==lead).map(x=>x.title), 'en')}. Please pull what you have from your records 🙏`, `Kailangan ni ${first(asker)} ang ${aicList(F.parts.filter(x=>x.owner!==lead).map(x=>x.title), 'tl')}. Paki-pull ng records niyo 🙏`)}`, 'a');
+    let i = 0; for(const a of others){ await new Promise(r=>setTimeout(r, AIC.gcDelay ?? 900)); const mine = asks.filter(x=>x.owner===a);
+      await say(a, `${aicAt(lead)} ${L(`Here’s what I have (${stamp}):`, `Ito ang meron ako (${stamp}):`)}\n${by[a].map(x=>aicPartText(x, lang)).join('\n\n')}${mine.length ? '\n' + L(`Missing on my side: ${mine.map(x=>`${first(x.k)} — ${x.what}`).join('; ')}. Messaging ${aicList(mine.map(x=>first(x.k)), 'en')} now.`, `Kulang sa side ko: ${mine.map(x=>`${first(x.k)} — ${x.what}`).join('; ')}. Mine-message ko na si ${aicList(mine.map(x=>first(x.k)), 'tl')}.`) : ''}`, 'p' + (i++)); }
+    if(by[lead]) await say(lead, `${L('From my side:', 'Sa side ko:')}\n${by[lead].map(x=>aicPartText(x, lang)).join('\n\n')}`, 'l');
+    await new Promise(r=>setTimeout(r, AIC.gcDelay ?? 900));
+    await say(lead, at + L('Summary: ', 'Summary: ') + sumTxt + (missTxt ? '\n' + missTxt : '') + extraTxt + deniedTxt, 's'); }
+  // log + follow-up with the real people (tracked in the assistants' command center; replies come back to this chat)
+  if(asks.length && aicCanUse(lead, asker)){ const msg = a => aicL(lang, `Hi ${first(a.k)}! ${pname(asker)} asked for ${a.what} (${a.why}). Could you submit it in the portal or reply here? I’ll pass it on. 🙏`, `Hi ${first(a.k)}! Hiningi ni ${first(asker)} ang ${a.what} (${a.why}). Pwede mo bang i-submit sa portal o i-reply dito? Ipapasa ko agad. 🙏`);
+    const kids = uniq(asks.map(a=>a.owner)).filter(a=>a!==lead).map(a=>({agent:a, text, lang, intent:'find', title:L(`Missing records — ${aicList(asks.filter(x=>x.owner===a).map(x=>first(x.k)), 'en')}`, `Kulang na records — ${aicList(asks.filter(x=>x.owner===a).map(x=>first(x.k)), 'tl')}`), until:'reply', every:2, targets:asks.filter(x=>x.owner===a).map(x=>({k:x.k})), messages:Object.fromEntries(asks.filter(x=>x.owner===a).map(x=>[x.k, msg(x)])), answer:'', pmNote:''}));
+    const direct = asks.filter(x=>x.owner===lead);
+    try{ await aicCreate(lead, {text, lang}, {intent:'find', title:L(`Report request — ${aicList(F.parts.map(x=>x.title), 'en')}`.slice(0, 120), `Hiling na reports — ${aicList(F.parts.map(x=>x.title), 'tl')}`.slice(0, 120)), until:'reply', every:2, notify:'each', targets:direct.map(x=>({k:x.k})), messages:Object.fromEntries(direct.map(x=>[x.k, msg(x)])), children:kids, originChat:m.chat}); }catch(e){ console.warn('aic find log', e.message); } }
+  AIC_LAST[m.chat] = {agent:lead, at:Date.now(), topic:text.slice(0, 80), asker}; return true; }
+
+/* ---------- ops radar: what needs attention right now, with a recommended action; “sige” runs the follow-ups ---------- */
+function aicRadar(asker, lang){ const L = (en, tl) => aicL(lang, en, tl); const all = aicSeesAll(asker); const pms = all ? aicPMs() : (PEOPLE[asker]?.role==='manager' ? [asker] : []); const items = []; const act = {pms:[]};
+  pms.forEach(pm=>{ try{ const T = aicTeamStatus(pm, lang); const o = T.rows.reduce((a, x)=>a + x.o, 0), w = T.rows.reduce((a, x)=>a + x.w, 0);
+    if(o){ items.push({w:3, t:L(`🔴 ${first(pm)}’s team has ${o} overdue deliverable${o===1?'':'s'} (${T.late.slice(0, 4).map(x=>`${first(x.k)} ${x.o}`).join(', ')}) → follow up the VAs.`, `🔴 May ${o} overdue sa team ni ${first(pm)} (${T.late.slice(0, 4).map(x=>`${first(x.k)} ${x.o}`).join(', ')}) → i-follow up ang mga VA.`)}); act.pms.push(pm); }
+    if(w >= 3) items.push({w:2, t:L(`🟠 ${w} deliverables are waiting for ${first(pm)}’s approval → nudge ${first(pm)} to review.`, `🟠 ${w} deliverables ang naghihintay ng approval ni ${first(pm)} → i-nudge si ${first(pm)} na i-review.`)}); }catch(e){} });
+  if(REPORTS.length){ const noRep = pms.filter(pm=>!REPORTS.some(r=>r.by===pm && Date.now() - Date.parse(r.at||0) < 7*864e5)); if(noRep.length && all) items.push({w:1, t:L(`🟡 No PM report in the last 7 days from ${aicList(noRep.map(first), 'en')} → I can ask them for one.`, `🟡 Walang PM report sa last 7 days mula kay ${aicList(noRep.map(first), 'tl')} → pwede ko silang hingan.`)}); }
+  const pr = PERFREPORTS.filter(x=>x.status==='Pending Review' && (all || pmsOf(x.client).includes(asker))); if(pr.length) items.push({w:2, t:L(`🟠 ${pr.length} performance report${pr.length===1?' is':'s are'} pending review (${uniq(pr.map(x=>cname(x.client))).slice(0, 3).join(', ')}).`, `🟠 ${pr.length} performance report ang pending review (${uniq(pr.map(x=>cname(x.client))).slice(0, 3).join(', ')}).`)});
+  const today = manilaDate(); const lgw = (typeof LGWEEK!=='undefined' ? LGWEEK : []).filter(r=>r.status==='Draft' && r.to && r.to < today && Date.now() - Date.parse(r.to + 'T23:59:59+08:00') > 2*864e5 && (all || pmsOf(r.client).includes(asker)));
+  if(lgw.length) items.push({w:1, t:L(`🟡 ${lgw.length} lead-gen report${lgw.length===1?' is':'s are'} still in draft after the week ended (${uniq(lgw.map(r=>cname(r.client))).slice(0, 3).join(', ')}).`, `🟡 ${lgw.length} lead-gen report ang draft pa rin kahit tapos na ang linggo (${uniq(lgw.map(r=>cname(r.client))).slice(0, 3).join(', ')}).`)});
+  // client messages nobody on the team answered
+  const ign = CHATS.filter(c=>c.kind==='client' && (all || pmsOf(c.client).includes(asker))).map(c=>{ const M = MESSAGES.filter(m=>m.chat===c.id && !m.sys).sort((a, b)=>String(a.at).localeCompare(String(b.at))); const last = M[M.length-1];
+    return last && PEOPLE[last.by]?.role==='client' && Date.now() - Date.parse(last.at) > 3*3600e3 && Date.now() - Date.parse(last.at) < 7*864e5 ? {c, last} : null; }).filter(Boolean);
+  if(ign.length) items.push({w:3, t:L(`🔴 Client message${ign.length===1?'':'s'} with no reply yet: ${ign.slice(0, 3).map(x=>`${cname(x.c.client)} (${first(x.last.by)}, ${ago(x.last.at)}) cc://msg/${x.last.id}`).join('; ')}.`, `🔴 May client message na wala pang reply: ${ign.slice(0, 3).map(x=>`${cname(x.c.client)} (${first(x.last.by)}, ${ago(x.last.at)}) cc://msg/${x.last.id}`).join('; ')}.`)});
+  // follow-ups nobody answered
+  const stale = AICMD.filter(c=>!AIC_DONE.includes(c.status) && c.status!=='Cancelled' && (all || c.by===asker || aicAgentOwner(c.agent)===asker)).flatMap(c=>(c.targets||[]).filter(t=>!t.response && t.lastSent && !['Completed','Watching'].includes(t.status) && Date.now() - Date.parse(t.lastSent) > 2*864e5).map(t=>t.k));
+  if(stale.length) items.push({w:2, t:L(`🟠 No reply to follow-ups for 2+ days: ${aicList(uniq(stale).slice(0, 5).map(first), 'en')} — reminders keep going out; I can escalate to their PM.`, `🟠 Walang reply sa follow-ups ng 2+ days: ${aicList(uniq(stale).slice(0, 5).map(first), 'tl')} — tuloy ang reminders; pwede kong i-escalate sa PM nila.`)});
+  const E = aicEvalState(); if(E.cy){ const self = E.self.filter(s=>all || aicTeam(asker).includes(s.person)).length, ass = E.assess.filter(s=>all || s.evaluator===asker).length; if(self + ass) items.push({w:1, t:L(`🟡 Evaluations (${E.cy.label}): ${self} self-evaluations and ${ass} PM assessments pending.`, `🟡 Evaluations (${E.cy.label}): ${self} self-evaluation at ${ass} PM assessment ang pending.`)}); }
+  items.sort((a, b)=>b.w - a.w); return {items, act}; }
+function aicRadarText(asker, lang, auto){ const L = (en, tl) => aicL(lang, en, tl); const R = aicRadar(asker, lang);
+  if(!R.items.length) return {text:auto ? '' : L(`All clear right now ✓ — nothing overdue, no unanswered client messages, no stuck follow-ups. I’ll keep watching.`, `All clear ngayon ✓ — walang overdue, walang client message na hindi nasagot, walang stuck na follow-up. Tuloy ang bantay ko.`), R};
+  return {R, text:(auto ? L(`☀️ Good morning, ${first(asker)}! Here’s what needs attention today (from the records, ${mtTime(aicIso())}):`, `☀️ Good morning, ${first(asker)}! Ito ang kailangan ng attention ngayon (mula sa records, ${mtTime(aicIso())}):`) : L(`Here’s what needs attention (from the records, ${mtTime(aicIso())}):`, `Ito ang kailangan ng attention (mula sa records, ${mtTime(aicIso())}):`)) + '\n' + R.items.slice(0, 8).map(x=>x.t).join('\n')
+    + (R.act.pms.length ? '\n\n' + L(`Want me to follow up the overdue items with ${aicList(R.act.pms.map(k=>aicAgentName(paForPM(k)?.id || 'cora')), 'en')}? Just reply **“sige”** / **“go”**.`, `Gusto mo bang i-follow up ko na ang overdue items kasama si ${aicList(R.act.pms.map(k=>aicAgentName(paForPM(k)?.id || 'cora')), 'tl')}? Reply ka lang ng **“sige”** / **“go”**.`) : '')}; }
+const AIC_YES = /^(sige|yes|yup|yep|go|go ahead|oo|opo|ok(ay)?( go| sige)?|game|push|do it|gawin mo|tara|g|sure|please do|sige po|go po)[.! 👍]*$/i;
+async function aicRadarGo(m, offer){ const lang = offer.lang || aicLangX(m.text); const L = (en, tl) => aicL(lang, en, tl); delete AIC.radarOffer[m.chat];
+  const out = await aicDelegate(offer.agent, {text:'follow up overdue deliverables', raw:'follow up overdue deliverables', lang, pms:offer.pms, dom:'tasks', every:2});
+  const c = CHATS.find(x=>x.id===m.chat); const own = c?.ai && c?.kind==='dm'; const id = 'M-aicr-go-' + m.id.replace(/[^A-Za-z0-9_-]/g, '');
+  const body = (own ? '' : `@${pname(m.by)} `) + '✅ ' + out;
+  if(own || !aicLive()){ if(!MESSAGES.some(x=>x.id===id)){ MESSAGES.push({id, chat:m.chat, by:'asst:' + offer.agent, kind:'assistant', text:body.slice(0, 3800), at:aicIso(), files:[], mentions:own ? [] : [m.by], replyTo:m.id, asker:m.by}); recordChange(); } }
+  else await aicGcSay(offer.agent, body.slice(0, 3800), id, null, m.chat);
+  try{ if(CURRENT==='chat' && CHAT_OPEN===m.chat) updateMessages(c); }catch(e){} }
+AIC.radarOffer = AIC.radarOffer || {};
+async function aicRadarRun(m, lead, o={}){ const c = CHATS.find(x=>x.id===m.chat); const lang = aicLangX(m.text); const own = !!o.own; const T = aicRadarText(m.by, lang, false);
+  if(T.R.act.pms.length) AIC.radarOffer[m.chat] = {agent:lead, pms:T.R.act.pms, by:m.by, at:Date.now(), lang};
+  const id = 'M-aicr-' + m.id.replace(/[^A-Za-z0-9_-]/g, ''); const body = (own ? '' : `@${pname(m.by)} `) + T.text; aicTyping(m.chat, lead, true, 'scanning operations'); await aicPause(900);
+  if(own || !aicLive()){ if(!MESSAGES.some(x=>x.id===id)){ MESSAGES.push({id, chat:m.chat, by:'asst:' + lead, kind:'assistant', text:body.slice(0, 3800), at:aicIso(), files:[], mentions:own ? [] : [m.by], replyTo:m.id, asker:m.by}); AIC.seen.add(id); recordChange(); } }
+  else await aicGcSay(lead, body.slice(0, 3800), id, null, m.chat);
+  aicTyping(m.chat, lead, false); try{ if(CURRENT==='chat' && CHAT_OPEN===m.chat){ updateMessages(c); const sc = el('chatScroll'); if(sc) sc.scrollTop = sc.scrollHeight; } }catch(e){} return true; }
+/* every morning (from 9 AM Manila) the COO’s, CEO’s and each PM’s assistant posts the radar in their own thread — once a day, only when something needs attention */
+function aicRadarDaily(){ try{ if(!SYNC.ready || !PEOPLE[PERSON] || !(aicIsExec() || PEOPLE[PERSON]?.role==='manager')) return; if(AIC.radarOff || (!aicLive() && !AIC.radarForce)) return;
+  const hr = +new Date(Date.now() + 8*3600e3).getUTCHours(); if(!AIC.radarForce && (hr < 9 || hr >= 20)) return; const ymd = manilaDate(); const agent = aicLeadFor(PERSON); if(!agent) return;
+  const id = `M-aicradar-${agent}-${PERSON}-${ymd}`.replace(/[^A-Za-z0-9_-]/g, ''); if(MESSAGES.some(x=>x.id===id) || AIC['rd' + ymd]) return; AIC['rd' + ymd] = 1;
+  const lang = 'taglish'; const T = aicRadarText(PERSON, lang, true); if(!T.text) return; const chat = aicDemoThread(agent, PERSON, PERSON);
+  MESSAGES.push({id, chat, by:'asst:' + agent, kind:'assistant', text:T.text.slice(0, 3800), at:aicIso(), files:[], mentions:[], aicRadar:true}); try{ AIDM.known.add(id); JM?.known?.add(id); AIC.seen.add(id); }catch(e){}
+  if(T.R.act.pms.length) AIC.radarOffer[chat] = {agent, pms:T.R.act.pms, by:PERSON, at:Date.now(), lang}; recordChange(); }catch(e){ console.warn('aic radar', e); } }
+setInterval(aicRadarDaily, 5*60e3); setTimeout(aicRadarDaily, 20e3);
+
+/* ---------- routing: find / radar requests go to ONE lead assistant that coordinates; “sige” after a radar runs the follow-ups ---------- */
+{ const _cv = aicConverse; aicConverse = async function(m, forced, o={}){ try{ const c = CHATS.find(x=>x.id===m.chat); const text = aicStrip(m.text) || String(m.text||'').trim(); const own = !!(c?.ai && c?.kind==='dm');
+    const offer = AIC.radarOffer[m.chat]; if(offer && offer.by===m.by && Date.now() - offer.at < 45*60e3 && AIC_YES.test(text)){ await aicRadarGo(m, offer); return; }
+    const lead = forced || o.agents?.[0] || aicLeadFor(m.by);
+    if(aicRadarIntent(text) && !(c?.kind==='client')){ if(!MESSAGES.some(x=>x.id==='M-aicr-' + m.id.replace(/[^A-Za-z0-9_-]/g, ''))) await aicRadarRun(m, lead, {own}); return; }
+    if(aicFindIntent(text)){ if(!MESSAGES.some(x=>x.id.startsWith('M-aicf-' + m.id.replace(/[^A-Za-z0-9_-]/g, '') + '-'))) await aicFindRun(m, lead, text, {own}); return; }
+  }catch(e){ console.warn('aic find', e); } return _cv.apply(this, arguments); }; }
+// Jose’s own engine leaves report / file / radar requests to the coordinated flow
+if(typeof joseWanted==='function'){ const _jw2 = joseWanted; joseWanted = function(m){ try{ const t = typeof josePlain==='function' ? josePlain(m?.text||'') : String(m?.text||''); if(m?.by===PERSON && aicCan() && (aicFindIntent(t) || aicRadarIntent(t))) return false; }catch(e){} return _jw2.apply(this, arguments); }; }
+/* the facts an assistant gives the live AI for free-form questions now include its scope's reports and VA numbers */
+const aicIntelFacts = (agent, asker) => { const sc = aicScopeOf(agent); const pm = sc.pm; const all = !pm && aicSeesAll(asker);
+  const reps = REPORTS.filter(r=>all || r.by===pm).sort((a, b)=>String(b.at||'').localeCompare(String(a.at||''))).slice(0, 6).map(r=>({title:r.title, by:pname(r.by), kind:r.kind, period:r.period, status:r.status, submitted:r.at}));
+  const perf = PERFREPORTS.filter(x=>x.status!=='Superseded' && (all || pmsOf(x.client).includes(pm))).slice(0, 6).map(x=>({client:cname(x.client), period:x.label, status:x.status}));
+  const vas = pm ? aicTeam(pm).slice(0, 12).map(k=>{ const v = aicVaCard(k, aicPeriod(''), pm); return {va:pname(k), doneThisWeek:v.done, overdue:v.over, waitingApproval:v.wait, lastEOD:v.eod?.at || null}; }) : undefined;
+  return {pmReports:reps, performanceReports:perf, vaThisWeek:vas}; };
+
+/* ---------- resource links in messages: cc://kind/id → an Open button ---------- */
+function aicOpenRes(kind, id){ try{ closeModal(); }catch(e){}
+  if(kind==='pmreport'){ if(REPORTS.some(r=>r.id===id)) return openPmReport(id); return toast('That report isn’t available to you'); }
+  if(kind==='perf') return followLink({view:'reports', rp:id});
+  if(kind==='lgw') return followLink({view:'lgweekly'});
+  if(kind==='kb') return kbArticleView(id);
+  if(kind==='client') return openClient(id);
+  if(kind==='msg' || kind==='file'){ const [mid, fi] = String(id).split('~'); const m = MESSAGES.find(x=>x.id===mid); if(!m) return toast('That message isn’t available to you');
+    if(kind==='file' && m.files?.[+fi||0]){ const f = m.files[+fi||0]; const x = document.createElement('span'); x.dataset.f = JSON.stringify(f); return openFileRef(x); }
+    CHAT_OPEN = m.chat; go('chat'); setTimeout(()=>{ const n = el('mw-' + mid); if(n){ n.scrollIntoView({block:'center'}); n.classList.add('aic-flash'); setTimeout(()=>n.classList.remove('aic-flash'), 2200); } }, 500); } }
+{ const _mt = msgText; msgText = function(m){ let h = _mt.apply(this, arguments); if(String(m?.by||'').startsWith('asst:')) h = h.replace(/\*\*([^*<]{1,120})\*\*/g, '<b>$1</b>'); if(!/cc:\/\//.test(h)) return h;
+    return h.replace(/cc:\/\/(pmreport|perf|lgw|kb|msg|file|client)\/([A-Za-z0-9_.:~\-]+)/g, (_, k, id)=>`<button class="aic-res" onclick="event.stopPropagation();aicOpenRes('${k}','${id.replace(/'/g, '')}')">Open ↗</button>`)
+      .replace(/\*\*([^*<]{1,120})\*\*/g, '<b>$1</b>'); }; }
+if(!el('aicResStyle')){ const st = document.createElement('style'); st.id = 'aicResStyle'; st.textContent = `.aic-res{display:inline-flex;align-items:center;gap:3px;margin:2px 0 2px 4px;padding:1px 9px;border-radius:999px;border:1px solid var(--line,#d9d6ee);background:var(--card,#fff);color:var(--accent,#5b4bd6);font-size:11.5px;font-weight:600;cursor:pointer;vertical-align:baseline}.aic-res:hover{background:var(--accent,#5b4bd6);color:#fff}.aic-flash{animation:aicFlash 2s ease}@keyframes aicFlash{0%,60%{background:rgba(91,75,214,.14)}100%{background:transparent}}`; document.head.appendChild(st); }
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-hyper', build:'2026-12-06 · 11', type:'feature', modules:['t71_aicmd'],
+  title:'Assistants now pull reports, files and links, and work as one team', text:'Ask for anyone’s reports (“give me the reports of Kiara and Tricia’s VAs”), a file, a link or what was decided in a chat. The assistant that owns the data answers with the actual records and an Open button. When something is missing, it messages the real person and posts the reply back. Ask “what needs attention?” for the ops radar; the COO, CEO and PMs also get it every morning in their assistant inbox.',
+  steps:['In any internal GC or your assistant inbox: “send me the latest reports of Tricia’s VAs”', 'Tap Open ↗ on a line to view the report, file or message', '“Ano ang kailangan ng attention?” → reply “sige” to start the follow-ups'], audience:{groups:['ceo','coo','hr','manager']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

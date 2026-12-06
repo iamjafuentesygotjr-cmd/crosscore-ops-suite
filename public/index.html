@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-07 · 17';
+const BUILD_ID = '2026-12-07 · 18';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54000,6 +54000,68 @@ function agentRunModal(id){ const r = AGENTRUNS.find(x=>x.id===id); if(!r) retur
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-agent-actions', build:'2026-12-07 · 17', type:'feature', modules:['t74_agent'],
   title:'The agent can assign tasks, approve deliverables and schedule meetings — after your OK', text:'Ask “assign Russel a carousel for Dan due Friday”, “approve Erica’s comment batch” or “schedule a call with Tricia and Yam tomorrow 4pm”. The assistant prepares it, shows exactly what it will do, and only does it when you reply “sige” (or “cancel” to drop it). HR, the CEO and the COO can also ask about payroll and HR records in their private assistant thread. The morning radar now comes from the server every day at 9 AM.',
   steps:['Ask the assistant to assign, approve or schedule something', 'Check the summary it shows', 'Reply “sige” to do it, or “cancel”'], audience:{groups:['ceo','coo','hr','manager']}});
+
+/* ===== t75_opsgc.js — Operations Updates GC for the AI agents + live "working / typing" indicators from the server agent.
+   • The HR Performance Evaluation GC is for evaluations only; the AI agents report operations (morning radar, follow-up results,
+     escalations) in “Operations Updates — AI Agents” (CEO, COO, HR, heads, PMs). The database does this (update-dec07c);
+     the demo below mirrors it in the browser.
+   • While the server agent works on a request it writes a small "typing" record for that chat (what it is doing right now:
+     “checking the reports”, “sending the follow-up to Yam”…). Everyone in the chat sees it — in the open conversation, on the
+     chat heads and in the conversation list. ===== */
+let AGENTTY = [];
+COLL.agentty = {get:()=>AGENTTY, set:v=>AGENTTY=v, scope:r=>r.chat};
+const OPS_GC = 'chat-ops';
+const OPSTY = {on:new Set()};
+
+/* server typing records → the same indicator the portal's own assistants use */
+function opsTyTick(){ try{ const now = Date.now(), live = new Set();
+    (AGENTTY||[]).forEach(r=>{ if(!r || !r.chat || !r.agent || Date.parse(r.until||0) < now) return; if(!CHATS.some(c=>c.id===r.chat && (c.members||[]).includes(PERSON)) && !(CHATS.find(c=>c.id===r.chat)?.owner===PERSON)) return;
+      const who = 'asst:' + String(r.agent).replace(/^asst:/, ''); const k = r.chat + '|' + who; live.add(k);
+      tyOn(r.chat, {t:'typing', who, dev:'srv', at:now, act:r.act || 'typing'}); });
+    OPSTY.on.forEach(k=>{ if(!live.has(k)){ const i = k.lastIndexOf('|asst:'); tyOn(k.slice(0, i), {t:'stop', who:k.slice(i + 1), dev:'srv', at:now}); } });
+    OPSTY.on = live; }catch(e){ console.warn('ops typing', e); } }
+setInterval(opsTyTick, 1200);
+{ const _ar = SYNC.applyRemote; SYNC.applyRemote = function(ups){ const r = _ar.apply(this, arguments); try{ if((ups||[]).some(u=>u.collection==='agentty')) setTimeout(opsTyTick, 30); }catch(e){} return r; }; }
+
+/* what the server is doing wins over the portal's generic "thinking it through" */
+{ const _ta = aicTyAgents; aicTyAgents = function(chat){ const A = _ta.apply(this, arguments); const M = TY.who.get(chat); if(!M) return A; const now = Date.now();
+    return A.map(([w, act])=>{ const k = w + '|srv'; return (M.get(k)||0) >= now && TY.act.get(k) ? [w, TY.act.get(k)] : [w, act]; }); }; }
+
+/* the conversation list: “🤖 Cora is checking the reports…” in place of the last message while an assistant works there */
+function opsTyList(){ try{ document.querySelectorAll('.chat-item[data-chat]').forEach(b=>{ const pv = b.querySelector('.pv'); if(!pv) return;
+      const A = aicTyAgents(b.dataset.chat);
+      if(A.length){ const t = A.length===1 ? `${aicAgentName(A[0][0].replace(/^asst:/, ''))} is ${A[0][1] || 'typing'}…` : `${A.length} AI assistants are working…`;
+        if(pv.dataset.opsTy!==t){ if(pv.dataset.opsTy==null) pv.dataset.opsOrig = pv.innerHTML; pv.innerHTML = `<span class="ops-ty">${TY_DOTS}🤖 ${esc(t)}</span>`; pv.dataset.opsTy = t; } }
+      else if(pv.dataset.opsTy!=null){ pv.innerHTML = pv.dataset.opsOrig || ''; delete pv.dataset.opsTy; delete pv.dataset.opsOrig; } }); }catch(e){} }
+{ const _td = tyDraw; tyDraw = function(){ const r = _td.apply(this, arguments); opsTyList(); return r; }; }
+setInterval(()=>{ if(CURRENT==='chat') opsTyList(); }, 1500);
+(()=>{ const s = document.createElement('style'); s.textContent = `.chat-item .pv .ops-ty{color:var(--accent,#7C3AED);font-style:italic;display:inline-flex;align-items:center;gap:6px}.chat-item .pv .ops-ty .ty-dots{transform:scale(.8)}`; document.head.appendChild(s); })();
+
+/* ---------- demo: the Operations GC and the evaluation-only rules, as the database sets them ---------- */
+const OPS_RULES_EVAL = 'Quarterly performance evaluations only: automatic evaluation reports, evaluation rules and follow-ups, and answers when the CEO, the COO, the heads or HR ask for evaluation updates. Operations updates from the AI agents are in “Operations Updates — AI Agents”. Grades and comments are never posted here.';
+const opsGcMembers = () => uniq([...(typeof peBoss==='function' ? peBoss() : []), ...(typeof pePMKeys==='function' ? pePMKeys() : []), ...HEADS]).filter(k=>PEOPLE[k]);
+const opsGcWelcome = () => '🤖 Welcome to Operations Updates — AI Agents.\nThis private group is for the CEO, the COO, HR, the department heads and the Project Managers. Dito nagre-report ang AI assistants (Jose, Cora at ang PM assistants):\n• ☀️ Morning operations radar every day at 9 AM — overdue deliverables, approvals waiting, follow-ups with no reply\n• ✅ Results of the follow-ups you ask them to do — done, everyone answered, or escalated\n\nRules for the AI agents:\n1. They answer from the records only (reports, tasks, messages, files, memory) — no guessing.\n2. Tasks, approvals and meetings are prepared first; they are done only when the person who asked replies “sige”.\n3. Payroll, salaries and HR records are never posted here — only in the private assistant thread of HR, the CEO or the COO.\n4. Pay, hiring and discipline decisions stay with people.\n5. Evaluation matters stay in “HR Performance Evaluation — AI Monitoring & Reports”.\n6. You see “… is typing / checking the reports…” while an assistant is working on your request.\n\nAsk anything here, e.g. “@Jose ano ang overdue ngayon?” or “i-follow up mo ang team ni Yam sa EOD nila”.';
+function opsGcDemo(){ if(BACKEND.mode==='live' || !SYNC.ready || !PEOPLE[PERSON]) return; const mem = opsGcMembers(); if(!mem.length) return;
+  let c = CHATS.find(x=>x.id===OPS_GC);
+  if(!c){ c = {id:OPS_GC, kind:'group', name:'Operations Updates — AI Agents', members:mem, private:true, agent:'asst:pa-coo', at:aicIso(),
+      desc:'Where the AI assistants report operations updates: the morning radar, results of follow-ups and escalations. Ask them anything here.'}; CHATS.push(c);
+    aicDemoPost('pa-coo', OPS_GC, opsGcWelcome(), [], 'M-ops-welcome', {aicGc:true}); }
+  else if(mem.some(k=>!(c.members||[]).includes(k))) c.members = uniq([...(c.members||[]), ...mem]);
+  const pe = CHATS.find(x=>x.id==='chat-peval'); if(pe && pe.desc!==OPS_RULES_EVAL) pe.desc = OPS_RULES_EVAL; }
+{ const _sc = aicScan; aicScan = function(){ try{ opsGcDemo(); }catch(e){} return _sc.apply(this, arguments); }; }
+
+/* demo: follow-up results (not evaluations, not pay/HR topics) are also posted in the Operations GC */
+const OPS_PRIVATE = /(salary|sahod|sweldo|payroll|payslip|pay slip|final pay|13th|disciplin|\bnte\b|memo|warning|terminat|resign|medical|sick|loan|cash advance|benefit)/i;
+{ const _dr = aicDemoReport; aicDemoReport = function(c, text, key, agent){ const ok = _dr.apply(this, arguments);
+    try{ const isEval = String(c.record?.type||'').startsWith('pe-') || (c.targets||[]).some(t=>String(t.record?.type||'').startsWith('pe-'));
+      const g = CHATS.find(x=>x.id===OPS_GC);
+      if(ok && g && ['done','alldone','esc'].includes(key) && !isEval && c.originChat!==OPS_GC && !c.private && !OPS_PRIVATE.test(`${c.text||''} ${c.title||''}`) && (g.members||[]).includes(c.by))
+        aicDemoPost(agent || c.agent, OPS_GC, (/^🤖/.test(text) ? text : '🤖 ' + text) + `\n— asked by ${first(c.by)}`, [], `M-opsr-${c.id.replace('AIC-', '')}-${key}`, {aicmd:c.id, aicGc:true, ops:true}); }catch(e){ console.warn('ops mirror', e); }
+    return ok; }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ops-gc', build:'2026-12-07 · 18', type:'feature', modules:['t75_opsgc'],
+  title:'Operations Updates GC for the AI agents + live “working…” indicators', text:'The AI assistants now report operations — the 9 AM operations radar, results of follow-ups and escalations — in the new “Operations Updates — AI Agents” group (CEO, COO, HR, heads and PMs). “HR Performance Evaluation — AI Monitoring & Reports” is for evaluations only: the assistants still answer evaluation questions, follow-ups and requests for updates there. While an assistant works on a request, everyone in the chat sees what it is doing (“Cora is checking the reports…”), also in the conversation list and in your private assistant thread.',
+  steps:['Open Messages → “Operations Updates — AI Agents”', 'Ask “@Jose ano ang overdue ngayon?”', 'Watch the “… is checking …” line while it works'], audience:{groups:['ceo','coo','hr','manager']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-06 · 1';
+const BUILD_ID = '2026-12-06 · 2';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -52144,6 +52144,80 @@ try{ const _ho = h201Open; h201Open = function(id){ const f = HRFILES.find(x=>x.
   {id:'perf-eval', build:'2026-12-06 · 1', type:'feature', modules:['t68_pe_core','t69_pe_ui'], tour:'perfeval',
    title:'Quarterly Performance Evaluation', text:'Self-evaluation (grades 1–5 with a reason for each), PM assessment side by side, HR review with AI observations, release with locked reports at 75% and below, HR meeting booking, acknowledgment and automatic 201 filing. First cycle opens January 30, 2027.',
    steps:['Performance Evaluation → My Performance Evaluation', 'Grade each criterion, explain why, submit', 'PMs: My team → Evaluate', 'HR: HR Management → review, approve, release'], audience:{groups:['all']}});
+
+/* ===== t70_tours.js — walkthroughs for the Dec 5–6 2026 announcements (monthly lead report, handoffs, tracker sync,
+   performance evaluation) + a fallback so a draft made before its walkthrough existed still gets screenshots ===== */
+
+/* ---------- studio demo data for the performance evaluation (studio frame only) ---------- */
+function peStudioSeed(){ if(!(typeof CC_STUDIO!=='undefined' && CC_STUDIO)) return null; if(PE.studio) return PE.studio;
+  const me = PERSON, y = Number(manilaDate().slice(0, 4));
+  try{
+    setPerson(HR_KEYS()[0] || 'luane'); PEDEMO.cc_pe_set_cfg({p_cfg:{firstOpen:`${y-1}-01-30`}}); PEDEMO.cc_pe_tick();
+    const cy = peCurCycle(); const L = PESTATUS.filter(s=>s.cycle===cy.id && s.kind==='va' && s.evaluator).sort((a, b)=>a.person.localeCompare(b.person));
+    const [lock, open, review, good] = L; const g = (s, f) => Object.fromEntries(peSelfOf(cy.id, s.person).criteria.map((c, i)=>[c.id, {g:f(i), why:'Handled the client deliverables this quarter — see the tracker and client comments.'}]));
+    const self = (s, f) => { setPerson(s.person); PEDEMO.cc_pe_self_save({p_cycle:cy.id, p_grades:g(s, f), p_submit:true}); };
+    const assess = (s, f, extra={}) => { setPerson(s.evaluator); const a = peAssessOf(cy.id, s.person);
+      PEDEMO.cc_pe_assess_save({p_cycle:cy.id, p_person:s.person, p_data:{grades:Object.fromEntries(a.criteria.map((c, i)=>[c.id, {g:f(i), why:i%2 ? 'Missed two client deadlines in the period.' : 'Deliverables were complete and on time.'}])), ...extra}, p_submit:true});
+      PEDEMO.cc_pe_ai_save({p_cycle:cy.id, p_person:s.person, p_text:peAIFallback(peFacts(cy.id, s.person)), p_meta:{source:'template'}}); };
+    [lock, open, review, good].filter(Boolean).forEach(s=>self(s, i=>1 + i%3));
+    if(lock) assess(lock, i=>4 + i%2, {improve:'Deadline management and client follow-ups', plan:'Weekly check-ins with the PM for six weeks'});
+    if(review) assess(review, i=>2 + i%2, {strengths:'Clear client communication'});
+    if(good) assess(good, i=>1 + i%2, {strengths:'Reliable, proactive, strong client feedback'});
+    setPerson(HR_KEYS()[0] || 'luane'); const d = manilaDate(new Date(Date.now() + 2*864e5));
+    PEDEMO.cc_pe_set_cfg({p_cfg:{avail:{slots:[{id:'S-studio', date:d, start:'13:00', end:'16:00', dur:30, max:6, link:'https://meet.google.com/abc-defg-hij', location:'Google Meet', people:[]}], blocks:[]}}});
+    [lock, good].filter(Boolean).forEach(s=>PEDEMO.cc_pe_approve({p_cycle:cy.id, p_person:s.person, p_report:{ai:peAssessOf(cy.id, s.person).ai?.text||''}}));
+    PEDEMO.cc_pe_release({p_ids:[lock, good].filter(Boolean).map(s=>s.id)});
+    PE.studio = {cycle:cy.id, lock:lock?.person, open:open?.id, openPm:open?.evaluator, review:review?.id, good:good?.person};
+  }catch(e){ console.warn('peStudioSeed', e); }
+  setPerson(me); return PE.studio; }
+
+const PE_TOAST = "if(!document.getElementById('toast')){ const t=document.createElement('div'); t.className='toast'; t.id='toast'; t.style.visibility='hidden'; document.body.appendChild(t); }";
+const PE_GO = (who, js) => `${PE_TOAST} const lg=document.getElementById('login'); if(lg) lg.style.display='none'; const S=peStudioSeed(); if(S){ setPerson(${who}); PE.popSeen=new Set(['x']); ${js} }`;
+window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {
+  perfeval:{steps:[
+    {id:'pe-va-form', run:PE_GO("S.lock && 'sam'", "PE.tab='mine'; PE.open=null; const s=PESTATUS.find(x=>x.cycle===S.cycle && x.kind==='va' && x.evaluator && x.stage==='Self-evaluation pending'); if(s) setPerson(s.person); PE.tab='mine'; go('perfeval')"),
+     wait:1400, focus:'#v-perfeval .pe-crit', title:'Grade yourself 1 to 5',
+     say:'Performance Evaluation → My Performance Evaluation. For every criterion pick a grade from 1 Outstanding to 5 Unsatisfactory and explain why. The form saves automatically.'},
+    {id:'pe-va-sum', run:PE_GO("'sam'", "const s=PESTATUS.find(x=>x.cycle===S.cycle && x.kind==='va' && x.evaluator && x.stage==='Self-evaluation pending'); if(s) setPerson(s.person); PE.tab='mine'; go('perfeval')"),
+     wait:1200, focus:'#v-perfeval .pe-sum', title:'Your score as you go',
+     say:'Your weighted score updates with every grade. Submit sends it straight to your Project Manager.'},
+    {id:'pe-pm', run:PE_GO("S.openPm", "PE.tab='team'; PE.open=S.open; go('perfeval')"), wait:1400, focus:'#v-perfeval .pe-side tbody tr', title:'PMs grade side by side',
+     say:'Project Managers see the VA’s own grades and reasons next to their official grade, add strengths, improvement areas and an action plan, then submit to HR.'},
+    {id:'pe-hr', run:PE_GO("HR_KEYS()[0]||'luane'", "PE.tab='hr'; PE.open=null; PE.seg='all'; go('perfeval')"), wait:1400, focus:'#v-perfeval .pe-segs', title:'HR Management',
+     say:'HR follows every evaluation: pending self-evaluations, PM assessments, HR review, release, mandatory meetings and acknowledgments, with filters and bulk release.'},
+    {id:'pe-ai', run:PE_GO("HR_KEYS()[0]||'luane'", "PE.tab='hr'; PE.open=S.review; go('perfeval')"), wait:1500, focus:'#v-perfeval button[onclick^="peApprove"]', title:'AI observations, edited by HR',
+     say:'The AI writes the observations only from the grades and reasons on record. HR edits or regenerates them, then approves.'},
+    {id:'pe-locked', run:PE_GO("S.lock", "PE.tab='mine'; PE.open=null; go('perfeval')"), wait:1300, focus:'#v-perfeval .pe-lock', title:'75% and below: talk with HR first',
+     say:'A report at 75% or below stays locked. The employee books one of HR’s open times; HR unlocks the report after the discussion.'},
+    {id:'pe-dash', run:PE_GO("HR_KEYS()[0]||'luane'", "PE.tab='dash'; PE.open=null; go('perfeval')"), wait:1400, focus:'#v-perfeval .pe-kpis', title:'Analytics for management',
+     say:'Completion, pending items, overdue evaluations, meetings and the score distribution update live. Everything is filed in each 201 file automatically.'}]},
+  lgmonthly:{steps:[
+    {id:'lgm-tab', as:'christian', setup:PE_TOAST, run:"lgwStudioSeed(); LGW.tab='monthly'; LGW.rid=null; LGW.month=lgwYmAdd(lgwYm(),-1); go('lgweekly')", wait:1300, focus:'#v-lgweekly .lgw-bar', title:'Monthly reports',
+     say:'Work → Leads → Weekly Report → Monthly reports. The monthly report is built from the saved weekly reports, with the Outreach Tracker filling any gaps.'},
+    {id:'lgm-report', setup:PE_TOAST, run:"lgwStudioSeed(); LGW.tab='monthly'; LGW.month=lgwYmAdd(lgwYm(),-1); go('lgweekly'); Promise.resolve(lgwMonthNow(LGW.cid))", wait:6000, focus:'#lgwMonthGen', title:'The whole month at a glance',
+     say:'Targets, sourcing, outreach, replies and good leads for the whole month, week by week. Review it, then publish it to the client link.'},
+    {id:'lgm-ho', setup:PE_TOAST, run:"lgwStudioSeed(); LGW.tab='monthly'; RENDER.lgweekly(); setTimeout(()=>{ const h=[...document.querySelectorAll('#v-lgweekly .card')].find(c=>/Passed to/.test(c.innerText)); if(h) h.id='lgmHoPanel'; },700)", wait:1500, focus:'#lgmHoPanel', title:'Passed to the client',
+     say:'Every opportunity passed to the client — calls and meetings, speaking, podcasts, media — with totals for the month.'}]},
+  lgsync:{steps:[
+    {id:'lgs-report', as:'christian', setup:PE_TOAST, run:"const c=lgwStudioSeed(); let n=0; const show=()=>{ const R=lgwReports(c)[0]; LGW.tab='reports'; LGW.rid=R?R.id:null; go('lgweekly'); if(!R && n++<12) setTimeout(show,400); }; show();", wait:5200, focus:['#v-lgweekly .lgw-rings', '#v-lgweekly .lgw-fn'], title:'Numbers from the Outreach Tracker',
+     say:'Accepted connections, DMs and connection notes, replies and conversations now come from the Outreach Tracker’s own history.'},
+    {id:'lgs-fix', setup:PE_TOAST, run:"const c=lgwStudioSeed(); LGW.tab='reports'; LGW.rid=(lgwReports(c)[0]||{}).id||null; RENDER.lgweekly()", wait:1300, focus:'#v-lgweekly button[onclick^="lgwManOpen"]', title:'Correct the numbers',
+     say:'If a figure is different in the tracker, Correct the numbers lets you type the tracker’s figure; the report and the monthly total use it.'}]}
+});
+
+/* the Dec 5–6 notes point at their walkthroughs */
+(window.OPS_RELEASE||[]).forEach(n=>{ if(n.id==='lg-monthly-report' || n.id==='lg-handoffs') n.tour = 'lgmonthly'; if(n.id==='lg-sync') n.tour = 'lgsync'; if(n.id==='perf-eval') n.tour = 'perfeval'; });
+
+/* a draft whose items have no walkthrough (made before the walkthrough shipped, or only code-detected items) still gets one:
+   from the changed modules first, then from the build */
+const REL_TOUR_BY_MODULE = [[/t6[89]_pe|t70_tours/, 'perfeval'], [/t6[56]_lg/, 'lgmonthly'], [/t67_lgsync|t63_lgweekly/, 'lgsync']];
+function relTourGuess(r){ const mods = (r.items||[]).flatMap(i=>i.modules||[]).map(String); const out = [];
+  REL_TOUR_BY_MODULE.forEach(([re, t])=>{ if(mods.some(m=>re.test(m)) && OPS_TOURS[t] && !out.includes(t)) out.push(t); });
+  if(!out.length){ const b = String(r.build||''), m = /^2026-12-05 · (\d+)$/.exec(b);
+    if(/^2026-12-06/.test(b)) out.push('perfeval'); else if(m){ const n = Number(m[1]); out.push(n >= 6 && n <= 8 ? 'lgmonthly' : n >= 9 ? 'lgsync' : 'lgweekly'); } }
+  return out.filter(t=>OPS_TOURS[t]); }
+if(typeof relTourOf==='function'){ const _rt = relTourOf; relTourOf = function(r){ let s = []; try{ s = _rt.apply(this, arguments); }catch(e){} if(s.length || !r) return s;
+    const T = relTourGuess(r); return T.flatMap(t=>OPS_TOURS[t].steps.map(st=>({...st, item:'tour-'+t, itemTitle:r.title||''}))); }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

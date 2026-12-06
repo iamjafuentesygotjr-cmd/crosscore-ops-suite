@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-07 · 18';
+const BUILD_ID = '2026-12-07 · 19';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54062,6 +54062,137 @@ const OPS_PRIVATE = /(salary|sahod|sweldo|payroll|payslip|pay slip|final pay|13t
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ops-gc', build:'2026-12-07 · 18', type:'feature', modules:['t75_opsgc'],
   title:'Operations Updates GC for the AI agents + live “working…” indicators', text:'The AI assistants now report operations — the 9 AM operations radar, results of follow-ups and escalations — in the new “Operations Updates — AI Agents” group (CEO, COO, HR, heads and PMs). “HR Performance Evaluation — AI Monitoring & Reports” is for evaluations only: the assistants still answer evaluation questions, follow-ups and requests for updates there. While an assistant works on a request, everyone in the chat sees what it is doing (“Cora is checking the reports…”), also in the conversation list and in your private assistant thread.',
   steps:['Open Messages → “Operations Updates — AI Agents”', 'Ask “@Jose ano ang overdue ngayon?”', 'Watch the “… is checking …” line while it works'], audience:{groups:['ceo','coo','hr','manager']}});
+
+/* ===== t76_concerns.js — everyone can message the AI assistants; every concern is tracked until it is really resolved.
+   • Any employee or VA (every portal except clients and applicants) can start a private thread with Cora, their PM's assistant
+     or Jose: Messages → AI Assistant Inbox → “＋ Ask an AI assistant”, or the 🤖 button in the top bar.
+   • The server agent logs concerns as requests (#number), solves what it can, asks the right person (PM, HR, COO) and keeps
+     following up until the employee confirms it is fixed or the action is verified (update-dec07d). Requests are never closed
+     just because the assistant answered.
+   • In their assistant thread, employees see their requests and status; PMs, HR and the execs see the requests they handle in
+     AI Commands → 📨 Employee requests.
+   • If the server agent is off, the portal still logs the request and the person who handles it is asked. ===== */
+let CONCERNS = [];
+COLL.concerns = {get:()=>CONCERNS, set:v=>CONCERNS=v, aud:r=>[r.by]};
+const CON_ST = {'Open':'b-draft', 'In progress':'b-scheduled', 'Waiting on someone':'b-scheduled', 'Waiting for confirmation':'b-pending', 'Resolved':'b-approved', 'Completed':'b-approved'};
+const conOpen = c => !['Resolved','Completed'].includes(c?.status);
+const conStatus = c => c.status==='Waiting on someone' && (c.waitingOn||[]).length ? `Waiting on ${(c.waitingOn||[]).map(first).join(', ')}` : c.status==='Waiting for confirmation' ? 'Waiting for your confirmation' : c.status;
+const conBadge = c => `<span class="badge ${CON_ST[c.status]||'b-draft'}">${esc(PERSON===c.by ? conStatus(c) : conStatus(c).replace('your confirmation', first(c.by) + '’s confirmation'))}</span>`;
+const conCan = () => PEOPLE[PERSON] && !['client','applicant'].includes(ROLE) && !['client','applicant'].includes(PEOPLE[PERSON]?.role);
+
+/* ---------- who I can ask ---------- */
+function conMyPMs(){ return uniq(CLIENTS.filter(c=>!(typeof isEnded==='function' && isEnded(c)) && (c.team||[]).includes(PERSON)).flatMap(c=>[...(c.pms||[]), c.mgr]).filter(k=>k && k!==PERSON)); }
+function conAgents(){ const L = [];
+  L.push({id:'cora', name:'Cora', what:'HR, leave, pay, documents, policies, the portal — or anything else', self:true});
+  pmAssistants().forEach(a=>{ if(a.pm===PERSON) L.push({id:a.id, name:a.name, what:'your own assistant: your team, clients, reports and follow-ups', self:true});
+    else if(conMyPMs().includes(a.pm)) L.push({id:a.id, name:a.name, what:`${first(a.pm)}’s assistant: your clients, tasks, deadlines and access`, self:true}); });
+  try{ if(typeof JOSE_KEY!=='undefined' && typeof cooKey==='function' && cooKey()) L.push({id:String(JOSE_KEY).replace(/^asst:/, ''), name:pname(JOSE_KEY) || 'Jose', what:'the COO’s assistant: operations, approvals, anything that needs the COO', jose:true}); }catch(e){}
+  return L; }
+function conThreadFor(a){ if(a.jose){ if(PERSON===cooKey()) return conSelf(a.id); return aiEnsureChat(JOSE_KEY, cooKey(), PERSON, null); } return conSelf(a.id); }
+function conSelf(agent){ const id = aiChatIdFor('asst:' + agent, PERSON); let c = CHATS.find(x=>x.id===id);
+  if(!c){ c = {id, kind:'dm', ai:true, agent:'asst:' + agent, owner:PERSON, self:true, name:'', members:[PERSON], at:nowISO(), from:[]}; CHATS.push(c); }
+  return c; }
+function conAsk(){ if(!conCan()) return toast('The AI assistants are for the Cross Core team');
+  const A = conAgents();
+  openModal('🤖 Ask an AI assistant', `<p class="hint" style="margin:0 0 10px">Message an assistant any time — questions, problems, requests. It answers, does what it is allowed to do, brings in your PM, HR or the COO when a person must act, and follows up until it is resolved.</p>
+    ${A.map(a=>{ const as = assistant(a.id); return `<button class="chat-item" style="width:100%;text-align:left;margin-bottom:6px" onclick="conOpen1('${esc(a.id)}')">${as ? `<img src="${faceURI(as.face)}" alt="" style="width:36px;height:36px;border-radius:50%">` : '🤖'}
+      <div style="min-width:0;flex:1"><div class="nm"><b>${esc(a.name)}</b></div><div class="pv" style="white-space:normal">${esc(a.what)}</div></div></button>`; }).join('')}`); }
+function conOpen1(id){ const a = conAgents().find(x=>x.id===id); if(!a) return; const c = conThreadFor(a); recordChange(); try{ closeModal(); }catch(e){} CHAT_OPEN = c.id; go('chat'); RENDER.chat(true);
+  setTimeout(()=>{ try{ el('chatMsg')?.focus(); }catch(e){} }, 200); }
+
+/* the AI Assistant Inbox: “＋ Ask an AI assistant” for everyone (it used to offer only Jose, once) */
+aiCanStartJose = function(){ try{ return conCan(); }catch(e){ return false; } };
+aiStartJose = function(){ conAsk(); };
+if(typeof mxListHTML==='function'){ const _ml = mxListHTML; mxListHTML = function(){ return String(_ml.apply(this, arguments)).replace(/＋ Chat with [^<]*/, '＋ Ask an AI assistant'); }; }
+
+/* the 🤖 button in the top bar, on every portal (not for clients or applicants) */
+function conTopBtn(){ try{ const msg = document.querySelector('button.icon-btn[title="Messages"]'); if(!msg) return; let b = el('conTopBtn');
+    if(!conCan()){ b?.remove(); return; }
+    if(!b){ b = document.createElement('button'); b.id = 'conTopBtn'; b.className = 'icon-btn'; b.title = 'Ask an AI assistant'; b.setAttribute('aria-label', 'Ask an AI assistant'); b.onclick = conAsk;
+      b.innerHTML = '<span style="font-size:17px;line-height:1">🤖</span><span class="cnt-badge" id="conTopDot" style="display:none"></span>'; msg.before(b); }
+    const n = CONCERNS.filter(c=>c.by===PERSON && c.status==='Waiting for confirmation').length + CONCERNS.filter(c=>conOpen(c) && (c.waitingOn||[]).includes(PERSON)).length;
+    const d = el('conTopDot'); if(d){ d.style.display = n ? '' : 'none'; d.textContent = n > 9 ? '9+' : n; d.title = n ? `${n} request${n===1?'':'s'} need${n===1?'s':''} you` : ''; } }catch(e){} }
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); setTimeout(conTopBtn, 300); return r; }; }
+setInterval(conTopBtn, 3000);
+
+/* ---------- my requests, in my assistant thread ---------- */
+function conMine(){ return CONCERNS.filter(c=>c.by===PERSON).sort((a,b)=>String(b.updatedAt||b.at).localeCompare(String(a.updatedAt||a.at))); }
+function conStrip(){ try{ const c = CHATS.find(x=>x.id===CHAT_OPEN); const pane = el('chatPane'), sc = el('chatScroll'); if(!pane || !sc) return;
+    let s = pane.querySelector(':scope > .con-strip'); const on = CURRENT==='chat' && aiThread(c) && aiPeer(c)===PERSON;
+    const L = on ? conMine().filter(x=>conOpen(x) || Date.now() - Date.parse(x.updatedAt||x.at) < 3*864e5).slice(0, 4) : [];
+    if(!L.length){ s?.remove(); return; }
+    const h = `<span class="hint" style="white-space:nowrap">🎫 My requests</span>${L.map(x=>`<button class="con-chip" onclick="conModal('${esc(x.id)}')"><b>#${esc(x.no)}</b> ${esc(String(x.title).slice(0, 38))} ${conBadge(x)}</button>`).join('')}<button class="con-chip" onclick="conList()">All</button>`;
+    if(!s){ s = document.createElement('div'); s.className = 'con-strip'; sc.before(s); }
+    if(s._h!==h){ s.innerHTML = h; s._h = h; } }catch(e){ console.warn('requests strip', e); } }
+{ const _rc = RENDER.chat; RENDER.chat = function(){ const r = _rc.apply(this, arguments); conStrip(); return r; }; }
+{ const _ar = SYNC.applyRemote; SYNC.applyRemote = function(ups){ const r = _ar.apply(this, arguments); try{ if((ups||[]).some(u=>u.collection==='concerns')){ conStrip(); conTopBtn(); if(CURRENT==='aicmd') RENDER.aicmd(); } }catch(e){} return r; }; }
+(()=>{ const s = document.createElement('style'); s.textContent = `.con-strip{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:6px 12px;border-bottom:1px solid var(--line,#eee);background:var(--card,#fff);flex:0 0 auto}
+  .con-chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line,#e5e5e5);border-radius:999px;padding:3px 10px;background:transparent;font-size:12px;white-space:nowrap;cursor:pointer;color:inherit}
+  .con-chip .badge{font-size:10px}.con-hist{border-left:2px solid var(--line,#e5e5e5);margin:6px 0 6px 6px;padding-left:12px}.con-hist div{margin:0 0 8px}`; document.head.appendChild(s); })();
+
+function conWho(k){ return /^asst:/.test(k||'') ? aicAgentName(String(k).replace(/^asst:/, '')) : pname(k); }
+function conModal(id){ const c = CONCERNS.find(x=>x.id===id); if(!c) return toast('That request is not available');
+  openModal(`🎫 Request #${esc(c.no)}`, `<div class="info-item"><span class="hint">Request</span><b>${esc(c.title)}</b></div>
+    <div class="info-item"><span class="hint">From</span>${esc(pname(c.by))} · ${esc(c.category)}${c.urgency==='high' ? ' · <span class="badge b-rejected">urgent</span>' : ''}</div>
+    <div class="info-item"><span class="hint">Status</span>${conBadge(c)}${c.reopened ? ` <span class="hint">reopened ${c.reopened}×</span>` : ''}</div>
+    ${(c.handlers||[]).length ? `<div class="info-item"><span class="hint">Handled by</span>${esc((c.handlers||[]).map(pname).join(', '))}</div>` : ''}
+    ${c.details ? `<div class="doc-paper" style="white-space:pre-wrap;margin:8px 0">${esc(c.details)}</div>` : ''}
+    ${c.resolution ? `<div class="info-item"><span class="hint">${c.status==='Resolved' ? 'Resolved' : 'Completed'}</span>${esc(c.resolution.how || '')} <span class="hint">— ${c.resolution.verified==='employee' ? 'confirmed by ' + esc(first(c.by)) : c.resolution.verified==='handler' ? 'done by ' + esc(pname(c.resolution.by)) : 'verified in the records'} · ${esc(mtDate(c.resolution.at))}</span></div>` : ''}
+    <div class="nav-label" style="padding:10px 0 4px">What happened</div><div class="con-hist">${(c.history||[]).map(h=>`<div><span class="hint">${esc(mtDate(h.at))} ${esc(mtTime(h.at))}</span> · <b>${esc(conWho(h.by))}</b> ${esc(h.act)}${h.note ? `<div class="hint" style="white-space:pre-wrap">${esc(h.note)}</div>` : ''}</div>`).join('')}</div>
+    ${c.chat && CHATS.some(x=>x.id===c.chat) ? `<button class="btn" onclick="closeModal();CHAT_OPEN='${esc(c.chat)}';go('chat');RENDER.chat(true)">Open the conversation</button>` : `<p class="hint">${c.by===PERSON ? '' : 'Reply to your assistant in your own thread — it updates ' + esc(first(c.by)) + ' and closes the loop.'}</p>`}`); }
+function conList(){ const L = conMine();
+  openModal('🎫 My requests', L.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Request</th><th>Status</th><th>Updated</th></tr></thead><tbody>${L.map(c=>`<tr style="cursor:pointer" onclick="conModal('${esc(c.id)}')"><td>${esc(c.no)}</td><td>${esc(c.title)}</td><td>${conBadge(c)}</td><td class="hint">${esc(mtDate(c.updatedAt||c.at))}</td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="empty">No requests yet. Ask an assistant anything — it logs requests that need follow-through.</div>'); }
+
+/* ---------- AI Commands → 📨 Employee requests (the requests I handle or may see) ---------- */
+const CONV = {f:'open'};
+{ const _r = RENDER.aicmd; RENDER.aicmd = function(){ _r.apply(this, arguments); const v = el('v-aicmd'); if(!v) return;
+    const all = CONCERNS.filter(c=>c.by!==PERSON); if(!all.length && !aicCan()) return;
+    const L = all.filter(c=>CONV.f==='all' ? true : CONV.f==='mine' ? (c.waitingOn||[]).includes(PERSON) || (c.handlers||[]).includes(PERSON) : conOpen(c)).sort((a,b)=>String(b.updatedAt||b.at).localeCompare(String(a.updatedAt||a.at))).slice(0, 80);
+    const box = document.createElement('div'); box.className = 'card'; box.id = 'conCard'; box.style.marginTop = '14px';
+    const chip = (k, t) => `<button class="con-chip" style="${CONV.f===k ? 'border-color:var(--accent,#7C3AED);font-weight:600' : ''}" onclick="CONV.f='${k}';RENDER.aicmd()">${t}</button>`;
+    box.innerHTML = `<div class="card-h"><h3>📨 Employee requests</h3><span class="hint">concerns employees and VAs raised with the assistants — followed up until resolved</span></div>
+      <div class="card-b"><div style="display:flex;gap:6px;margin-bottom:10px">${chip('open', `Open (${all.filter(conOpen).length})`)}${chip('mine', `Waiting for me (${all.filter(c=>conOpen(c) && (c.waitingOn||[]).includes(PERSON)).length})`)}${chip('all', 'All')}</div>
+      ${L.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>From</th><th>Request</th><th>Topic</th><th>Status</th><th>Updated</th></tr></thead><tbody>${L.map(c=>`<tr style="cursor:pointer" onclick="conModal('${esc(c.id)}')">
+        <td>${esc(c.no)}</td><td>${esc(pname(c.by))}</td><td style="max-width:300px">${esc(c.title)}${c.reopened ? ' <span class="hint">· reopened</span>' : ''}</td><td>${esc(c.category)}</td><td>${conBadge(c)}</td><td class="hint" style="white-space:nowrap">${esc(mtDate(c.updatedAt||c.at))}</td></tr>`).join('')}</tbody></table></div>`
+        : '<div class="empty">No requests here.</div>'}
+      <p class="hint" style="margin-top:8px">To answer a request, reply to your assistant in your own thread (or tell it “done na yung #12”) — it updates the employee and closes the loop once it is confirmed.</p></div>`;
+    el('conCard')?.remove(); v.appendChild(box); }; }
+
+/* ---------- when the server agent is off: log the request so a person still picks it up ---------- */
+const CONI = {done:new Set()};
+const CON_REQ = /(paano|pano|pwede|puwede|hindi|di ko|ayaw|wala|kulang|kailangan|need|help|tulong|request|problem|issue|error|access|leave|sahod|sweldo|pay|salary|schedule|concern|reklamo|how|can i|can you|could|please|pls|\?)/i;
+async function conIntake(m){ if(CONI.done.has(m.id)) return; CONI.done.add(m.id);
+  if(BACKEND.mode==='live'){ try{ await SYNC.flush?.(); const {error} = await BACKEND.sb.rpc('cc_concern_intake', {p_msg:m.id}); if(error) console.warn('intake', error.message); }catch(e){ console.warn('intake', e); } return; }
+  conIntakeDemo(m); }
+function conIntakeDemo(m){ const c = CHATS.find(x=>x.id===m.chat); const ag = String(c?.agent||'asst:cora').replace(/^asst:/, ''); const t = String(m.text||'');
+  if(CONCERNS.some(x=>x.source===m.id)) return;
+  const cat = /(sahod|sweldo|salary|payroll|payslip|final pay|13th|deduction|kaltas|bonus|loan)/i.test(t) ? 'payroll' : /(leave|absent|sick|medical|contract|benefit|coe|certificate|resign|clearance|sss|philhealth|pag-?ibig)/i.test(t) ? 'hr'
+    : /(password|login|access|account|portal|error|bug|locked)/i.test(t) ? 'access' : /(client|task|deliverable|deadline|carousel|report|eod)/i.test(t) ? 'work' : 'other';
+  const hand = ['hr','payroll'].includes(cat) ? HR_KEYS().filter(k=>k!==PERSON) : cat==='access' ? [cooKey()] : (conMyPMs().length ? conMyPMs() : [cooKey()]);
+  const no = String(CONCERNS.reduce((n, x)=>Math.max(n, +x.no||0), 0) + 1); const now = nowISO();
+  const r = {id:'CON-demo-' + no, no, by:PERSON, chat:m.chat, agent:ag, title:t.replace(/\s+/g, ' ').slice(0, 80), details:t, category:cat, urgency:'normal', status:'Waiting on someone', handlers:hand, waitingOn:hand, at:now, updatedAt:now, source:m.id, reopened:0,
+    history:[{at:now, by:PERSON, act:'opened'}, {at:now, by:'asst:' + ag, act:'asked ' + hand.map(first).join(', ')}]};
+  CONCERNS.push(r);
+  hand.forEach(k=>{ const ak = k===cooKey() ? String(JOSE_KEY).replace(/^asst:/, '') : HR_KEYS().includes(k) ? 'cora' : (pmAssistants().find(a=>a.pm===k)?.id || 'cora');
+    const th = aiChatIdFor('asst:' + ak, k); if(!CHATS.some(x=>x.id===th)) CHATS.push({id:th, kind:'dm', ai:true, agent:'asst:' + ak, owner:k, self:true, name:'', members:[k], at:now, from:[]});
+    aicDemoPost(ak, th, `📨 Request #${no} from ${pname(PERSON)} (${cat}): “${r.title}”\n${t}\n\nReply here with what you did or decided — I will update ${first(PERSON)} and keep following up until it is resolved.`, [k], `M-cona-${r.id}-${k}`, {concern:r.id}); });
+  aicDemoPost(ag, m.chat, `🎫 Got it — I logged this as request #${no} and passed it to ${hand.map(first).join(', ')}. I will update you here and keep following up until it is resolved.`, [PERSON], `M-con-${r.id}-intake`, {concern:r.id});
+  recordChange(); conStrip(); }
+/* my message in my own assistant thread (Cora or a PM assistant) while the server agent is not handling it → the request is logged */
+{ const _sc = aicScan; aicScan = function(){ try{ if(conCan() && SYNC.ready && !(typeof agentOn==='function' && agentOn())){
+      MESSAGES.filter(m=>m.by===PERSON && m.text && !CONI.done.has(m.id) && Date.now() - Date.parse(m.at||0) < 2*60e3).forEach(m=>{ const c = CHATS.find(x=>x.id===m.chat);
+        if(!aiThread(c) || aiPeer(c)!==PERSON || (typeof JOSE_KEY!=='undefined' && c.agent===JOSE_KEY)) return;
+        const t = String(m.text).trim(); if(t.length < 12 || !CON_REQ.test(t) || /^(hi|hello|hey|thanks|salamat|ok|okay|sige)\b[\s!.]*$/i.test(t)) return;
+        if(pmAssistants().some(a=>'asst:' + a.id===c.agent && a.pm===PERSON)) return;   /* a PM in her own assistant's thread: the built-in assistant handles it */
+        CONI.done.add(m.id); setTimeout(()=>{ const answered = MESSAGES.some(x=>x.chat===m.chat && isAssistantKey(x.by) && (x.at||'') >= (m.at||'')); CONI.done.delete(m.id); if(!answered) conIntake(m); }, 9000); }); }
+    else if(typeof AGENT!=='undefined') MESSAGES.filter(m=>m.by===PERSON && AGENT.legacy?.has(m.id) && !CONI.done.has(m.id)).forEach(m=>{ const c = CHATS.find(x=>x.id===m.chat);
+        if(aiThread(c) && aiPeer(c)===PERSON && c.agent!==JOSE_KEY && String(m.text||'').trim().length >= 12 && CON_REQ.test(m.text)) conIntake(m); }); }catch(e){ console.warn('concern intake', e); }
+    return _sc.apply(this, arguments); }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-for-everyone', build:'2026-12-07 · 19', type:'feature', modules:['t76_concerns'],
+  title:'Everyone can message the AI assistants — and every concern is followed through', text:'Every employee and VA can now message Cora, their PM’s assistant or Jose directly (🤖 in the top bar, or Messages → AI Assistant Inbox → “Ask an AI assistant”). The assistant answers, does what it is allowed to do, logs requests that need follow-through (#number), brings in the PM, HR or the COO when a person has to act or approve, reminds them, and escalates to the COO if nobody answers. A request is only closed when the employee confirms it is fixed or the action is verified — never just because the assistant answered. If the problem comes back, just say so and it reopens with the full history.',
+  steps:['Tap 🤖 in the top bar and choose an assistant', 'Write your question or concern', 'See your requests and their status at the top of the thread; PMs, HR and the execs see theirs in AI Commands → 📨 Employee requests'], audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

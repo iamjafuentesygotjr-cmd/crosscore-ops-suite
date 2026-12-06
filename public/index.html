@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-06 · 4';
+const BUILD_ID = '2026-12-06 · 5';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -52370,7 +52370,7 @@ function aicParse(text, o={}){
   }
   return null;
 }
-const aicIsCommand = (t, o) => { try{ return !!aicParse(t, o); }catch(e){ return false; } };
+function aicIsCommand(t, o){ try{ return !!aicParse(t, o); }catch(e){ return false; } }
 
 /* ---------- 4. the records an answer is built from (only what the requester's portal can see) ---------- */
 function aicEvalState(){ const cy = typeof peCurCycle==='function' ? peCurCycle() : null; if(!cy) return {cy:null};
@@ -52753,7 +52753,7 @@ function aicMentionAgent(m){ const t = String(m.text||''); const c = CHATS.find(
     const names = uniq([a.name, a.name.replace(/'s Assistant$/i, ' Assistant'), id==='cora' ? 'Cora' : null].filter(Boolean)); if(names.some(n=>new RegExp(`(^|\\s)@${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`, 'i').test(t))) return id; }
   return null; }
 const aicReplyId = id => 'M-aicre-' + String(id).replace(/[^A-Za-z0-9_-]/g, '');
-async function aicAnswerMessage(m, agent){ if(MESSAGES.some(x=>x.id===aicReplyId(m.id))) return; AIC.seen.add(m.id);
+async function aicAnswerMessage(m, agent){ if(MESSAGES.some(x=>x.id===aicReplyId(m.id))) return; AIC.busySet = AIC.busySet || new Set(); if(AIC.busySet.has(m.id)) return; AIC.busySet.add(m.id); AIC.seen.add(m.id);
   const c = CHATS.find(x=>x.id===m.chat); const text = String(m.text||'').replace(/(^|\s)@[\w'’ -]*?(assistant|cora)\b/ig, ' ').trim();
   let reply = null; try{ reply = await aicHandle(text, {agent, chat:c, source:'chat'}); }catch(e){ reply = '⚠ ' + e.message; } if(reply==null) return false;
   const own = c?.ai && c.kind==='dm'; const id = aicReplyId(m.id);
@@ -52872,6 +52872,88 @@ if(typeof jwfPanelHTML==='function'){ const _jp = jwfPanelHTML; jwfPanelHTML = f
     const L = aicVisible().filter(c=>!AIC_DONE.includes(c.status) && !c.parent); if(!L.length) return h;
     const sec = `<details class="jwf-sec" open><summary>🤖 Instructions in progress (all assistants) <span class="pill">${L.length}</span></summary><div class="jwf-body">${L.slice(0, 8).map(c=>`<div class="jwf-li"><a href="#" onclick="AIC.open='${c.id}';go('aicmd');return false"><b>${esc(c.title)}</b></a> — ${esc(c.status)} · ${(c.targets||[]).filter(t=>t.status==='Completed').length}/${(c.targets||[]).length} done${(c.children||[]).length ? ` · ${c.children.length} delegated` : ''}</div>`).join('')}<div><a href="#" onclick="go('aicmd');return false">Open AI Commands →</a></div></div></details>`;
     return h.replace('<div class="card-b">', '<div class="card-b">' + sec); }catch(e){ return h; } }; }
+
+/* ---------- 13. the assistants talk to each other in the evaluation group chat, in real time ---------- */
+const AIC_GC = 'chat-peval';
+const aicGcOk = () => CHATS.some(c=>c.id===AIC_GC && (c.members||[]).includes(PERSON));
+async function aicGcSay(agent, text, mid, ref){ if(!aicGcOk()) return false;
+  if(!aicLive()){ const ok = aicDemoPost(agent, AIC_GC, text, [], mid, {aicGc:true, ...(ref ? {aicmd:ref} : {})}); recordChange(); try{ if(CURRENT==='chat' && CHAT_OPEN===AIC_GC) updateMessages(CHATS.find(c=>c.id===AIC_GC)); }catch(e){} return ok; }
+  const {data, error} = await BACKEND.sb.rpc('cc_aic_gc', {p_agent:agent, p_text:text, p_mid:mid, p_ref:ref||null}); if(error) throw new Error(error.message);
+  await aicPull(); return !!data; }
+/* one exchange: each assistant speaks in turn, a moment apart, so everyone in the GC sees the conversation unfold */
+async function aicGcConvo(lines, ref){ if(!aicGcOk() || !lines.length) return 0; const base = 'M-aicg-' + (ref||uid('')).replace(/^AIC-/, '').replace(/[^A-Za-z0-9_-]/g, '') + '-' + Date.now().toString(36); let n = 0;
+  for(let i=0;i<lines.length;i++){ if(i) await new Promise(r=>setTimeout(r, AIC.gcDelay ?? (1800 + Math.round(Math.random()*900))));
+    try{ if(await aicGcSay(lines[i].agent, lines[i].text, `${base}-${i}`, ref)) n++; }catch(e){ console.warn('GC post', e.message); }
+    try{ if(CURRENT==='chat' && CHAT_OPEN===AIC_GC){ const sc = el('chatScroll'); if(sc) setTimeout(()=>{ sc.scrollTop = sc.scrollHeight; }, 120); } }catch(e){} }
+  return n; }
+const aicAt = agent => '@' + aicAgentName(agent);
+function aicReadiness(lang, lead){ const L = (en, tl) => aicL(lang, en, tl); const c = peCfg(); const cy = peCurCycle(); const E = aicEvalState();
+  const days = Math.ceil((Date.parse(c.firstOpen + 'T00:00:00+08:00') - Date.now())/864e5);
+  const pms = aicPMs().filter(k=>paForPM(k)); const elig = peEligible(c); const noEv = elig.filter(x=>!peEvaluatorFor(x.k, x.kind, c));
+  const wsum = k => (c.criteria[k]||[]).reduce((a, x)=>a + Number(x.weight||0), 0);
+  const slots = (c.avail?.slots||[]).filter(s=>s.date >= manilaDate()).length;
+  const hr = cy ? L(`HR status for ${cy.label}: ${E.hr.length} waiting for HR review, ${E.approved.length} approved but not released, ${E.locked.length} locked until the HR meeting, ${E.ack.length} not yet acknowledged. Open HR meeting times: ${slots}.${slots ? '' : ' ⚠ Please add meeting times before releasing.'}`,
+                     `HR status para sa ${cy.label}: ${E.hr.length} naghihintay ng HR review, ${E.approved.length} approved pero hindi pa released, ${E.locked.length} naka-lock hanggang HR meeting, ${E.ack.length} hindi pa acknowledged. Bukas na HR meeting slots: ${slots}.${slots ? '' : ' ⚠ Kailangan magdagdag ng meeting times bago mag-release.'}`)
+    : L(`From HR’s side: criteria are set — VA ${(c.criteria.va||[]).length} criteria (${wsum('va')}%), PM ${(c.criteria.pm||[]).length} criteria (${wsum('pm')}%)${wsum('va')===100 && wsum('pm')===100 ? ' ✓' : ' ⚠ weights must total 100'}. Grading 1–5, mandatory HR discussion at ${c.restrictAt}% and below. Open HR meeting times: ${slots}${slots ? '' : ' ⚠ (add some before the first release)'}. ${noEv.length ? `⚠ ${noEv.length} people have no evaluator yet: ${noEv.slice(0, 8).map(x=>first(x.k)).join(', ')}${noEv.length > 8 ? '…' : ''}.` : 'Everyone has an evaluator ✓.'}`,
+        `Mula sa HR: naka-set na ang criteria — VA ${(c.criteria.va||[]).length} criteria (${wsum('va')}%), PM ${(c.criteria.pm||[]).length} criteria (${wsum('pm')}%)${wsum('va')===100 && wsum('pm')===100 ? ' ✓' : ' ⚠ dapat 100% ang weights'}. Grading 1–5, mandatory HR discussion kapag ${c.restrictAt}% pababa. Bukas na HR meeting slots: ${slots}${slots ? '' : ' ⚠ (magdagdag bago ang unang release)'}. ${noEv.length ? `⚠ ${noEv.length} ang wala pang evaluator: ${noEv.slice(0, 8).map(x=>first(x.k)).join(', ')}${noEv.length > 8 ? '…' : ''}.` : 'Lahat may evaluator ✓.'}`);
+  const team = pms.map(pm=>{ const T = aicTeam(pm); const mine = elig.filter(x=>x.kind==='va' && peEvaluatorFor(x.k, x.kind, c)===pm); const late = aicTaskState(T); const pend = cy ? aicEvalPendingFor(pm, E) : [];
+    return {pm, agent:paForPM(pm).id, text:'→ ' + aicAgentName(lead) + ': ' + (cy
+      ? (pend.length ? L(`${first(pm)}'s team — ${pend.length} still pending: ${pend.slice(0, 6).map(x=>x.label).join('; ')}${pend.length > 6 ? '…' : ''}. I’m following up with them privately.`, `Team ni ${first(pm)} — ${pend.length} pa ang pending: ${pend.slice(0, 6).map(x=>x.label).join('; ')}${pend.length > 6 ? '…' : ''}. Pina-follow up ko na sila nang private.`)
+                     : L(`${first(pm)}'s team — everything submitted for ${cy.label} ✓.`, `Team ni ${first(pm)} — naipasa na lahat para sa ${cy.label} ✓.`))
+      : L(`${first(pm)}'s team: ${T.length} VA${T.length===1?'':'s'} on her clients, ${mine.length} will be evaluated by ${first(pm)}. ${late.length ? `${late.length} overdue deliverable${late.length===1?'':'s'} right now (${uniq(late.map(t=>first(t.assignee))).slice(0, 5).join(', ')}).` : 'No overdue deliverables ✓.'} ${first(pm)}'s own self-evaluation goes to ${pname(peEvaluatorFor(pm, 'pm', c))}. Ready for ${peDayYmd(c.firstOpen)}.`,
+          `Team ni ${first(pm)}: ${T.length} VA sa mga client niya, ${mine.length} ang ie-evaluate ni ${first(pm)}. ${late.length ? `${late.length} overdue deliverable ngayon (${uniq(late.map(t=>first(t.assignee))).slice(0, 5).join(', ')}).` : 'Walang overdue deliverables ✓.'} Ang self-evaluation ni ${first(pm)} ay mapupunta kay ${first(peEvaluatorFor(pm, 'pm', c))}. Ready para sa ${peDayYmd(c.firstOpen)}.`))}; });
+  return {cy, days, noEv, slots, hr, team, wsumOk:wsum('va')===100 && wsum('pm')===100}; }
+async function aicEvalCheck(agent, P){ const lang = P.lang; const L = (en, tl) => aicL(lang, en, tl);
+  if(!aicGcOk()) return L('You’re not in the HR Performance Evaluation group chat, so I can’t hold the check there.', 'Wala ka sa HR Performance Evaluation group chat kaya hindi ko magagawa doon ang check.');
+  const lead = agent; const R = aicReadiness(lang, lead);
+  const others = [...(lead!=='cora' ? ['cora'] : []), ...R.team.map(t=>t.agent).filter(a=>a!==lead)];
+  const ask = R.cy ? L(`${others.map(aicAt).join(' ')} — ${first(PERSON)} asked for a status check on ${R.cy.label}. Please report what’s still pending in your area.`, `${others.map(aicAt).join(' ')} — Hiniling ni ${first(PERSON)} ang status check para sa ${R.cy.label}. Paki-report kung ano pa ang pending sa inyo.`)
+    : L(`${others.map(aicAt).join(' ')} — ${first(PERSON)} asked for a readiness check before the first quarterly evaluation (${peDayYmd(peCfg().firstOpen)}, ${R.days} days from now). Please report your team’s status.`, `${others.map(aicAt).join(' ')} — Hiniling ni ${first(PERSON)} ang readiness check bago ang unang quarterly evaluation (${peDayYmd(peCfg().firstOpen)}, ${R.days} araw mula ngayon). Paki-report ang status ng team ninyo.`);
+  const lines = [{agent:lead, text:'🤖 ' + ask}];
+  if(lead!=='cora') lines.push({agent:'cora', text:'🤖 → ' + aicAgentName(lead) + ': ' + R.hr}); else lines.push({agent:'cora', text:'🤖 ' + R.hr});
+  R.team.filter(t=>t.agent!==lead || lead==='cora').forEach(t=>lines.push({agent:t.agent, text:'🤖 ' + t.text}));
+  const todo = [...(!R.slots ? [L('HR to add meeting times', 'HR: magdagdag ng meeting times')] : []), ...(R.noEv.length ? [L(`assign an evaluator to ${R.noEv.length} people (HR Management → Reassign)`, `mag-assign ng evaluator sa ${R.noEv.length} tao (HR Management → Reassign)`)] : []), ...(!R.wsumOk ? [L('fix the criteria weights', 'ayusin ang criteria weights')] : [])];
+  lines.push({agent:lead, text:'🤖 ' + L(`Summary for ${first(PERSON)}: ${R.team.length} PM team${R.team.length===1?'':'s'} reported. ${todo.length ? 'To do: ' + todo.join('; ') + '.' : 'Everything is ready ✓.'} I’ll keep monitoring and post here when evaluations open.`, `Summary para kay ${first(PERSON)}: nag-report ang ${R.team.length} PM team. ${todo.length ? 'Kailangang gawin: ' + todo.join('; ') + '.' : 'Ready na lahat ✓.'} Tuloy ang monitoring ko at magpo-post ako dito kapag bukas na ang evaluations.`)});
+  const c = await aicCreate(agent, P, {intent:'report', title:R.cy ? L(`Status check — ${R.cy.label}`, `Status check — ${R.cy.label}`) : L('Evaluation readiness check', 'Evaluation readiness check'), until:'once', notify:'none', targets:[]});
+  aicGcConvo(lines, c.id);
+  return L(`On it — the assistants are talking it through in the HR Performance Evaluation group chat now (${lines.length} messages, a couple of seconds apart). I’ll post the summary there.`, `Sige po — nag-uusap na ang mga assistant sa HR Performance Evaluation GC ngayon (${lines.length} na message, ilang segundo ang pagitan). Ipo-post ko doon ang summary.`); }
+// the parser: readiness / status checks of the whole evaluation
+{ const _p = aicParse; aicParse = function(text, o={}){ const raw = aicNorm(text), l = raw.toLowerCase();
+    if(/\b(ready|readiness|handa|status check|i ?check (mo )?(lahat|all)|check (all|every|each) team|kumusta(hin)? (ang|lahat ng) team|lahat ng team)\b/.test(l) && /\bevaluation|team|teams\b/.test(l) && !/\b(follow up|remind|paalala)\b/.test(l)) return {raw, text, lang:aicLang(raw), kind:'evalcheck'};
+    return _p.apply(this, arguments); }; }
+// evaluation delegations are also discussed in the GC; before the first cycle the check runs instead of “nothing open”
+{ const _d = aicDelegate; aicDelegate = async function(agent, P){
+    if(P.dom==='eval' && !aicEvalState().cy) return aicEvalCheck(agent, {...P, kind:'evalcheck'});
+    const before = new Set(AICMD.map(c=>c.id)); const r = await _d.apply(this, arguments);
+    const c = AICMD.find(x=>!before.has(x.id) && !x.parent && x.by===PERSON && x.intent==='delegate'); if(!c || P.dom!=='eval') return r;
+    const K = AICMD.filter(x=>(c.children||[]).includes(x.id)); const lang = P.lang;
+    const lines = [{agent, text:'🤖 ' + aicL(lang, `${K.map(k=>aicAt(k.agent)).join(' ')} — ${first(PERSON)} is asking: “${P.text.slice(0, 180)}”. Please check your team’s records and follow up.`, `${K.map(k=>aicAt(k.agent)).join(' ')} — Tanong ni ${first(PERSON)}: “${P.text.slice(0, 180)}”. Paki-check ang records ng team ninyo at i-follow up.`)},
+      ...K.map(k=>{ const a = MESSAGES.filter(m=>m.a2a && m.aicmd===c.id && m.by==='asst:' + k.agent).slice(-1)[0]; return {agent:k.agent, text:'🤖 ' + (a ? a.text : `→ ${aicAgentName(agent)}: ` + aicL(lang, `${k.targets.length} follow-up${k.targets.length===1?'':'s'} sent.`, `${k.targets.length} na follow-up ang naipadala.`))}; }),
+      {agent, text:'🤖 ' + aicL(lang, `Noted. ${K.reduce((a, k)=>a + k.targets.length, 0) + (c.targets||[]).length} people are being followed up across ${K.length + ((c.targets||[]).length ? 1 : 0)} team(s). I’ll post progress here as submissions come in (verified in the portal).`, `Noted. ${K.reduce((a, k)=>a + k.targets.length, 0) + (c.targets||[]).length} tao ang fina-follow up sa ${K.length + ((c.targets||[]).length ? 1 : 0)} team. Magpo-post ako ng progress dito habang may nagsu-submit (na-verify sa portal).`)}];
+    aicGcConvo(lines, c.id); return r + aicL(lang, '\n\n(The assistants are also discussing it in the HR Performance Evaluation group chat.)', '\n\n(Pinag-uusapan din ito ng mga assistant sa HR Performance Evaluation GC.)'); }; }
+{ const _h = aicHandle; aicHandle = async function(text, o={}){ const agent = o.agent || aicMyAgent(); const P = aicParse(text, {ctx:aicCtx(agent), chat:o.chat});
+    if(P?.kind==='evalcheck' && aicCan()){ try{ return await aicEvalCheck(aicCanUse(agent) ? agent : aicMyAgent(), P); }catch(e){ return '⚠ ' + e.message; } }
+    // anyone authorized may ASK a PM's assistant about its team (read-only, from the records) — e.g. HR in the GC
+    if(P?.kind==='report' && aicCan() && aicAgentOwner(agent) && PEOPLE[aicAgentOwner(agent)]?.role==='manager' && aicAgentOwner(agent)!==PERSON){ const pm = aicAgentOwner(agent); const E = aicEvalState(); const lang = P.lang;
+      const pend = E.cy ? aicEvalPendingFor(pm, E) : []; const ts = aicTeamStatus(pm, lang);
+      return (E.cy ? aicL(lang, `${first(pm)}'s team, ${E.cy.label}: ${pend.length ? pend.length + ' pending — ' + pend.slice(0, 8).map(x=>x.label).join('; ') : 'everything submitted ✓'}.`, `Team ni ${first(pm)}, ${E.cy.label}: ${pend.length ? pend.length + ' pending — ' + pend.slice(0, 8).map(x=>x.label).join('; ') : 'naipasa na lahat ✓'}.`) + '\n' : aicNoCycle(lang) + '\n') + ts.text; }
+    return _h.apply(this, arguments); }; }
+// in the evaluation GC, answers are posted in the conversation itself (not in a side thread)
+{ const _am = aicAnswerMessage; aicAnswerMessage = async function(m, agent){ if(m.chat!==AIC_GC) return _am.apply(this, arguments);
+    if(MESSAGES.some(x=>x.id===aicReplyId(m.id))) return; AIC.busySet = AIC.busySet || new Set(); if(AIC.busySet.has(m.id)) return; AIC.busySet.add(m.id); AIC.seen.add(m.id); const c = CHATS.find(x=>x.id===m.chat);
+    const text = String(m.text||'').replace(/(^|\s)@[\w'’ -]*?(assistant|cora)\b/ig, ' ').trim(); let reply = null; try{ reply = await aicHandle(text, {agent, chat:c, source:'chat'}); }catch(e){ reply = '⚠ ' + e.message; } if(reply==null) return false;
+    const id = aicReplyId(m.id); if(MESSAGES.some(x=>x.id===id)) return true;
+    const short = /\n\n/.test(reply) && /pinag-uusapan|discussing it|coordinat/i.test(reply) ? reply.split(/\n\n/)[0] : reply;
+    MESSAGES.push({id, chat:m.chat, by:'asst:' + agent, kind:'assistant', text:`@${pname(PERSON)} ${short}`.slice(0, 3800), at:aicIso(), files:[], mentions:[PERSON], replyTo:m.id, asker:PERSON, aicGc:true});
+    AIC.seen.add(id); try{ JM.known.add(id); }catch(e){} recordChange(); try{ if(CURRENT==='chat' && CHAT_OPEN===m.chat) updateMessages(c); }catch(e){} return true; }; }
+// questions to an assistant in the evaluation GC count even when they are not instructions
+{ const _ic = aicIsCommand; aicIsCommand = function(t, o){ if(_ic(t, o)) return true; return o?.chat?.id===AIC_GC && /\b(pending|ilan|sino|status|kumusta|how many|who|ready|check)\b/i.test(t||''); }; }
+{ const _ja2 = joseAnswer; joseAnswer = async function(m, retry){ if(m.chat===AIC_GC && aicCan() && aicIsCommand(josePlain(m.text||''), {chat:CHATS.find(x=>x.id===m.chat)})) return aicAnswerMessage({...m, text:josePlain(m.text||'')}, 'pa-coo'); return _ja2.apply(this, arguments); }; }
+// demo: progress from the 5-minute check is also posted in the GC (the database does the same)
+{ const _dr = aicDemoReport; aicDemoReport = function(c, text, key, agent){ const ok = _dr.apply(this, arguments);
+    const isEval = String(c.record?.type||'').startsWith('pe-') || (c.targets||[]).some(t=>String(t.record?.type||'').startsWith('pe-'));
+    if(ok && isEval && (['esc','done','alldone'].includes(key) || /^p/.test(key)) && CHATS.some(x=>x.id===AIC_GC)) aicDemoPost(agent || c.agent, AIC_GC, '🤖 ' + text, [], `M-aicg-${c.id.replace('AIC-', '')}-${key}`, {aicmd:c.id, aicGc:true});
+    return ok; }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

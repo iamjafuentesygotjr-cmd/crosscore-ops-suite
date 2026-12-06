@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-05 · 16';
+const BUILD_ID = '2026-12-06 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -51248,6 +51248,902 @@ async function lgwManSave(rid){ const R = LGWEEK.find(x=>x.id===rid); if(!R) ret
   lgwReportsHTML = function(cid, opt){ const h = _r.apply(this, arguments); const L = opt?.list || lgwReports(cid), r = L.find(x=>x.id===LGW.rid); if(!r || !lgwCanTeam(cid)) return h;
     const n = (r.stats?.manual||[]).length;
     return `<div style="display:flex;justify-content:flex-end;margin:-4px 0 8px"><button class="btn" onclick="lgwManOpen('${r.id}')">✎ Correct the numbers${n ? ` (${n} from the tracker)` : ''}</button></div>` + h; }; }
+
+/* ===== t68_pe_core — HR Performance Evaluation: records, rules, server calls (Dec 6 2026) =====
+   Live: every change goes through the database functions in update-dec06-performance-evaluation.sql (cc_pe_*), which
+   also run the hourly schedule (pg_cron). The portal only reads the records it is allowed to see.
+   Demo: PEDEMO applies the very same rules in the browser so every screen can be tried without a server. */
+
+let PECFG = [], PECYCLE = [], PESTATUS = [], PESELF = [], PEASSESS = [], PEREPORT = [], PEMEET = [], PENOTE = [], PELOG = [], PEANNUAL = [];
+const PE_COLLS = ['pecfg','pecycle','pestatus','peself','peassess','pereport','pemeet','penote','pelog','peannual'];
+const peExecKeys = () => uniq([(typeof pvCeo==='function' ? pvCeo() : 'paul'), (typeof cooKey==='function' ? cooKey() : 'ja')].filter(Boolean));
+const peHRKeys = () => uniq(HR_KEYS());
+const peBoss = () => uniq([...peHRKeys(), ...peExecKeys()]);
+const pePMKeys = () => activePeople().filter(k=>PEOPLE[k]?.role==='manager');
+COLL.pecfg     = {get:()=>PECFG,     set:v=>PECFG=v,     aud:()=>null};
+COLL.pecycle   = {get:()=>PECYCLE,   set:v=>PECYCLE=v,   aud:()=>uniq([...peBoss(), ...pePMKeys()])};
+COLL.pestatus  = {get:()=>PESTATUS,  set:v=>PESTATUS=v,  aud:r=>uniq([r.person, r.evaluator, ...peBoss()].filter(Boolean))};
+COLL.peself    = {get:()=>PESELF,    set:v=>PESELF=v,    aud:r=>{ const s = peStatusOf(r.cycle, r.person); return uniq([r.person, s?.evaluator, ...peBoss()].filter(Boolean)); }};
+COLL.peassess  = {get:()=>PEASSESS,  set:v=>PEASSESS=v,  aud:r=>uniq([r.evaluator, ...peBoss()].filter(Boolean))};
+COLL.pereport  = {get:()=>PEREPORT,  set:v=>PEREPORT=v,  aud:r=>uniq([...peBoss(), r.evaluator, ...(r.status==='Released' ? [r.person] : [])].filter(Boolean))};
+COLL.pemeet    = {get:()=>PEMEET,    set:v=>PEMEET=v,    aud:r=>uniq([r.person, ...peBoss()])};
+COLL.penote    = {get:()=>PENOTE,    set:v=>PENOTE=v,    aud:()=>peBoss()};
+COLL.pelog     = {get:()=>PELOG,     set:v=>PELOG=v,     aud:()=>peBoss()};
+COLL.peannual  = {get:()=>PEANNUAL,  set:v=>PEANNUAL=v,  aud:()=>peBoss()};
+
+/* ---------- settings (the same defaults as the database) ---------- */
+const PE_DEF = {enabled:true, firstOpen:'2027-01-30', months:[1,4,7,10], day:30, tz:'Asia/Manila', selfDays:10, assessDays:7, hrDays:7,
+  remind:{first:3, repeat:3, escalate:7, public:true}, restrictAt:75, pmEvaluator:'coo', dailyHour:9, exclude:[],
+  grades:[{g:1,label:'Outstanding',pct:100},{g:2,label:'Very Satisfactory',pct:90},{g:3,label:'Satisfactory',pct:80},{g:4,label:'Needs Improvement',pct:70},{g:5,label:'Unsatisfactory',pct:60}],
+  classes:[{min:96,label:'Outstanding'},{min:90,label:'Very Satisfactory'},{min:80,label:'Satisfactory'},{min:75,gt:true,label:'Needs Improvement'},{min:0,label:'Performance Concern'}],
+  criteria:{
+    va:[['quality','Quality of Work'],['productivity','Productivity and Efficiency'],['attendance','Attendance and Punctuality'],['communication','Communication Skills'],['accountability','Accountability and Reliability'],
+        ['initiative','Initiative and Problem-Solving'],['client','Client Management and Satisfaction'],['teamwork','Teamwork and Collaboration'],['compliance','Compliance with Company Policies and SOPs'],['professionalism','Professionalism and Work Ethics']].map(([id, name])=>({id, name, weight:10})),
+    pm:[['leadership','Leadership and Team Management'],['clientrel','Client Relationship Management'],['operations','Operational Efficiency'],['reporting','Communication and Reporting'],['decisions','Decision-Making'],
+        ['accountability','Accountability'],['conflict','Conflict Resolution'],['vamonitoring','VA Performance Monitoring'],['compliance','Compliance with Company Policies'],['professionalism','Professionalism']].map(([id, name])=>({id, name, weight:10}))},
+  criteriaFor:{}, coverage:{}, evaluators:{}, avail:{slots:[], blocks:[]}};
+const peCfg = () => { const r = PECFG.find(x=>x.id==='global') || {}; const c = {...PE_DEF, ...r}; c.remind = {...PE_DEF.remind, ...(r.remind||{})}; c.avail = {...PE_DEF.avail, ...(r.avail||{})}; c.criteria = {...PE_DEF.criteria, ...(r.criteria||{})}; return c; };
+const peLive = () => BACKEND.mode==='live';
+const PE = {tab:null, seg:'all', q:'', f:{cycle:'', pm:'', status:'', score:'', dept:'', year:''}, sel:new Set(), open:null, busy:'', missing:false, lastTick:0, ticking:false, popSeen:new Set(), draft:{}, saveT:null};
+
+/* ---------- cycles (Asia/Manila) ---------- */
+const peIso = d => new Date(d).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const peManila = (ymd, hm='00:00') => new Date(`${ymd}T${hm}:00+08:00`);
+function peCycleInfo(year, n, c=peCfg()){ const m = c.months[n-1]; const last = new Date(Date.UTC(year, m, 0)).getUTCDate(); const day = Math.min(c.day||30, last);
+  const date = `${year}-${String(m).padStart(2,'0')}-${String(day).padStart(2,'0')}`, op = peManila(date), id = `PE-${year}-C${n}`, cov = (c.coverage||{})[id] || {};
+  const minus = (d, mo) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCMonth(x.getUTCMonth() - mo); return x.toISOString().slice(0, 10); };
+  const prev = new Date(`${date}T00:00:00Z`); prev.setUTCDate(prev.getUTCDate() - 1);
+  return {id, year, n, date, label:`${new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {month:'long', timeZone:'UTC'})} ${year} — Cycle ${n}`,
+    opensAt:peIso(op), selfDue:peIso(op.getTime() + (c.selfDays||10)*864e5), coverFrom:cov.from || minus(date, 3), coverTo:cov.to || prev.toISOString().slice(0, 10)}; }
+function peDue(at=Date.now(), c=peCfg()){ const first = peManila(c.firstOpen).getTime(); if(at < first) return null;
+  const y = Number(manilaDate(new Date(at)).slice(0, 4)); let best = null;
+  for(const yy of [y, y-1]) for(let n=1; n<=c.months.length; n++){ const i = peCycleInfo(yy, n, c); const t = new Date(i.opensAt).getTime(); if(t <= at && t >= first && (!best || i.opensAt > best.opensAt)) best = i; }
+  return best; }
+function peNextOpen(c=peCfg()){ const now = Date.now(); const first = peManila(c.firstOpen).getTime(); const y = Number(manilaDate().slice(0, 4));
+  for(const yy of [y, y+1, y+2]) for(let n=1; n<=c.months.length; n++){ const i = peCycleInfo(yy, n, c); const t = new Date(i.opensAt).getTime(); if(t > now && t >= first) return i; }
+  return null; }
+function peSchedule(count=5, c=peCfg()){ const out = []; const y0 = Number(c.firstOpen.slice(0, 4)); const first = peManila(c.firstOpen).getTime();
+  for(let yy=y0; out.length < count && yy < y0 + 5; yy++) for(let n=1; n<=c.months.length && out.length < count; n++){ const i = peCycleInfo(yy, n, c); if(new Date(i.opensAt).getTime() >= first) out.push(i); }
+  return out; }
+
+/* ---------- grading ---------- */
+const peGrade = (g, c=peCfg()) => c.grades.find(x=>x.g===Number(g));
+function pePct(criteria, grades, c=peCfg()){ let tw = 0, ts = 0;
+  for(const cr of criteria||[]){ const g = grades?.[cr.id]?.g; if(!g) return null; const gp = peGrade(g, c)?.pct || 0; tw += Number(cr.weight)||0; ts += gp * (Number(cr.weight)||0); }
+  return tw ? Math.round(ts / tw * 100) / 100 : null; }
+function pePartial(criteria, grades, c=peCfg()){ let tw = 0, ts = 0; for(const cr of criteria||[]){ const g = grades?.[cr.id]?.g; if(!g) continue; tw += Number(cr.weight)||0; ts += (peGrade(g, c)?.pct||0) * (Number(cr.weight)||0); } return tw ? Math.round(ts/tw*100)/100 : null; }
+function peClass(p, c=peCfg()){ if(p==null) return '—'; const L = c.classes.slice().sort((a, b)=>b.min - a.min); return (L.find(x=>x.gt ? p > x.min : p >= x.min) || {}).label || '—'; }
+const peComplete = (criteria, grades) => (criteria||[]).every(cr=>/^[1-5]$/.test(String(grades?.[cr.id]?.g||'')) && String(grades?.[cr.id]?.why||'').trim().length >= 3);
+const peWeighted = (cr, g, c=peCfg()) => g ? Math.round((peGrade(g, c)?.pct||0) * (Number(cr.weight)||0)) / 100 : null;
+const peFmt = p => p==null ? '—' : (Math.round(p*100)/100).toString().replace(/\.0+$/, '') + '%';
+const peTone = (p, c=peCfg()) => p==null ? 'var(--ink-3)' : p <= c.restrictAt ? 'var(--bad)' : p < 80 ? 'var(--warn)' : p >= 90 ? 'var(--ok)' : 'var(--ink)';
+
+/* ---------- people ---------- */
+const peKindOf = k => PEOPLE[k]?.role==='manager' ? 'pm' : 'va';
+function peEligible(c=peCfg()){ const ex = new Set(c.exclude||[]);
+  const vas = EMPLOYEES.filter(e=>['Active','On Probation'].includes(e.status) && PEOPLE[e.id] && !['ceo','coo','creative','hr','manager','client'].includes(PEOPLE[e.id].role)).map(e=>e.id);
+  return [...vas.map(k=>({k, kind:'va'})), ...pePMKeys().map(k=>({k, kind:'pm'}))].filter(x=>!ex.has(x.k)); }
+function peEvaluatorFor(k, kind, c=peCfg()){ if(c.evaluators?.[k]) return c.evaluators[k];
+  if(kind==='pm'){ const w = c.pmEvaluator||'coo'; return w==='coo' ? cooKey() : w==='ceo' ? (typeof pvCeo==='function' ? pvCeo() : 'paul') : w; }
+  const L = CLIENTS.filter(cl=>!isEnded(cl) && (cl.team||[]).includes(k)).flatMap(cl=>[...(cl.pms||[]), cl.mgr]).filter(p=>p && PEOPLE[p]?.role==='manager');
+  if(!L.length && typeof vaPMs==='function') L.push(...vaPMs(k));
+  return L.sort()[0] || null; }
+const peCriteriaFor = (k, kind, c=peCfg()) => c.criteriaFor?.['person:'+k] || c.criteriaFor?.['dept:'+(EMPLOYEES.find(e=>e.id===k)?.role||'')] || c.criteria[kind];
+const peStatusOf = (cycle, k) => PESTATUS.find(s=>s.id===`PES-${cycle}-${k}`);
+const peSelfOf = (cycle, k) => PESELF.find(s=>s.id===`PSF-${cycle}-${k}`);
+const peAssessOf = (cycle, k) => PEASSESS.find(s=>s.id===`PAS-${cycle}-${k}`);
+const peReportOf = (cycle, k) => PEREPORT.find(s=>s.id===`PRP-${cycle}-${k}`);
+const peMeetOf = (cycle, k) => PEMEET.find(s=>s.id===`PMT-${cycle}-${k}`);
+const peIsHR = () => ROLE==='hr' || peHRKeys().includes(PERSON);
+const peIsBoss = () => peBoss().includes(PERSON);
+const peCanSee = () => PEOPLE[PERSON] && !['client','applicant'].includes(ROLE);
+const peName = k => pname(k);
+const PE_SELF_OPEN = ['Self-evaluation pending','Returned to employee'], PE_ASSESS_OPEN = ['With evaluator','Returned to evaluator'];
+const PE_DONE = ['Released','Meeting required','Acknowledged'];
+
+/* ---------- the HR Evaluation Assistant ---------- */
+const PE_AGENT = 'asst:hr-eval';
+{ const _as = assistant; assistant = function(id){ const k = String(id||'').replace(/^asst:/, '');
+    if(k==='hr-eval') return {id:'hr-eval', key:PE_AGENT, name:'HR Evaluation Assistant', role:'Quarterly performance evaluations', desc:'Evaluation reminders, follow-ups and reports', face:'cora', color:'#7C3AED'};
+    return _as.apply(this, arguments); }; }
+try{ const _ao = aiOwnerOf; aiOwnerOf = function(agent){ if(String(agent||'')===PE_AGENT) return peHRKeys()[0] || cooKey(); return _ao.apply(this, arguments); }; }catch(e){}
+
+/* ================= DEMO: the database rules, in the browser ================= */
+const peNow = () => peIso(Date.now());
+function peLogDemo(ref, act, extra={}){ PELOG.unshift({id:uid('PL'), ref, act, by:PERSON||'system', at:peNow(), ...extra}); if(PELOG.length > 2000) PELOG.length = 2000; }
+function peNotifyDemo(to, text, link={view:'perfeval'}, type='hr'){ (to||[]).filter(k=>k && PEOPLE[k]).forEach(k=>{ if(typeof NOTIFS2!=='undefined') NOTIFS2.unshift({id:uid('N'), to:k, type, text, link, by:PE_AGENT, at:peNow(), read:false}); }); }
+function peMgmtChatDemo(){ const mem = uniq([...peBoss(), ...pePMKeys()]); let c = CHATS.find(x=>x.id==='chat-peval');
+  if(!c){ c = {id:'chat-peval', kind:'group', name:'HR Performance Evaluation — AI Monitoring & Reports', members:mem, private:true, locked:true, agent:PE_AGENT, at:peNow(), desc:'Automatic reports on the quarterly performance evaluations. Grades and comments are never posted here.'}; CHATS.push(c); }
+  else if(mem.some(k=>!(c.members||[]).includes(k))) c.members = uniq([...(c.members||[]), ...mem]);
+  return c.id; }
+function pePostDemo(chat, text, mentions=[], mid=null, link=null){ const id = mid || uid('M-pe'); if(MESSAGES.some(m=>m.id===id)) return false;
+  MESSAGES.push({id, chat, by:PE_AGENT, kind:'assistant', text, at:peNow(), files:[], mentions, ...(link ? {link} : {})}); return true; }
+const peMgmtDemo = (text, mid, link) => pePostDemo(peMgmtChatDemo(), '🤖 ' + text, [], mid, link);
+function peAiChatDemo(k){ const id = 'dm-ai-asst_hr-eval--' + k, own = peHRKeys()[0] || cooKey(); if(!CHATS.some(c=>c.id===id)) CHATS.push({id, kind:'dm', ai:true, agent:PE_AGENT, owner:own, name:'', members:uniq([own, k]).sort(), at:peNow(), from:[]}); return id; }
+function peAiDemo(k, text, mid, link){ const ok = pePostDemo(peAiChatDemo(k), text, [k], mid, link); if(ok) peNotifyDemo([k], '🤖 ' + text.slice(0, 160), link||{view:'perfeval'}, 'reminder'); return ok; }
+function peFileDemo(id, person, sub, title, ref, share){ const old = HRFILES.find(x=>x.id===id); const versions = old ? [...(old.versions||[]), (({versions, ...r})=>r)(old)] : [];
+  const f = {id, emp:person, person, folder:'perfeval', sub, kind:'doc', source:'perfeval', title, name:title, at:peNow(), by:PERSON||'system', share:!!share, version:versions.length + 1, versions, ...ref};
+  const i = HRFILES.findIndex(x=>x.id===id); if(i<0) HRFILES.push(f); else HRFILES[i] = f; }
+const peCdate = cyc => PECYCLE.find(c=>c.id===cyc)?.date || '';
+const peErr = m => { throw new Error(m); };
+function peCountsOf(cycle){ const S = PESTATUS.filter(s=>s.cycle===cycle), now = peNow(); const n = f => S.filter(f).length;
+  return {total:S.length, vas:n(s=>s.kind==='va'), pms:n(s=>s.kind==='pm'),
+    selfDone:n(s=>s.selfAt && !PE_SELF_OPEN.includes(s.stage)), selfPending:n(s=>PE_SELF_OPEN.includes(s.stage)),
+    vaSelfDone:n(s=>s.kind==='va' && s.selfAt && !PE_SELF_OPEN.includes(s.stage)), pmSelfDone:n(s=>s.kind==='pm' && s.selfAt && !PE_SELF_OPEN.includes(s.stage)),
+    assessPending:n(s=>PE_ASSESS_OPEN.includes(s.stage)), assessDone:n(s=>s.assessAt && ![...PE_ASSESS_OPEN, ...PE_SELF_OPEN].includes(s.stage)),
+    forHR:n(s=>s.stage==='For HR review'), approved:n(s=>s.stage==='Approved'), released:n(s=>s.releasedAt), meetingRequired:n(s=>s.stage==='Meeting required'),
+    meetingsScheduled:n(s=>['Scheduled','Rescheduled'].includes(s.meeting)), meetingsDone:n(s=>s.meeting==='Completed'),
+    ackPending:n(s=>s.releasedAt && s.stage==='Released' && !s.ackAt), acknowledged:n(s=>s.ackAt),
+    overdue:n(s=>(PE_SELF_OPEN.includes(s.stage) && s.selfDue < now) || (PE_ASSESS_OPEN.includes(s.stage) && s.assessDue && s.assessDue < now))}; }
+function peTaskRemindDemo(s, task, c, cyc){ const t = {...((s.rem||{})[task]||{})}; if(!t.start) return 0; const st = new Date(t.start).getTime(); const sent = t.at||[]; const n = sent.length;
+  const who = task==='self' ? s.person : s.evaluator; if(!who) return 0; let done = 0; const link = {view:'perfeval', arg:s.id}; const fd = c.remind.first, rd = c.remind.repeat, ed = c.remind.escalate;
+  if(Date.now() >= st + (fd + n*rd)*864e5){
+    if(task==='self') peAiDemo(s.person, `Hi ${first(s.person)}! This is a friendly reminder that your quarterly performance self-evaluation (${cyc.label}) is still pending. Please complete and submit it through your portal → Performance Evaluation. [Complete My Evaluation]`, `M-pe-rem-${s.id}-self-${n}`, link);
+    else { const pend = PESTATUS.filter(x=>x.cycle===s.cycle && x.evaluator===s.evaluator && PE_ASSESS_OPEN.includes(x.stage)).length;
+      peAiDemo(s.evaluator, `Hi ${first(s.evaluator)}! You currently have ${pend} pending performance evaluation${pend===1?'':'s'} that require${pend===1?'s':''} your attention, including ${peName(s.person)}. Please review and complete them through Performance Evaluation. [View Pending Evaluations]`, `M-pe-rem-${s.id}-assess-${n}`, link); }
+    t.at = [...sent, peNow()]; done++; }
+  if(Date.now() >= st + ed*864e5 && !t.esc && c.remind.public){
+    const answered = MESSAGES.some(m=>m.chat==='dm-ai-asst_hr-eval--'+who && m.by===who && m.at > t.start);
+    if(answered && s.publicOk!=='yes'){ t.esc = 'held'; t.escAt = peNow();
+      peMgmtDemo(`${peName(who)} answered the assistant privately but the ${task==='self' ? 'self-evaluation' : 'assessment of ' + peName(s.person)} is still not submitted (day ${ed}). Private reminders continue; HR can decide whether to tag them in All VAs.`, `M-pe-held-${s.id}-${task}`, link); }
+    else if(s.publicOk!=='no'){
+      if(task==='self'){ const tags = [s.person, s.kind==='va' ? s.evaluator : null].filter(Boolean);
+        pePostDemo('chat-allva', `Hi ${tags.map(k=>'@'+peName(k)).join(' and ')}, this is a reminder that the quarterly performance evaluation is still pending. Kindly check your respective portals and complete the required evaluation. Thank you!`, tags, `M-pe-esc-${s.id}-self`); }
+      else pePostDemo('chat-allva', `Hi @${peName(s.evaluator)}, this is a reminder that a quarterly performance evaluation is still pending. Kindly check your portal and complete the required evaluation. Thank you!`, [s.evaluator], `M-pe-esc-${s.id}-assess`);
+      t.esc = 'public'; t.escAt = peNow();
+      peMgmtDemo(`Day-${ed} escalation: ${task==='self' ? `${peName(s.person)}'s self-evaluation is` : `${peName(s.evaluator)}'s assessment of ${peName(s.person)} is`} still pending — tagged in All VAs.`, `M-pe-escm-${s.id}-${task}`, link); }
+    done++; }
+  if(done) s.rem = {...(s.rem||{}), [task]:t};
+  return done; }
+const peCleanGrades = (criteria, g) => { const o = {}; (criteria||[]).forEach(cr=>{ const x = g?.[cr.id]; if(!x) return; o[cr.id] = {...(/^[1-5]$/.test(String(x.g||'')) ? {g:Number(x.g)} : {}), why:String(x.why||'').slice(0, 4000), ...(x.ev ? {ev:String(x.ev).slice(0, 2000)} : {}), ...(Array.isArray(x.files) && x.files.length ? {files:x.files} : {})}; }); return o; };
+
+const PEDEMO = {
+  cc_pe_cfg(){ return peCfg(); },
+  cc_pe_tick(){ const c = peCfg(); if(!c.enabled) return {enabled:false}; const qi = peDue(Date.now(), c); if(!qi) return {enabled:true, cycle:null}; peMgmtChatDemo();
+    let cyc = PECYCLE.find(x=>x.id===qi.id);
+    if(!cyc){ cyc = {...qi, status:'Open', createdAt:peNow()}; PECYCLE.push(cyc);
+      peMgmtDemo(`Evaluation Initiated — the quarterly performance evaluation for ${qi.label} is now open (coverage ${qi.coverFrom} to ${qi.coverTo}). All active VAs and PMs are being notified.`, 'M-pe-open-'+qi.id, {view:'perfeval'}); peLogDemo(qi.id, 'Cycle opened'); }
+    let added = 0, nva = 0, npm = 0, reminded = 0;
+    peEligible(c).forEach(({k, kind})=>{ const sid = `PES-${cyc.id}-${k}`; if(PESTATUS.some(s=>s.id===sid)) return; const ev = peEvaluatorFor(k, kind, c);
+      PESTATUS.push({id:sid, cycle:cyc.id, label:cyc.label, person:k, name:peName(k), kind, evaluator:ev, stage:'Self-evaluation pending', sentAt:peNow(), selfDue:cyc.selfDue, coverFrom:cyc.coverFrom, coverTo:cyc.coverTo, rem:{self:{start:peNow(), at:[]}}});
+      if(!PESELF.some(x=>x.id===`PSF-${cyc.id}-${k}`)) PESELF.push({id:`PSF-${cyc.id}-${k}`, cycle:cyc.id, person:k, kind, criteria:peCriteriaFor(k, kind, c), grades:{}, status:'Draft', versions:[]});
+      peNotifyDemo([k], `📋 Your quarterly performance self-evaluation (${cyc.label}) is now available. Please complete it by ${mtDate(cyc.selfDue, {year:true})}.`, {view:'perfeval', arg:sid});
+      added++; kind==='pm' ? npm++ : nva++;
+      if(!ev) peMgmtDemo(`${peName(k)} has no assigned ${kind==='pm'?'evaluator':'PM'} yet — HR, please choose the evaluator (Performance Evaluation → HR → the person → Reassign).`, `M-pe-noev-${sid}`); });
+    if(added){ peMgmtDemo(`Evaluation forms delivered — ${nva} VA${nva===1?'':'s'} and ${npm} PM${npm===1?'':'s'} received their ${cyc.label} self-evaluation.`); peLogDemo(cyc.id, 'Self-evaluations handed out', {count:added}); }
+    PESTATUS.filter(s=>s.cycle===cyc.id && [...PE_SELF_OPEN, ...PE_ASSESS_OPEN].includes(s.stage)).forEach(s=>{ reminded += peTaskRemindDemo(s, PE_SELF_OPEN.includes(s.stage) ? 'self' : 'assess', c, cyc); });
+    const cnt = peCountsOf(cyc.id), today = manilaDate(), hr = new Date(Date.now() + 8*3600e3).getUTCHours();
+    if(hr >= (c.dailyHour??9) && cyc.lastDaily!==today){
+      peMgmtDemo(`AI Performance Evaluation Monitoring Report — ${today}\nEvaluation Period: ${cyc.label}\n• Total active VAs: ${cnt.vas} · PMs: ${cnt.pms}\n• Completed self-evaluations: ${cnt.selfDone} · Pending: ${cnt.selfPending}\n• Completed PM assessments: ${cnt.assessDone} · Pending: ${cnt.assessPending}\n• Submitted to HR: ${cnt.forHR} · Approved: ${cnt.approved} · Released: ${cnt.released}\n• Pending mandatory HR meetings: ${cnt.meetingRequired}\n• Overdue evaluations: ${cnt.overdue}\n• Overall completion rate: ${cnt.total ? Math.round(100*cnt.released/cnt.total) : 0}%`, `M-pe-daily-${cyc.id}-${today}`, {view:'perfeval'});
+      cyc.lastDaily = today; }
+    cyc.counts = cnt; cyc.checkedAt = peNow(); recordChange(); return {enabled:true, cycle:cyc.id, added, reminded}; },
+  cc_pe_self_save({p_cycle, p_grades, p_submit}){ const k = PERSON, s = peStatusOf(p_cycle, k); if(!s) peErr('No self-evaluation for this cycle');
+    if(!PE_SELF_OPEN.includes(s.stage)) peErr('This self-evaluation was already submitted — it can be changed only if HR or your evaluator returns it');
+    const sf = peSelfOf(p_cycle, k); const g = peCleanGrades(sf.criteria, p_grades); const c = peCfg();
+    if(!p_submit){ Object.assign(sf, {grades:g, savedAt:peNow(), pct:pePct(sf.criteria, g, c)}); recordChange(); return {ok:true, saved:true}; }
+    if(!peComplete(sf.criteria, g)) peErr('Every criterion needs a grade (1–5) and your reason before you can submit');
+    const pct = pePct(sf.criteria, g, c); Object.assign(sf, {grades:g, pct, class:peClass(pct, c), status:'Submitted', submittedAt:peNow(), versions:[...(sf.versions||[]), {at:peNow(), pct, grades:g}]});
+    if(!peAssessOf(p_cycle, k)) PEASSESS.push({id:`PAS-${p_cycle}-${k}`, cycle:p_cycle, person:k, kind:s.kind, evaluator:s.evaluator, criteria:sf.criteria, grades:{}, status:'Draft', versions:[]});
+    Object.assign(s, {stage:'With evaluator', selfAt:peNow(), assessDue:peIso(Date.now() + c.assessDays*864e5), rem:{...(s.rem||{}), self:{...((s.rem||{}).self||{}), done:peNow()}, assess:{start:peNow(), at:[]}}});
+    const link = {view:'perfeval', arg:s.id};
+    peFileDemo(`HF-PE-${p_cycle}-${k}-self`, k, 'Quarterly Self-Evaluations', `${peCdate(p_cycle)} — ${s.kind.toUpperCase()} Self-Evaluation — ${peName(k)}`, {cycle:p_cycle, ref:sf.id, pct, submittedAt:peNow()}, false);
+    if(s.evaluator) peNotifyDemo([s.evaluator], `📥 ${peName(k)} submitted their ${s.label} self-evaluation — your assessment is now due.`, link);
+    peMgmtDemo(`${s.kind==='pm'?'PM':'VA'} ${peName(k)} has submitted their quarterly self-evaluation. It has been automatically forwarded to ${s.evaluator ? (s.kind==='pm' ? '' : 'PM ') + peName(s.evaluator) : 'HR (no evaluator assigned yet)'}.`, null, link);
+    peLogDemo(s.id, 'Self-evaluation submitted', {person:k}); recordChange(); return {ok:true, submitted:true, pct}; },
+  cc_pe_assess_save({p_cycle, p_person, p_data, p_submit}){ const s = peStatusOf(p_cycle, p_person); if(!s) peErr('Unknown evaluation');
+    if(PERSON!==s.evaluator && !peIsHR()) peErr('Only the assigned evaluator can grade this evaluation'); if(PERSON===p_person) peErr('You cannot assess yourself');
+    if(!PE_ASSESS_OPEN.includes(s.stage)) peErr('This evaluation is not waiting for the assessment');
+    const a = peAssessOf(p_cycle, p_person), c = peCfg(); const g = peCleanGrades(a.criteria, p_data.grades||{});
+    const patch = {grades:g, pct:pePct(a.criteria, g, c), savedAt:peNow(), by:PERSON}; ['strengths','improve','reco','plan','evidence'].forEach(k=>{ patch[k] = String(p_data[k] ?? a[k] ?? '').slice(0, 4000); }); if(p_data.ai) patch.ai = p_data.ai;
+    if(!p_submit){ Object.assign(a, patch); recordChange(); return {ok:true, saved:true}; }
+    if(!peComplete(a.criteria, g)) peErr('Every criterion needs your grade (1–5) and an explanation before you can submit');
+    const pct = pePct(a.criteria, g, c), sp = peSelfOf(p_cycle, p_person)?.pct ?? null;
+    Object.assign(a, patch, {pct, class:peClass(pct, c), selfPct:sp, diff:Math.round((pct - (sp ?? pct))*100)/100, status:'Submitted', submittedAt:peNow(), versions:[...(a.versions||[]), {at:peNow(), by:PERSON, pct, grades:g}]});
+    Object.assign(s, {stage:'For HR review', assessAt:peNow(), rem:{...(s.rem||{}), assess:{...((s.rem||{}).assess||{}), done:peNow()}}});
+    const link = {view:'perfeval', arg:s.id};
+    peFileDemo(`HF-PE-${p_cycle}-${p_person}-assess`, p_person, 'Quarterly PM Assessments', `${peCdate(p_cycle)} — ${s.kind==='pm'?'Management':'PM'} Performance Assessment — ${peName(p_person)}`, {cycle:p_cycle, ref:a.id, pct, submittedAt:peNow()}, false);
+    peNotifyDemo(peHRKeys(), `🧾 ${peName(PERSON)} submitted the performance assessment of ${peName(p_person)} (${s.label}) — ready for HR review.`, link);
+    peMgmtDemo(`${s.kind==='pm' ? '' : 'PM '}${peName(PERSON)} has completed the performance evaluation of ${s.kind==='pm'?'PM':'VA'} ${peName(p_person)}. The evaluation has been submitted to HR for review.`, null, link);
+    peLogDemo(s.id, 'Assessment submitted to HR', {by:PERSON}); recordChange(); return {ok:true, submitted:true, pct}; },
+  cc_pe_return({p_cycle, p_person, p_to, p_reason}){ const s = peStatusOf(p_cycle, p_person); if(!s) peErr('Unknown evaluation');
+    if(!peIsBoss() && !(PERSON===s.evaluator && p_to==='employee')) peErr('Only HR (or the evaluator, for the self-evaluation) can return an evaluation');
+    if(String(p_reason||'').trim().length < 3) peErr('Say what needs to be revised'); if(PE_DONE.includes(s.stage)) peErr('A released evaluation cannot be returned');
+    const link = {view:'perfeval', arg:s.id}; let who;
+    if(p_to==='employee'){ who = p_person; Object.assign(peSelfOf(p_cycle, p_person), {status:'Returned', returned:{at:peNow(), by:PERSON, reason:p_reason}}); const a = peAssessOf(p_cycle, p_person); if(a && a.status!=='Approved') a.status = 'Draft';
+      Object.assign(s, {stage:'Returned to employee', returnReason:p_reason, rem:{...(s.rem||{}), self:{start:peNow(), at:[]}}}); }
+    else { who = s.evaluator; Object.assign(peAssessOf(p_cycle, p_person), {status:'Returned', returned:{at:peNow(), by:PERSON, reason:p_reason}}); Object.assign(s, {stage:'Returned to evaluator', returnReason:p_reason, rem:{...(s.rem||{}), assess:{start:peNow(), at:[]}}}); }
+    peNotifyDemo([who], `↩ Your ${p_to==='employee' ? 'self-evaluation' : 'assessment of ' + peName(p_person)} for ${s.label} was returned for revision: ${String(p_reason).slice(0, 200)}`, link);
+    peMgmtDemo(`HR returned the ${p_to==='employee'?'self-evaluation':'assessment'} of ${peName(p_person)} for revision. Reminders are active again.`, null, link); peLogDemo(s.id, 'Returned for revision', {to:p_to, reason:p_reason}); recordChange(); return {ok:true}; },
+  cc_pe_approve({p_cycle, p_person, p_report}){ if(!peIsHR()) peErr('Only HR can approve evaluations'); const s = peStatusOf(p_cycle, p_person); if(!s) peErr('Unknown evaluation');
+    if(!['For HR review','Approved'].includes(s.stage)) peErr('Only an evaluation waiting for HR review can be approved');
+    const a = peAssessOf(p_cycle, p_person), sf = peSelfOf(p_cycle, p_person), c = peCfg(); const restricted = a.pct <= c.restrictAt;
+    const prevR = PEREPORT.filter(r=>r.person===p_person && r.cycle < p_cycle).sort((x, y)=>y.cycle.localeCompare(x.cycle))[0];
+    const rep = {id:`PRP-${p_cycle}-${p_person}`, cycle:p_cycle, label:s.label, person:p_person, name:peName(p_person), kind:s.kind, evaluator:s.evaluator, coverFrom:s.coverFrom, coverTo:s.coverTo, criteria:a.criteria,
+      self:{grades:sf.grades, pct:sf.pct, at:sf.submittedAt}, official:{grades:a.grades, pct:a.pct, at:a.submittedAt, strengths:a.strengths, improve:a.improve, reco:a.reco, plan:a.plan, evidence:a.evidence},
+      pct:a.pct, class:peClass(a.pct, c), diff:a.diff, restricted, previous:prevR ? {cycle:prevR.cycle, pct:prevR.pct} : null, ai:(p_report?.ai ?? a.ai?.text ?? ''), hrNote:String(p_report?.hrNote||'').slice(0, 4000), grades:c.grades,
+      approvedAt:peNow(), approvedBy:PERSON, status:'Approved'};
+    const i = PEREPORT.findIndex(x=>x.id===rep.id); if(i<0) PEREPORT.push(rep); else PEREPORT[i] = rep;
+    Object.assign(a, {status:'Approved', approvedAt:peNow()}); Object.assign(s, {stage:'Approved', approvedAt:peNow(), restricted});
+    const link = {view:'perfeval', arg:s.id};
+    peFileDemo(`HF-PE-${p_cycle}-${p_person}-final`, p_person, 'Final HR-Approved Reports', `${peCdate(p_cycle)} — Final HR Evaluation — ${peName(p_person)}`, {cycle:p_cycle, ref:rep.id, pct:a.pct, approvedAt:peNow()}, false);
+    peMgmtDemo(`HR has approved the quarterly performance evaluation of ${s.kind==='pm'?'PM':'VA'} ${peName(p_person)}. The evaluation is ready for release.`, `M-pe-appr-${s.id}`, link);
+    peMgmtDemo(`The finalized quarterly performance evaluation of ${peName(p_person)} has been successfully stored in their 201 Files.`, `M-pe-201-${s.id}`, link);
+    peLogDemo(s.id, 'Approved', {restricted}); recordChange(); return {ok:true, restricted}; },
+  cc_pe_release({p_ids}){ if(!peIsHR()) peErr('Only HR can release evaluations'); let nf = 0, nl = 0;
+    (p_ids||[]).forEach(sid=>{ const s = PESTATUS.find(x=>x.id===sid); if(!s || s.stage!=='Approved') return; const r = peReportOf(s.cycle, s.person), link = {view:'perfeval', arg:sid};
+      if(r.restricted){ Object.assign(s, {stage:'Meeting required', releasedAt:peNow(), meeting:'Pending Booking'}); Object.assign(r, {status:'Locked — HR discussion required', releasedAt:peNow()});
+        peNotifyDemo([s.person], 'Your Quarterly Performance Evaluation Is Ready — your evaluation requires a performance discussion with HR. Please select an available schedule. [Book a Meeting with HR]', link);
+        peAiDemo(s.person, `Hi ${first(s.person)}! Your quarterly performance evaluation (${s.label}) is ready. It requires a performance discussion with HR — please choose one of HR's available times in Performance Evaluation → Book a Meeting with HR.`, `M-pe-meetreq-${sid}`, link);
+        peMgmtDemo(`${peName(s.person)} requires a mandatory HR performance discussion. The report stays locked until HR completes the meeting.`, `M-pe-mreq-${sid}`, link); nl++; }
+      else { Object.assign(s, {stage:'Released', releasedAt:peNow()}); Object.assign(r, {status:'Released', releasedAt:peNow()});
+        peFileDemo(`HF-PE-${s.cycle}-${s.person}-final`, s.person, 'Final HR-Approved Reports', `${peCdate(s.cycle)} — Final HR Evaluation — ${peName(s.person)}`, {cycle:s.cycle, ref:r.id, pct:r.pct, approvedAt:r.approvedAt, releasedAt:peNow()}, true);
+        peNotifyDemo([s.person], `📄 Your quarterly performance evaluation (${s.label}) has been released — open it, download it and acknowledge receipt.`, link); nf++; }
+      peLogDemo(sid, 'Released', {locked:!!r.restricted}); });
+    if(nf + nl) peMgmtDemo(`HR released ${nf+nl} evaluation report${nf+nl===1?'':'s'} (${nf} with full access, ${nl} locked until the HR discussion).`, null, {view:'perfeval'});
+    recordChange(); return {ok:true, released:nf, locked:nl}; },
+  cc_pe_free(){ const c = peCfg(), out = [], today = manilaDate();
+    (c.avail.slots||[]).forEach(sl=>{ if(!sl.date || sl.date < today) return; if((sl.people||[]).length && !sl.people.includes(PERSON) && !peIsBoss()) return; const dur = Math.max(15, Number(sl.dur)||30);
+      const taken = PEMEET.filter(m=>m.slot===sl.id && ['Scheduled','Rescheduled'].includes(m.status)).length; if(Number(sl.max) > 0 && taken >= Number(sl.max)) return;
+      let t = peManila(sl.date, sl.start||'09:00').getTime(); const te = peManila(sl.date, sl.end||'17:00').getTime();
+      for(; t + dur*60e3 <= te; t += dur*60e3){ if(t <= Date.now() + 3600e3) continue; const a = peIso(t), b = peIso(t + dur*60e3);
+        if(PEMEET.some(m=>['Scheduled','Rescheduled'].includes(m.status) && m.start < b && m.end > a)) continue; if((c.avail.blocks||[]).some(x=>x.from < b && x.to > a)) continue;
+        out.push({slot:sl.id, start:a, end:b, link:sl.link||'', location:sl.location||''}); } });
+    return out; },
+  cc_pe_book({p_cycle, p_person, p_start}){ if(PERSON!==p_person && !peIsHR()) peErr('Only the employee or HR can book this meeting'); const s = peStatusOf(p_cycle, p_person);
+    if(!s || !s.releasedAt) peErr('A meeting can be booked once the evaluation is released');
+    const f = PEDEMO.cc_pe_free().find(x=>x.start===peIso(p_start)); if(!f) peErr('That time is no longer available — please choose another one');
+    const mid = `PMT-${p_cycle}-${p_person}`, old = PEMEET.find(m=>m.id===mid), org = peHRKeys()[0] || cooKey(), act = old && ['Scheduled','Rescheduled'].includes(old.status) ? 'Rescheduled' : 'Scheduled';
+    const m = {id:mid, cycle:p_cycle, person:p_person, status:act, slot:f.slot, start:f.start, end:f.end, link:f.link, location:f.location, host:org, bookedBy:PERSON, bookedAt:peNow(), mandatory:s.stage==='Meeting required',
+      history:[...(old?.history||[]), {at:peNow(), by:PERSON, act, start:f.start}]};
+    const i = PEMEET.findIndex(x=>x.id===mid); if(i<0) PEMEET.push(m); else PEMEET[i] = m; Object.assign(s, {meeting:act, meetingAt:f.start});
+    const calid = `mt-pe-${p_cycle}-${p_person}`, cal = {id:calid, title:'Performance evaluation discussion — ' + peName(p_person), kind:'Meeting', start:f.start, end:f.end, organizer:org,
+      participants:uniq([p_person, ...peHRKeys()]).filter(k=>k!==org), link:f.link||'', status:'scheduled', notes:f.location||'', source:'perfeval', ref:mid, createdAt:peNow(), history:[{at:peNow(), by:PERSON, act}]};
+    const j = MEETINGS.findIndex(x=>x.id===calid); if(j<0) MEETINGS.push(cal); else MEETINGS[j] = cal;
+    const link = {view:'perfeval', arg:s.id};
+    peNotifyDemo(uniq([...peHRKeys(), p_person]).filter(k=>k!==PERSON), `📅 Performance evaluation discussion with ${peName(p_person)} — ${mtDate(f.start, {long:true})} · ${mtTime(f.start)} (${act.toLowerCase()}).`, link, 'meeting');
+    peMgmtDemo(`${peName(p_person)} has successfully ${act==='Rescheduled'?'rescheduled':'booked'} a performance evaluation discussion with HR on ${mtDate(f.start, {year:true})} at ${mtTime(f.start)}.`, null, link);
+    peLogDemo(s.id, 'Meeting ' + act.toLowerCase(), {start:f.start}); recordChange(); return {ok:true, start:f.start, link:f.link, status:act}; },
+  cc_pe_meet_set({p_cycle, p_person, p_status, p_notes, p_plan}){ const m = peMeetOf(p_cycle, p_person); if(!m) peErr('No meeting booked');
+    if(!(peIsHR() || (PERSON===p_person && p_status==='Cancelled'))) peErr('Only HR can update this meeting');
+    Object.assign(m, {status:p_status, history:[...(m.history||[]), {at:peNow(), by:PERSON, act:p_status}]}); const s = peStatusOf(p_cycle, p_person); s.meeting = p_status==='Cancelled' ? 'Pending Booking' : p_status;
+    const cal = MEETINGS.find(x=>x.id===`mt-pe-${p_cycle}-${p_person}`); if(cal) cal.status = p_status==='Cancelled' ? 'cancelled' : 'done';
+    if(p_status==='Completed' && (p_notes || p_plan)){ const n = {id:`PNT-${p_cycle}-${p_person}`, cycle:p_cycle, person:p_person, notes:String(p_notes||'').slice(0, 6000), plan:String(p_plan||'').slice(0, 6000), by:PERSON, at:peNow()};
+      const i = PENOTE.findIndex(x=>x.id===n.id); if(i<0) PENOTE.push(n); else PENOTE[i] = n;
+      peFileDemo(`HF-PE-${p_cycle}-${p_person}-meeting`, p_person, 'HR Evaluation Meeting Records', `${(m.start||'').slice(0, 10)} — HR Evaluation Meeting — ${peName(p_person)}`, {cycle:p_cycle, ref:n.id, meetingAt:m.start}, false); }
+    const link = {view:'perfeval', arg:s.id};
+    if(p_status==='Cancelled') peNotifyDemo(uniq([...peHRKeys(), p_person]).filter(k=>k!==PERSON), `Performance evaluation discussion with ${peName(p_person)} was cancelled — a new time can be booked.`, link, 'meeting');
+    peMgmtDemo(p_status==='Completed' ? `The HR evaluation meeting with ${peName(p_person)} is completed.` : p_status==='Cancelled' ? `The HR evaluation meeting with ${peName(p_person)} was cancelled.` : `${peName(p_person)} did not attend the HR evaluation meeting (no show).`, null, link);
+    peLogDemo(s.id, 'Meeting ' + p_status.toLowerCase()); recordChange(); return {ok:true}; },
+  cc_pe_unlock({p_cycle, p_person}){ if(!peIsHR()) peErr('Only HR can unlock a report'); const s = peStatusOf(p_cycle, p_person); if(!s || s.stage!=='Meeting required') peErr('This report is not locked');
+    if(s.meeting!=='Completed') peErr('Complete the HR discussion first'); const r = peReportOf(p_cycle, p_person);
+    Object.assign(r, {status:'Released', unlockedAt:peNow()}); Object.assign(s, {stage:'Released', unlockedAt:peNow()});
+    peFileDemo(`HF-PE-${p_cycle}-${p_person}-final`, p_person, 'Final HR-Approved Reports', `${peCdate(p_cycle)} — Final HR Evaluation — ${peName(p_person)}`, {cycle:p_cycle, ref:r.id, pct:r.pct, approvedAt:r.approvedAt, unlockedAt:peNow()}, true);
+    const link = {view:'perfeval', arg:s.id}; peNotifyDemo([p_person], `📄 Your ${s.label} performance evaluation report is now available — open it and acknowledge receipt.`, link);
+    peMgmtDemo(`The evaluation report of ${peName(p_person)} was unlocked after the HR discussion.`, `M-pe-unlock-${s.id}`, link); peLogDemo(s.id, 'Report unlocked'); recordChange(); return {ok:true}; },
+  cc_pe_ack({p_cycle, p_sign, p_comment, p_clarify}){ const s = peStatusOf(p_cycle, PERSON); if(!s || !['Released','Acknowledged'].includes(s.stage)) peErr('Your report has not been released to you yet');
+    if(String(p_sign||'').trim().length < 2) peErr('Type your full name as your signature'); const r = peReportOf(p_cycle, PERSON);
+    const ack = {at:peNow(), sign:String(p_sign).slice(0, 120), comment:String(p_comment||'').slice(0, 4000), clarify:!!p_clarify, name:peName(PERSON), label:s.label, pct:r.pct, note:'Acknowledges receipt of the evaluation; does not imply agreement with every finding.'};
+    Object.assign(s, {stage:'Acknowledged', ackAt:peNow()}); r.ack = ack;
+    peFileDemo(`HF-PE-${p_cycle}-${PERSON}-ack`, PERSON, 'Employee Acknowledgments', `${peCdate(p_cycle)} — Evaluation Acknowledgment — ${peName(PERSON)}`, {cycle:p_cycle, ref:r.id, ack}, true);
+    const link = {view:'perfeval', arg:s.id}; if(p_clarify) peNotifyDemo(peHRKeys(), `❓ ${peName(PERSON)} acknowledged the ${s.label} evaluation and asked for clarification / review.`, link);
+    peMgmtDemo(`${peName(PERSON)} acknowledged receipt of their evaluation${p_clarify ? ' and requested clarification' : ''}.`, `M-pe-ack-${s.id}`, link); peLogDemo(s.id, 'Acknowledged', {clarify:!!p_clarify}); recordChange(); return {ok:true}; },
+  cc_pe_set_cfg({p_cfg}){ if(!peIsBoss()) peErr('Only HR, the CEO and the COO can change evaluation settings'); const c = {...peCfg(), ...p_cfg};
+    ['va','pm'].forEach(k=>{ const tw = (c.criteria[k]||[]).reduce((a, x)=>a + Number(x.weight||0), 0); if(tw!==100) peErr(`The ${k.toUpperCase()} criteria weights add up to ${tw} — they must total 100`); });
+    Object.entries(c.criteriaFor||{}).forEach(([k, L])=>{ const tw = (L||[]).reduce((a, x)=>a + Number(x.weight||0), 0); if(tw!==100) peErr(`The criteria weights for ${k} add up to ${tw} — they must total 100`); });
+    if(!(c.months||[]).length) peErr('Choose at least one evaluation month'); if(!/^\d{4}-\d{2}-\d{2}$/.test(c.firstOpen||'')) peErr('Choose the first evaluation date');
+    const r = {...c, id:'global', updatedAt:peNow(), updatedBy:PERSON}; const i = PECFG.findIndex(x=>x.id==='global'); if(i<0) PECFG.push(r); else PECFG[i] = r; peLogDemo('pecfg', 'Settings changed'); recordChange(); return peCfg(); },
+  cc_pe_reassign({p_cycle, p_person, p_evaluator}){ if(!peIsHR()) peErr('Only HR can change the evaluator'); if(p_evaluator===p_person) peErr('Someone cannot evaluate themselves');
+    const s = peStatusOf(p_cycle, p_person); if(!s) peErr('Unknown evaluation'); if(![...PE_SELF_OPEN, ...PE_ASSESS_OPEN].includes(s.stage)) peErr('The assessment was already submitted');
+    const from = s.evaluator; s.evaluator = p_evaluator; const a = peAssessOf(p_cycle, p_person); if(a) a.evaluator = p_evaluator;
+    if(PE_ASSESS_OPEN.includes(s.stage)) peNotifyDemo([p_evaluator], `📥 HR assigned you the performance assessment of ${peName(p_person)} (${s.label}).`, {view:'perfeval', arg:s.id});
+    peLogDemo(s.id, 'Evaluator changed', {to:p_evaluator, from}); recordChange(); return {ok:true}; },
+  cc_pe_ai_save({p_cycle, p_person, p_text, p_meta}){ const s = peStatusOf(p_cycle, p_person); if(!s) peErr('Unknown evaluation'); if(!(peIsHR() || PERSON===s.evaluator)) peErr('Only HR or the evaluator can save the AI observations');
+    if(['Approved', ...PE_DONE].includes(s.stage)) peErr('The evaluation is already approved'); const a = peAssessOf(p_cycle, p_person); a.ai = {text:String(p_text||'').slice(0, 12000), at:peNow(), by:PERSON, ...(p_meta||{})}; recordChange(); return {ok:true}; },
+  cc_pe_public({p_cycle, p_person, p_choice}){ if(!peIsHR()) peErr('Only HR decides on public escalation'); const s = peStatusOf(p_cycle, p_person); if(!s) peErr('Unknown evaluation');
+    const task = PE_SELF_OPEN.includes(s.stage) ? 'self' : 'assess'; const t = {...((s.rem||{})[task]||{})}; delete t.esc; delete t.escAt; if(p_choice==='no') t.esc = 'declined';
+    s.publicOk = p_choice; s.rem = {...(s.rem||{}), [task]:t}; peLogDemo(s.id, 'Public escalation ' + (p_choice==='yes'?'allowed':'declined')); if(p_choice==='yes') PEDEMO.cc_pe_tick(); recordChange(); return {ok:true}; },
+  cc_pe_annual({p_year}){ if(!peIsBoss()) peErr('Only HR, the CEO and the COO can compile annual reports'); const c = peCfg(); let n = 0;
+    uniq(PESTATUS.filter(s=>s.cycle.startsWith(`PE-${p_year}-C`)).map(s=>s.person)).forEach(k=>{
+      const rows = c.months.map((m, i)=>{ const cy = peCycleInfo(p_year, i+1, c); const r = peReportOf(cy.id, k); return r ? {cycle:cy.id, label:cy.label, pct:r.pct, class:r.class} : {cycle:cy.id, label:cy.label, pct:null, missing:true}; });
+      const got = rows.filter(r=>r.pct!=null), avg = got.length ? Math.round(got.reduce((a, r)=>a + Number(r.pct), 0) / got.length * 100) / 100 : null;
+      const rec = {id:`PAN-${p_year}-${k}`, year:p_year, person:k, name:peName(k), cycles:rows, pct:avg, class:avg==null ? null : peClass(avg, c), missing:rows.length - got.length, at:peNow(), by:PERSON};
+      const i = PEANNUAL.findIndex(x=>x.id===rec.id); if(i<0) PEANNUAL.push(rec); else PEANNUAL[i] = rec;
+      peFileDemo(`HF-PE-${p_year}-${k}-annual`, k, 'Quarterly Performance Reports', `${p_year} — Annual Performance Report — ${peName(k)}`, {year:p_year, ref:rec.id, pct:avg}, false); n++; });
+    peMgmtDemo(`Annual performance reports for ${p_year} were compiled for ${n} people (missing quarters are flagged for HR, not counted as zero).`); peLogDemo('annual-'+p_year, 'Annual reports compiled', {count:n}); recordChange(); return n; }
+};
+
+/* ---------- calling the server (live) or the rules above (demo) ---------- */
+async function peRpc(fn, args){
+  if(!peLive()){ const r = PEDEMO[fn](args||{}); scheduleRender(); return r; }
+  const {data, error} = await BACKEND.sb.rpc(fn, args||{});
+  if(error){ if(/does not exist|Could not find the function|PGRST202/i.test(`${error.message} ${error.code}`)) PE.missing = true; throw new Error(error.message||'The server refused this'); }
+  PE.missing = false; await pePull(); return data; }
+async function pePull(){ if(!peLive() || !SYNC.ready) return; const rows = [];
+  await Promise.all([...PE_COLLS, 'hrfiles'].map(c=>BACKEND.loadColl(c, d=>d.forEach(x=>rows.push({collection:c, id:x.id, data:x.data}))).catch(()=>{})));
+  if(rows.length) SYNC.applyRemote(rows, []); scheduleRender(); }
+async function peTick(force){ if(!peCanSee() || !SYNC.ready || PE.ticking) return; if(!force && Date.now() - PE.lastTick < 30*60e3) return;
+  PE.lastTick = Date.now(); PE.ticking = true;
+  try{ await peRpc('cc_pe_tick'); }catch(e){ console.warn('Performance evaluation check:', e.message); }
+  PE.ticking = false; try{ pePop(); }catch(e){} if(CURRENT==='perfeval') RENDER.perfeval?.(); }
+setInterval(()=>{ try{ peTick(); pePop(); }catch(e){} }, 20000);
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); PE.lastTick = 0; PE.tab = null; PE.open = null; PE.sel = new Set(); PE.popSeen = new Set(); setTimeout(()=>peTick(true), 2500); return r; }; }
+
+/* ---------- the old monthly evaluation reminders are switched off (quarterly only) ---------- */
+try{ const _es = evalStatus; evalStatus = function(){ return _es.apply(this, arguments).filter(x=>x.kind!=='monthly'); }; }catch(e){}
+
+/* ===== t69_pe_ui — HR Performance Evaluation: VA / PM / HR / CEO / COO screens, pop-ups, booking, 201 viewer ===== */
+
+/* ---------- menu & view ---------- */
+{ const at = NAV.findIndex(n=>n.id==='evals'); if(!NAV.some(n=>n.id==='perfeval')) NAV.splice(at>=0 ? at : NAV.length, 0, {id:'perfeval', name:'Performance Evaluation', roles:ALLR, ico:I.check}); }
+{ const _na = navAllowed; navAllowed = function(n){ if(n?.id==='perfeval') return !!peCanSee(); return _na.apply(this, arguments); }; }
+{ const ev = NAV.find(n=>n.id==='evals'); if(ev && !/legacy/i.test(ev.name)) ev.name = 'Evaluations (monthly archive)'; }
+if(!el('v-perfeval')){ const v = document.createElement('div'); v.id = 'v-perfeval'; v.className = 'view'; (el('v-evals')||el('v-dashboard')||document.querySelector('.content .view'))?.after(v); }
+{ const _fl = followLink; followLink = function(link){ if(link?.view==='perfeval'){ if(link.arg) PE.open = link.arg; go('perfeval'); return; } return _fl.apply(this, arguments); }; }
+{ const _bn = buildNav; buildNav = function(){ const r = _bn.apply(this, arguments); try{ const n = peBadge(); const b = document.querySelector(`#nav .nav-item[onclick="go('perfeval')"]`); if(b && n && !b.querySelector('.pill')) b.insertAdjacentHTML('beforeend', `<span class="pill">${n}</span>`); }catch(e){} return r; }; }
+function peBadge(){ const cy = peCurCycle(); if(!cy) return 0; const mine = peStatusOf(cy.id, PERSON); let n = 0;
+  if(mine && (PE_SELF_OPEN.includes(mine.stage) || (mine.stage==='Meeting required' && mine.meeting==='Pending Booking') || (mine.stage==='Released' && !mine.ackAt))) n++;
+  n += PESTATUS.filter(s=>s.cycle===cy.id && s.evaluator===PERSON && PE_ASSESS_OPEN.includes(s.stage)).length;
+  if(peIsHR()) n += PESTATUS.filter(s=>s.cycle===cy.id && s.stage==='For HR review').length;
+  return n; }
+const peCycles = () => PECYCLE.slice().sort((a, b)=>b.opensAt.localeCompare(a.opensAt));
+const peCurCycle = () => peCycles()[0] || null;
+const peWhen = iso => iso ? new Date(iso).toLocaleString('en-US', {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit', timeZone:'Asia/Manila'}) : '—';
+const peDay = iso => iso ? new Date(iso).toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric', timeZone:'Asia/Manila'}) : '—';
+const peDayYmd = ymd => ymd ? new Date(`${ymd}T00:00:00Z`).toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric', timeZone:'UTC'}) : '—';
+const PE_STAGE_CLS = {'Self-evaluation pending':'b-pending', 'Returned to employee':'b-missed', 'With evaluator':'b-progress', 'Returned to evaluator':'b-missed', 'For HR review':'b-scheduled',
+  'Approved':'b-approved', 'Released':'b-approved', 'Meeting required':'b-missed', 'Acknowledged':'b-done'};
+const peStageBadge = s => { const over = (PE_SELF_OPEN.includes(s.stage) && s.selfDue < peNow()) || (PE_ASSESS_OPEN.includes(s.stage) && s.assessDue && s.assessDue < peNow());
+  return `<span class="badge ${PE_STAGE_CLS[s.stage]||'b-draft'}">${esc(s.stage==='Meeting required' ? '🔒 Meeting required' : s.stage)}</span>${over ? ' <span class="badge b-missed">Overdue</span>' : ''}`; };
+
+/* ---------- styles ---------- */
+if(!el('peStyle')){ const st = document.createElement('style'); st.id = 'peStyle'; st.textContent = `
+.pe-steps{display:flex;gap:0;margin:6px 0 4px;flex-wrap:wrap}.pe-steps div{flex:1;min-width:110px;text-align:center;font-size:11.5px;color:var(--ink-3);position:relative;padding-top:22px}
+.pe-steps div:before{content:'';position:absolute;top:6px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--line,#e5e0d6);z-index:1}
+.pe-steps div:after{content:'';position:absolute;top:11px;left:-50%;width:100%;height:2px;background:var(--line,#e5e0d6)}.pe-steps div:first-child:after{display:none}
+.pe-steps div.on{color:var(--ink);font-weight:600}.pe-steps div.on:before{background:var(--accent,#E39312)}.pe-steps div.on:after{background:var(--accent,#E39312)}.pe-steps div.now:before{box-shadow:0 0 0 4px rgba(227,147,18,.2)}
+.pe-crit{border:1px solid var(--line,#ece7de);border-radius:12px;padding:12px 14px;margin-bottom:10px;background:var(--panel,#fff)}
+.pe-crit h4{margin:0 0 2px;font-size:13.5px}.pe-crit .w{font-size:11.5px;color:var(--ink-3)}
+.pe-grades{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.pe-grades button{flex:1;min-width:92px;border:1px solid var(--line,#e5e0d6);background:var(--panel,#fff);border-radius:10px;padding:7px 6px;font-size:11.5px;cursor:pointer;line-height:1.25;color:var(--ink)}
+.pe-grades button b{display:block;font-size:15px}.pe-grades button.on{border-color:var(--accent,#E39312);background:rgba(227,147,18,.10);box-shadow:0 0 0 2px rgba(227,147,18,.25) inset}
+.pe-grades button:focus-visible{outline:2px solid var(--accent,#E39312);outline-offset:2px}
+.pe-crit textarea,.pe-crit input[type=text]{width:100%;font-size:12.5px}.pe-sum{position:sticky;top:0;z-index:2;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--panel,#fff);border:1px solid var(--line,#ece7de);border-radius:12px;padding:10px 14px;margin-bottom:12px}
+.pe-big{font-family:Sora,Inter,sans-serif;font-weight:800;font-size:26px;line-height:1}.pe-side{width:100%;border-collapse:collapse;font-size:12.5px}.pe-side th,.pe-side td{border-bottom:1px solid var(--line,#ece7de);padding:8px;vertical-align:top;text-align:left}
+.pe-side th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);font-weight:600}.pe-side td.g{white-space:nowrap;font-weight:700}
+.pe-segs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}.pe-segs button{border:1px solid var(--line,#e5e0d6);background:var(--panel,#fff);border-radius:999px;padding:5px 11px;font-size:12px;cursor:pointer;color:var(--ink)}
+.pe-segs button.on{background:var(--ink,#1a1206);color:#fff;border-color:var(--ink,#1a1206)}.pe-segs button i{font-style:normal;opacity:.7;margin-left:4px}
+.pe-tbl{width:100%;border-collapse:collapse;font-size:12.5px}.pe-tbl th,.pe-tbl td{padding:8px;border-bottom:1px solid var(--line,#ece7de);text-align:left;vertical-align:middle}.pe-tbl th{font-size:11px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em}
+.pe-tbl tr.click{cursor:pointer}.pe-tbl tr.click:hover td{background:rgba(227,147,18,.05)}.pe-tw{overflow-x:auto}
+.pe-lock{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line,#ece7de)}.pe-lock .ghost{filter:blur(6px);opacity:.55;padding:18px;user-select:none;pointer-events:none}
+.pe-lock .ghost div{height:12px;background:var(--line,#e5e0d6);border-radius:6px;margin:10px 0}.pe-lock .over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;background:rgba(255,255,255,.55)}
+.pe-doc{background:#fff;color:#1a1206;border:1px solid var(--line,#ece7de);border-radius:14px;padding:22px 24px}.pe-doc h2{font-family:Sora,Inter,sans-serif;font-size:19px;margin:0}.pe-doc h3{font-size:14px;margin:18px 0 8px}
+.pe-doc .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 16px;font-size:12.5px;margin:12px 0}.pe-doc .meta b{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:#8a8377}
+.pe-doc .score{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0}.pe-doc .score div{flex:1;min-width:140px;border:1px solid #ece7de;border-radius:12px;padding:10px 12px}.pe-doc .score b{display:block;font-family:Sora,Inter,sans-serif;font-size:22px}
+.pe-doc .ai{white-space:pre-wrap;font-size:13px;line-height:1.6;background:#FBF8F2;border-radius:10px;padding:12px 14px}
+.pe-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}.pe-kpis div{border:1px solid var(--line,#ece7de);border-radius:12px;padding:10px 12px;background:var(--panel,#fff)}
+.pe-kpis b{display:block;font-family:Sora,Inter,sans-serif;font-size:20px}.pe-kpis span{font-size:11.5px;color:var(--ink-3)}
+.pe-slots{display:flex;flex-wrap:wrap;gap:6px}.pe-slots button{border:1px solid var(--line,#e5e0d6);background:var(--panel,#fff);border-radius:10px;padding:7px 10px;font-size:12.5px;cursor:pointer;color:var(--ink)}.pe-slots button.on{border-color:var(--accent,#E39312);background:rgba(227,147,18,.12)}
+.pe-svg{width:100%;height:auto;color:var(--ink)}.pe-bar{display:flex;align-items:center;gap:8px;font-size:12px;margin:5px 0}.pe-bar span{width:170px;flex-shrink:0}.pe-bar div{flex:1;height:10px;background:var(--line,#efeae1);border-radius:6px;overflow:hidden}.pe-bar i{display:block;height:100%;background:var(--accent,#E39312);border-radius:6px}.pe-bar b{width:48px;text-align:right}
+.pe-side .pe-grades{flex-wrap:nowrap;gap:4px}.pe-side .pe-grades button{min-width:0;padding:6px 3px;font-size:10.5px}.pe-side .pe-grades button b{font-size:14px}.pe-side textarea,.pe-side input[type=text]{width:100%;box-sizing:border-box;font-size:12.5px}
+@media (max-width:720px){.pe-steps div{min-width:70px;font-size:10.5px}.pe-grades button{min-width:58px;font-size:10.5px}.pe-bar span{width:110px}}
+@media print{.pe-doc{border:none;padding:0}}`; document.head.appendChild(st); }
+
+/* ================= the page ================= */
+function peTabs(){ const t = [['mine','My Performance Evaluation']]; const cy = peCurCycle();
+  if(PEOPLE[PERSON]?.role==='manager' || PESTATUS.some(s=>s.evaluator===PERSON)) t.push(['team', PEOPLE[PERSON]?.role==='manager' ? 'My team (assessments)' : 'Assessments']);
+  if(peIsBoss()) t.push(['hr', peIsHR() ? 'HR Management' : 'All evaluations'], ['dash','Analytics'], ['meet','HR meetings'], ['reports','Quarterly & annual reports'], ['settings','Settings'], ['log','Audit log']);
+  if(!peEligible().some(x=>x.k===PERSON) && !PESTATUS.some(s=>s.person===PERSON) && t.length > 1) t.shift();
+  return t; }
+RENDER.perfeval = () => { const v = el('v-perfeval'); if(!v) return; if(!peCanSee()){ v.innerHTML = '<div class="empty">Performance evaluations are for team members.</div>'; return; }
+  const tabs = peTabs(); if(PE.open){ const s = PESTATUS.find(x=>x.id===PE.open); if(s){ if(s.person===PERSON) PE.tab = 'mine'; else if(s.evaluator===PERSON && PE_ASSESS_OPEN.includes(s.stage)) PE.tab = 'team'; else if(peIsBoss()) PE.tab = 'hr'; else if(s.evaluator===PERSON) PE.tab = 'team'; } }
+  if(!PE.tab || !tabs.some(t=>t[0]===PE.tab)) PE.tab = tabs[0][0];
+  const cy = peCurCycle(), nxt = peNextOpen();
+  const body = ({mine:peMineHTML, team:peTeamHTML, hr:peHRHTML, dash:peDashHTML, meet:peMeetHTML, reports:peReportsHTML, settings:peSettingsHTML, log:peLogHTML}[PE.tab]||peMineHTML)();
+  v.innerHTML = `<div class="page-head"><div><h2>Performance Evaluation</h2><p>Quarterly self-evaluations, PM assessments, HR review and release — ${cy ? `current cycle: <b>${esc(cy.label)}</b>` : `the first official evaluation opens on <b>${esc(peDayYmd(peCfg().firstOpen))}</b>`}${nxt ? ` · next: ${esc(nxt.label)}` : ''}.</p></div>
+      ${PE.missing && peLive() ? '<span class="badge b-missed">Run update-dec06-performance-evaluation.sql in Supabase</span>' : ''}</div>
+    <div class="tabs">${tabs.map(([k, l])=>`<button class="tab ${PE.tab===k?'on':''}" onclick="PE.tab='${k}';PE.open=null;peClean();RENDER.perfeval()">${esc(l)}</button>`).join('')}</div>
+    ${PE.busy ? `<div class="hint" style="margin:8px 0">⏳ ${esc(PE.busy)}</div>` : ''}${body}`;
+  if(PE.tab==='mine') peBindForm(); };
+
+/* typing in HR availability or settings is never wiped by a background refresh */
+{ const _rp = RENDER.perfeval; RENDER.perfeval = function(){ if(PE.dirty && PE.dirtyTab===PE.tab && CURRENT==='perfeval' && !PE.open) return; PE.dirty = false; return _rp.apply(this, arguments); }; }
+document.addEventListener('input', e=>{ if(CURRENT==='perfeval' && ['meet','settings'].includes(PE.tab) && e.target?.closest?.('#v-perfeval')){ PE.dirty = true; PE.dirtyTab = PE.tab; } });
+document.addEventListener('change', e=>{ if(CURRENT==='perfeval' && ['meet','settings'].includes(PE.tab) && e.target?.closest?.('#v-perfeval') && e.target.tagName!=='BUTTON'){ PE.dirty = true; PE.dirtyTab = PE.tab; } });
+const peClean = () => { PE.dirty = false; };
+
+/* ---------- the grade picker ---------- */
+function peGradeBtns(field, cur, onpick){ const c = peCfg();
+  return `<div class="pe-grades" role="radiogroup" aria-label="Grade">${c.grades.map(g=>`<button type="button" role="radio" aria-checked="${Number(cur)===g.g}" class="${Number(cur)===g.g?'on':''}" onclick="${onpick}('${field}',${g.g})"><b>${g.g}</b>${esc(g.label)}<br><span class="hint">${g.pct}%</span></button>`).join('')}</div>`; }
+function peScaleHTML(){ const c = peCfg(); return `<div class="hint" style="margin:4px 0 10px">Grade ${c.grades.map(g=>`<b>${g.g}</b> ${esc(g.label)} (${g.pct}%)`).join(' · ')} — 1 is the highest, 5 the lowest. Weighted score = grade % × weight.</div>`; }
+
+/* ================= My Performance Evaluation ================= */
+function peMineHTML(){ const c = peCfg(), cy = peCurCycle();
+  if(!cy){ const sch = peSchedule(5);
+    return `<div class="card"><div class="card-h"><h3>Your first quarterly evaluation</h3></div><div class="card-b">
+      <p style="font-size:14px">The first official performance evaluation opens on <b>${esc(peDayYmd(c.firstOpen))}</b> (Philippine time). You will get a pop-up and a notification, and the form will appear here.</p>
+      <h4 style="margin-top:12px">Schedule</h4><ul style="font-size:13px;margin:6px 0 0 18px">${sch.map(i=>`<li>${esc(i.label)} — opens ${esc(peDayYmd(i.date))}, self-evaluation due ${esc(peDay(i.selfDue))}</li>`).join('')}</ul>
+      <h4 style="margin-top:12px">How grading works</h4>${peScaleHTML()}</div></div>`; }
+  const s = peStatusOf(cy.id, PERSON); const hist = PESTATUS.filter(x=>x.person===PERSON && x.cycle!==cy.id).sort((a, b)=>b.cycle.localeCompare(a.cycle));
+  if(!s) return `<div class="card"><div class="card-b"><div class="empty">You have no evaluation in ${esc(cy.label)}.${peEligible().some(x=>x.k===PERSON) ? ' It will appear within the hour.' : ''}</div></div></div>${peHistHTML(hist)}`;
+  return peStatusCard(s) + peMineBody(s) + peHistHTML(hist); }
+function peStatusCard(s){ const order = ['Self-evaluation','Evaluator assessment','HR review','Released','Acknowledged'];
+  const at = PE_SELF_OPEN.includes(s.stage) ? 0 : PE_ASSESS_OPEN.includes(s.stage) ? 1 : ['For HR review','Approved'].includes(s.stage) ? 2 : ['Released','Meeting required'].includes(s.stage) ? 3 : 4;
+  const due = PE_SELF_OPEN.includes(s.stage) ? `Self-evaluation due <b>${esc(peDay(s.selfDue))}</b>` : PE_ASSESS_OPEN.includes(s.stage) ? `With ${esc(peName(s.evaluator))} since ${esc(peDay(s.selfAt))}` : s.stage==='For HR review' ? `With HR since ${esc(peDay(s.assessAt))}` : s.releasedAt ? `Released ${esc(peDay(s.releasedAt))}` : '';
+  return `<div class="card" style="margin-bottom:14px"><div class="card-b"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+      <div><div class="hint">Evaluation period</div><b style="font-size:15px">${esc(s.label)}</b> <span class="hint">· coverage ${esc(peDayYmd(s.coverFrom))} – ${esc(peDayYmd(s.coverTo))}</span><div style="margin-top:4px">${peStageBadge(s)} <span class="hint">${due}</span></div></div>
+      <div class="hint" style="text-align:right">${s.kind==='pm' ? 'Evaluated by' : 'Your PM'}: <b style="color:var(--ink)">${esc(s.evaluator ? peName(s.evaluator) : 'to be assigned by HR')}</b></div></div>
+    <div class="pe-steps">${order.map((o, i)=>`<div class="${i<=at?'on':''} ${i===at?'now':''}">${o}</div>`).join('')}</div></div></div>`; }
+function peMineBody(s){ const sf = peSelfOf(s.cycle, PERSON);
+  if(PE_SELF_OPEN.includes(s.stage)) return peSelfForm(s, sf);
+  if(['With evaluator','Returned to evaluator','For HR review','Approved'].includes(s.stage))
+    return `<div class="card"><div class="card-h"><h3>Your submitted self-evaluation</h3><span class="sub">Submitted ${esc(peWhen(sf?.submittedAt))} · ${peFmt(sf?.pct)} · ${esc(peClass(sf?.pct))}</span></div><div class="card-b">
+      <p class="hint" style="margin-top:0">It was forwarded to ${esc(s.evaluator ? peName(s.evaluator) : 'HR')} automatically. You can change it only if your evaluator or HR returns it. Your official result appears here once HR releases it.</p>${peSelfTable(sf)}</div></div>`;
+  if(s.stage==='Meeting required') return peLockedHTML(s);
+  const r = peReportOf(s.cycle, PERSON); return r ? peReportBlock(s, r) : `<div class="card"><div class="card-b"><div class="empty">Your report is being prepared.</div></div></div>`; }
+function peSelfTable(sf){ if(!sf) return ''; const c = peCfg();
+  return `<table class="pe-side"><thead><tr><th>Criterion</th><th>Weight</th><th>Your grade</th><th>Your reason</th></tr></thead><tbody>${(sf.criteria||[]).map(cr=>{ const g = sf.grades?.[cr.id];
+    return `<tr><td>${esc(cr.name)}</td><td>${cr.weight}%</td><td class="g">${g?.g ? `${g.g} · ${esc(peGrade(g.g, c)?.label||'')}` : '—'}</td><td>${esc(g?.why||'')}${g?.ev ? `<div class="hint">Evidence: ${esc(g.ev)}</div>` : ''}</td></tr>`; }).join('')}</tbody></table>`; }
+
+/* ---------- the self-evaluation form (auto-saves) ---------- */
+function peSelfForm(s, sf){ const c = peCfg(); const d = PE.draft[sf.id] || (PE.draft[sf.id] = JSON.parse(JSON.stringify(sf.grades||{})));
+  const pct = pePartial(sf.criteria, d), done = (sf.criteria||[]).filter(cr=>d[cr.id]?.g && String(d[cr.id]?.why||'').trim().length >= 3).length, all = (sf.criteria||[]).length;
+  return `${s.stage==='Returned to employee' ? `<div class="card" style="margin-bottom:12px;border-color:#F5C2BD;background:#FFF5F4"><div class="card-b"><b>↩ Returned for revision</b> — ${esc(s.returnReason||sf.returned?.reason||'')}</div></div>` : ''}
+    <div class="card"><div class="card-h"><h3>Quarterly self-evaluation</h3><span class="sub">Grade yourself on each criterion and explain why. Your progress is saved automatically.</span></div><div class="card-b">
+    ${peScaleHTML()}
+    <div class="pe-sum"><div><div class="hint">Your self-evaluation so far</div><span class="pe-big" id="peLivePct" style="color:${peTone(pct)}">${peFmt(pct)}</span> <span class="hint" id="peLiveCls">${esc(pct==null?'':peClass(pct))}</span></div>
+      <div class="hint"><b id="peDone">${done}</b> of ${all} criteria complete · <span id="peSaved">${sf.savedAt ? 'Saved ' + esc(peWhen(sf.savedAt)) : 'Not saved yet'}</span></div>
+      <div style="display:flex;gap:8px"><button class="btn" onclick="peSelfSave(false)">Save draft</button><button class="btn primary" onclick="peSelfConfirm()">Submit to ${esc(s.evaluator ? (s.kind==='pm' ? peName(s.evaluator) : 'my PM') : 'HR')}</button></div></div>
+    ${(sf.criteria||[]).map(cr=>{ const g = d[cr.id]||{}; return `<div class="pe-crit" id="peC_${cr.id}"><h4>${esc(cr.name)} <span class="w">· weight ${cr.weight}%</span></h4>${cr.desc ? `<div class="hint">${esc(cr.desc)}</div>` : ''}
+      ${peGradeBtns(cr.id, g.g, 'peSelfPick')}
+      <label class="hint" for="peW_${cr.id}">Why this grade? <b style="color:var(--bad)">*</b></label><textarea id="peW_${cr.id}" rows="2" data-pe-why="${cr.id}" placeholder="Give a specific example from this quarter…">${esc(g.why||'')}</textarea>
+      <label class="hint" for="peE_${cr.id}" style="display:block;margin-top:6px">Supporting evidence (optional — a link, a result, a client comment)</label><input type="text" id="peE_${cr.id}" data-pe-ev="${cr.id}" value="${esc(g.ev||'')}" placeholder="https://… or a short note">
+      <div class="hint" style="margin-top:4px">Weighted score: <b data-pe-ws="${cr.id}">${g.g ? peWeighted(cr, g.g) : '—'}</b> of ${cr.weight}</div></div>`; }).join('')}
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" onclick="peSelfSave(false)">Save draft</button><button class="btn primary" onclick="peSelfConfirm()">Submit</button></div></div></div>`; }
+function peCurSelf(){ const cy = peCurCycle(); return cy ? peSelfOf(cy.id, PERSON) : null; }
+function peBindForm(){ const sf = peCurSelf(); if(!sf) return; document.querySelectorAll('[data-pe-why],[data-pe-ev]').forEach(x=>{ x.oninput = ()=>{ const id = x.dataset.peWhy || x.dataset.peEv; const d = PE.draft[sf.id] = PE.draft[sf.id] || {};
+    d[id] = {...(d[id]||{}), [x.dataset.peWhy ? 'why' : 'ev']:x.value}; peLiveCalc(sf); peAutoSave(); }; }); }
+function peSelfPick(id, g){ const sf = peCurSelf(); if(!sf) return; const d = PE.draft[sf.id] = PE.draft[sf.id] || {}; d[id] = {...(d[id]||{}), g};
+  const box = el('peC_' + id); if(box) box.querySelectorAll('.pe-grades button').forEach((b, i)=>{ const on = i+1===g; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+  const cr = sf.criteria.find(x=>x.id===id); const ws = document.querySelector(`[data-pe-ws="${id}"]`); if(ws && cr) ws.textContent = peWeighted(cr, g); peLiveCalc(sf); peAutoSave(); }
+function peLiveCalc(sf){ const d = PE.draft[sf.id]||{}; const p = pePartial(sf.criteria, d); const a = el('peLivePct'); if(a){ a.textContent = peFmt(p); a.style.color = peTone(p); }
+  const b = el('peLiveCls'); if(b) b.textContent = p==null ? '' : peClass(p); const n = el('peDone'); if(n) n.textContent = sf.criteria.filter(cr=>d[cr.id]?.g && String(d[cr.id]?.why||'').trim().length >= 3).length; }
+function peAutoSave(){ clearTimeout(PE.saveT); const s = el('peSaved'); if(s) s.textContent = 'Saving…'; PE.saveT = setTimeout(()=>peSelfSave(false, true), 1500); }
+async function peSelfSave(submit, quiet){ const sf = peCurSelf(); if(!sf) return; clearTimeout(PE.saveT);
+  try{ await peRpc('cc_pe_self_save', {p_cycle:sf.cycle, p_grades:PE.draft[sf.id]||{}, p_submit:!!submit});
+    const s = el('peSaved'); if(s) s.textContent = 'Saved ' + peWhen(peNow());
+    if(submit){ delete PE.draft[sf.id]; closeModal(); toast('✅ Submitted — forwarded to your evaluator'); RENDER.perfeval(); } else if(!quiet) toast('Draft saved'); }
+  catch(e){ const s = el('peSaved'); if(s) s.textContent = 'Not saved'; toast('⚠ ' + e.message); } }
+function peSelfConfirm(){ const sf = peCurSelf(); if(!sf) return; const d = PE.draft[sf.id]||{};
+  const miss = sf.criteria.filter(cr=>!(d[cr.id]?.g && String(d[cr.id]?.why||'').trim().length >= 3));
+  if(miss.length){ toast(`Complete ${miss.length} more criteri${miss.length===1?'on':'a'}: ${miss.map(x=>x.name).slice(0, 3).join(', ')}${miss.length>3?'…':''}`); el('peC_'+miss[0].id)?.scrollIntoView({behavior:'smooth', block:'center'}); return; }
+  const p = pePct(sf.criteria, d); const s = peStatusOf(sf.cycle, PERSON);
+  openModal('Submit your self-evaluation?', `<p style="font-size:14px">Your self-evaluation is <b>${peFmt(p)}</b> (${esc(peClass(p))}). Once submitted it goes to <b>${esc(s?.evaluator ? peName(s.evaluator) : 'HR')}</b> and you can no longer change it unless it is returned to you.</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" onclick="closeModal()">Keep editing</button><button class="btn primary" id="peSubmitGo" onclick="this.disabled=true;peSelfSave(true)">Submit</button></div>`); }
+
+/* ---------- the report (released) / locked ---------- */
+function peLockedHTML(s){ const m = peMeetOf(s.cycle, PERSON);
+  return `<div class="card"><div class="card-b"><div class="pe-lock"><div class="ghost">${'<div></div>'.repeat(9)}</div><div class="over">
+    <div style="font-size:30px">🔒</div><h3 style="margin:6px 0">Your Quarterly Performance Evaluation Is Ready</h3>
+    <p style="max-width:520px;font-size:13.5px">Your evaluation requires a performance discussion with HR. Please select an available schedule to discuss your results, observations and recommended development opportunities. The detailed report opens after the discussion.</p>
+    ${m && ['Scheduled','Rescheduled'].includes(m.status) ? `<div style="margin:6px 0"><b>📅 ${esc(mtDate(m.start, {long:true}))} · ${esc(mtTime(m.start))}</b>${m.link ? ` · <a href="${esc(m.link)}" target="_blank" rel="noopener">Join link</a>` : ''}${m.location ? ` · ${esc(m.location)}` : ''}</div>
+      <div style="display:flex;gap:8px"><button class="btn" onclick="peBookOpen('${s.cycle}','${PERSON}')">Reschedule</button><button class="btn ghost" onclick="peMeetCancel('${s.cycle}','${PERSON}')">Cancel</button></div>`
+      : m?.status==='Completed' ? '<div class="hint">The discussion is done — HR will open your report shortly.</div>' : `<button class="btn primary" style="font-size:14px;padding:10px 18px" onclick="peBookOpen('${s.cycle}','${PERSON}')">Book a Meeting with HR</button>`}
+    </div></div></div></div>`; }
+function peReportBlock(s, r){ const m = peMeetOf(s.cycle, PERSON);
+  return `<div class="card"><div class="card-h"><h3>Your official evaluation report</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="pePrint('${r.id}')">↓ Download (PDF)</button>
+      ${m && ['Scheduled','Rescheduled'].includes(m.status) ? `<span class="hint" style="align-self:center">📅 HR meeting ${esc(mtDate(m.start))} ${esc(mtTime(m.start))}</span>` : `<button class="btn" onclick="peBookOpen('${s.cycle}','${PERSON}')">Book a meeting with HR (optional)</button>`}</div></div>
+    <div class="card-b">${peReportHTML(r)}${peAckHTML(s, r)}</div></div>`; }
+function peAckHTML(s, r){ if(r.ack) return `<div class="card" style="margin-top:14px;background:var(--panel-2,#faf8f4)"><div class="card-b"><b>✅ Acknowledged</b> on ${esc(peWhen(r.ack.at))} — signed “${esc(r.ack.sign)}”${r.ack.comment ? `<div style="margin-top:4px">${esc(r.ack.comment)}</div>` : ''}${r.ack.clarify ? '<div class="hint">You asked HR for clarification / review.</div>' : ''}<div class="hint">${esc(r.ack.note||'')}</div></div></div>`;
+  if(r.person!==PERSON) return '';
+  return `<div class="card" style="margin-top:14px"><div class="card-h"><h3>Acknowledge receipt</h3></div><div class="card-b">
+    <p class="hint" style="margin-top:0">Acknowledging confirms that you received this evaluation (${esc(r.label)}, official score ${peFmt(r.pct)}). It does not mean you agree with every finding.</p>
+    <div class="field"><label for="peAckC">Comments (optional)</label><textarea id="peAckC" rows="3"></textarea></div>
+    <label style="display:block;margin:6px 0;font-size:13px"><input type="checkbox" id="peAckQ"> I would like to request clarification or a review</label>
+    <div class="field"><label for="peAckS">Type your full name as your signature *</label><input id="peAckS" placeholder="${esc(peName(PERSON))}"></div>
+    <button class="btn primary" onclick="peAck('${r.cycle}')">Acknowledge</button></div></div>`; }
+async function peAck(cycle){ try{ await peRpc('cc_pe_ack', {p_cycle:cycle, p_sign:el('peAckS')?.value||'', p_comment:el('peAckC')?.value||'', p_clarify:!!el('peAckQ')?.checked}); toast('✅ Acknowledged — saved in your 201 file'); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+function peHistHTML(L){ const R = L.filter(s=>s.stage!=='Meeting required').map(s=>({s, r:peReportOf(s.cycle, s.person)})).filter(x=>x.r);
+  if(!R.length) return ''; return `<div class="card" style="margin-top:14px"><div class="card-h"><h3>Previous evaluations</h3></div><div class="card-b">${R.map(({s, r})=>`<div class="list-row"><div style="flex:1"><b>${esc(s.label)}</b> <span class="hint">· ${esc(s.stage)}</span></div><b style="color:${peTone(r.pct)}">${peFmt(r.pct)}</b> <span class="hint">${esc(r.class)}</span><button class="btn" style="padding:5px 11px;font-size:12px" onclick="peView('${r.id}')">Open</button></div>`).join('')}</div></div>`; }
+
+/* the report document (employee, HR, PDF, 201) */
+function peReportHTML(r, o={}){ const c = peCfg(); const G = r.grades || c.grades; const gl = g => (G.find(x=>x.g===Number(g))||{}).label || '';
+  const rows = (r.criteria||[]).map(cr=>{ const sg = r.self?.grades?.[cr.id], og = r.official?.grades?.[cr.id]; const op = og?.g ? (G.find(x=>x.g===Number(og.g))||{}).pct : null;
+    return `<tr><td><b>${esc(cr.name)}</b><div class="hint">weight ${cr.weight}%</div></td><td class="g">${sg?.g ? `${sg.g} · ${esc(gl(sg.g))}` : '—'}<div class="hint" style="font-weight:400;white-space:normal">${esc(sg?.why||'')}</div></td>
+      <td class="g">${og?.g ? `${og.g} · ${esc(gl(og.g))}` : '—'}<div class="hint" style="font-weight:400;white-space:normal">${esc(og?.why||'')}${og?.ev ? `<br>Evidence: ${esc(og.ev)}` : ''}</div></td><td>${op!=null ? op + '%' : '—'}</td><td>${op!=null ? Math.round(op*cr.weight)/100 : '—'}</td></tr>`; }).join('');
+  const O = r.official||{};
+  return `<div class="pe-doc"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><div class="hint">Cross Core · Quarterly Performance Evaluation</div><h2>${esc(r.name||peName(r.person))}</h2></div>
+      <div style="text-align:right"><div class="hint">Official score</div><div style="font-family:Sora,Inter,sans-serif;font-weight:800;font-size:30px;color:${peTone(r.pct)}">${peFmt(r.pct)}</div><b>${esc(r.class||peClass(r.pct))}</b></div></div>
+    <div class="meta"><div><b>Evaluation period</b>${esc(r.label)}</div><div><b>Coverage</b>${esc(peDayYmd(r.coverFrom))} – ${esc(peDayYmd(r.coverTo))}</div><div><b>Position</b>${esc(EMPLOYEES.find(e=>e.id===r.person)?.role || (r.kind==='pm' ? 'Project Manager' : 'Virtual Assistant'))}</div>
+      <div><b>Evaluator</b>${esc(peName(r.evaluator))}</div><div><b>Approved by HR</b>${esc(peDay(r.approvedAt))}</div><div><b>Released</b>${esc(peDay(r.releasedAt || r.unlockedAt))}</div></div>
+    <div class="score"><div><span class="hint">Self-evaluation</span><b>${peFmt(r.self?.pct)}</b></div><div><span class="hint">Official (evaluator)</span><b style="color:${peTone(r.pct)}">${peFmt(r.pct)}</b></div>
+      <div><span class="hint">Difference</span><b>${r.diff==null ? '—' : (r.diff > 0 ? '+' : '') + r.diff + ' pts'}</b></div>${r.previous ? `<div><span class="hint">Previous cycle</span><b>${peFmt(Number(r.previous.pct))}</b></div>` : ''}</div>
+    <h3>Grades by criterion</h3><div class="pe-tw"><table class="pe-side"><thead><tr><th>Criterion</th><th>Self-evaluation</th><th>Official grade & explanation</th><th>%</th><th>Weighted</th></tr></thead><tbody>${rows}
+      <tr><td colspan="4" style="text-align:right"><b>Overall weighted score</b></td><td><b>${peFmt(r.pct)}</b></td></tr></tbody></table></div>
+    ${O.strengths ? `<h3>Key strengths</h3><p style="white-space:pre-wrap;font-size:13px">${esc(O.strengths)}</p>` : ''}${O.improve ? `<h3>Areas for improvement</h3><p style="white-space:pre-wrap;font-size:13px">${esc(O.improve)}</p>` : ''}
+    ${O.reco ? `<h3>Recommendations</h3><p style="white-space:pre-wrap;font-size:13px">${esc(O.reco)}</p>` : ''}${O.plan ? `<h3>Action plan</h3><p style="white-space:pre-wrap;font-size:13px">${esc(O.plan)}</p>` : ''}
+    ${r.ai ? `<h3>Performance observations</h3><div class="ai">${esc(r.ai)}</div><div class="hint" style="margin-top:4px">Prepared with the AI Assistant from the evaluation records and reviewed by HR.</div>` : ''}
+    ${r.hrNote ? `<h3>HR note</h3><p style="white-space:pre-wrap;font-size:13px">${esc(r.hrNote)}</p>` : ''}
+    <p class="hint" style="margin-top:14px">Grading: ${G.map(g=>`${g.g} ${esc(g.label)} (${g.pct}%)`).join(' · ')}. Overall = Σ (grade % × weight).</p></div>`; }
+function peView(rid){ const r = PEREPORT.find(x=>x.id===rid); if(!r) return toast('This report is not available to you'); openModal(esc(r.label), peReportHTML(r) + `<div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" onclick="pePrint('${rid}')">↓ Download (PDF)</button></div>`, true); }
+function pePrintDoc(title, inner){ const w = window.open('', '_blank'); if(!w) return toast('Allow pop-ups to download the PDF');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:Inter,Arial,sans-serif;color:#1a1206;margin:28px}${el('peStyle')?.textContent||''}.hint{color:#8a8377;font-size:11.5px}</style></head><body>${inner}<script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); }
+function pePrint(rid){ const r = PEREPORT.find(x=>x.id===rid); if(!r) return; pePrintDoc(`${r.name||peName(r.person)} — ${r.label} evaluation`, peReportHTML(r)); }
+
+/* ---------- booking ---------- */
+let PEBOOK = {cycle:null, person:null, pick:null, list:[]};
+async function peBookOpen(cycle, person){ PEBOOK = {cycle, person, pick:null, list:[]};
+  try{ PEBOOK.list = await peRpc('cc_pe_free', {}) || []; }catch(e){ return toast('⚠ ' + e.message); }
+  peBookDraw(); }
+function peBookDraw(){ const L = PEBOOK.list; const days = {}; L.forEach(x=>{ const d = manilaDate(new Date(x.start)); (days[d] = days[d] || []).push(x); });
+  openModal('Book a meeting with HR', L.length ? `<p class="hint" style="margin-top:0">Choose one of HR's available times (Philippine time). The meeting goes into your calendar and HR's.</p>
+    ${Object.entries(days).map(([d, xs])=>`<div style="margin:10px 0 4px"><b>${esc(mtDate(xs[0].start, {long:true}))}</b></div><div class="pe-slots">${xs.map(x=>`<button class="${PEBOOK.pick===x.start?'on':''}" onclick="PEBOOK.pick='${x.start}';peBookDraw()">${esc(mtTime(x.start))}</button>`).join('')}</div>`).join('')}
+    ${PEBOOK.pick ? (()=>{ const x = L.find(y=>y.start===PEBOOK.pick); return `<div class="hint" style="margin-top:10px">${esc(mtDate(x.start, {long:true}))} · ${esc(mtTime(x.start))}–${esc(mtTime(x.end))}${x.location ? ' · ' + esc(x.location) : ''}${x.link ? ' · meeting link included' : ''}</div>`; })() : ''}
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" ${PEBOOK.pick?'':'disabled'} onclick="peBookGo()">Confirm booking</button></div>`
+    : `<div class="empty">HR has no open times right now. HR has been told to add availability — you will be notified.</div><div style="text-align:right"><button class="btn" onclick="closeModal()">Close</button></div>`);
+  if(!L.length) peNotifyHRNoSlots(); }
+function peNotifyHRNoSlots(){ if(peLive()) return; }
+async function peBookGo(){ try{ const r = await peRpc('cc_pe_book', {p_cycle:PEBOOK.cycle, p_person:PEBOOK.person, p_start:PEBOOK.pick}); closeModal(); toast(`📅 ${r?.status||'Booked'} — ${mtDate(PEBOOK.pick)} ${mtTime(PEBOOK.pick)}. HR has been notified.`); RENDER[CURRENT]?.(); }catch(e){ toast('⚠ ' + e.message); } }
+function peMeetCancel(cycle, person){ confirmModal('Cancel the meeting?', '<p>HR will be notified and you can book another time.</p>', 'Cancel meeting', async ()=>{ try{ await peRpc('cc_pe_meet_set', {p_cycle:cycle, p_person:person, p_status:'Cancelled', p_notes:null, p_plan:null}); toast('Meeting cancelled'); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }); }
+
+/* ================= Evaluator: assessments ================= */
+function peTeamHTML(){ const cy = peCurCycle(); if(!cy) return `<div class="card"><div class="card-b"><div class="empty">Assessments start after the first cycle opens on ${esc(peDayYmd(peCfg().firstOpen))}.</div></div></div>`;
+  if(PE.open){ const s = PESTATUS.find(x=>x.id===PE.open); if(s && s.evaluator===PERSON) return peAssessPage(s); }
+  const L = PESTATUS.filter(s=>s.cycle===cy.id && s.evaluator===PERSON).sort((a, b)=>a.name.localeCompare(b.name));
+  const pend = L.filter(s=>PE_ASSESS_OPEN.includes(s.stage)).length, wait = L.filter(s=>PE_SELF_OPEN.includes(s.stage)).length;
+  return `<div class="pe-kpis"><div><b>${L.length}</b><span>${PEOPLE[PERSON]?.role==='manager' ? 'VAs assigned to you' : 'people you assess'}</span></div><div><b style="color:${pend?'var(--warn)':'var(--ink)'}">${pend}</b><span>waiting for your assessment</span></div>
+      <div><b>${wait}</b><span>self-evaluations not yet submitted</span></div><div><b>${L.filter(s=>!PE_SELF_OPEN.includes(s.stage) && !PE_ASSESS_OPEN.includes(s.stage)).length}</b><span>submitted to HR</span></div></div>
+    <div class="card"><div class="card-h"><h3>${esc(cy.label)}</h3><span class="sub">Open a submitted self-evaluation to grade it side by side. Grades and comments are confidential.</span></div><div class="card-b">
+    ${L.length ? `<div class="pe-tw"><table class="pe-tbl"><thead><tr><th>Name</th><th>Status</th><th>Self %</th><th>Your %</th><th>Due</th><th></th></tr></thead><tbody>${L.map(s=>{ const sf = peSelfOf(s.cycle, s.person), a = peAssessOf(s.cycle, s.person);
+      return `<tr><td>${av(P(s.person))} <b>${esc(s.name||peName(s.person))}</b></td><td>${peStageBadge(s)}</td><td>${PE_SELF_OPEN.includes(s.stage) ? '—' : peFmt(sf?.pct)}</td><td>${peFmt(a?.pct)}</td>
+        <td>${PE_ASSESS_OPEN.includes(s.stage) ? esc(peDay(s.assessDue)) : PE_SELF_OPEN.includes(s.stage) ? 'self due ' + esc(peDay(s.selfDue)) : '—'}</td>
+        <td>${PE_ASSESS_OPEN.includes(s.stage) ? `<button class="btn primary" style="padding:5px 11px;font-size:12px" onclick="PE.open='${s.id}';RENDER.perfeval()">Evaluate</button>` : !PE_SELF_OPEN.includes(s.stage) ? `<button class="btn" style="padding:5px 11px;font-size:12px" onclick="PE.open='${s.id}';RENDER.perfeval()">View</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">Nobody is assigned to you in this cycle.</div>'}</div></div>`; }
+function peAssessPage(s){ const sf = peSelfOf(s.cycle, s.person), a = peAssessOf(s.cycle, s.person); const ro = !PE_ASSESS_OPEN.includes(s.stage);
+  if(!a) return `<div class="empty">The assessment opens once ${esc(peName(s.person))} submits the self-evaluation.</div>`;
+  const key = 'A:' + a.id; const d = PE.draft[key] || (PE.draft[key] = {grades:JSON.parse(JSON.stringify(a.grades||{})), strengths:a.strengths||'', improve:a.improve||'', reco:a.reco||'', plan:a.plan||'', evidence:a.evidence||''});
+  const p = pePartial(a.criteria, d.grades), sp = sf?.pct; const c = peCfg();
+  return `<button class="btn ghost" onclick="PE.open=null;RENDER.perfeval()">← Back to the list</button>
+    ${s.stage==='Returned to evaluator' ? `<div class="card" style="margin:10px 0;border-color:#F5C2BD;background:#FFF5F4"><div class="card-b"><b>↩ HR returned this assessment:</b> ${esc(s.returnReason||'')}</div></div>` : ''}
+    <div class="card" style="margin-top:10px"><div class="card-h"><h3>${esc(s.name||peName(s.person))} — ${esc(s.label)}</h3><span class="sub">${s.kind==='pm'?'Project Manager':'Virtual Assistant'} · self-evaluation submitted ${esc(peWhen(sf?.submittedAt))}</span></div><div class="card-b">
+    ${peScaleHTML()}
+    <div class="pe-sum"><div><div class="hint">Self-evaluation</div><span class="pe-big">${peFmt(sp)}</span></div><div><div class="hint">Your official evaluation</div><span class="pe-big" id="peAPct" style="color:${peTone(p)}">${peFmt(p)}</span> <span class="hint" id="peACls">${esc(p==null?'':peClass(p))}</span></div>
+      <div><div class="hint">Difference</div><span class="pe-big" id="peADiff">${p!=null && sp!=null ? ((p - sp > 0 ? '+' : '') + Math.round((p - sp)*100)/100) : '—'}</span></div>
+      ${ro ? `<span class="badge b-approved">Submitted ${esc(peDay(a.submittedAt))}</span>` : `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="peAssessSave(false)">Save draft</button><button class="btn" onclick="peReturnModal('${s.cycle}','${s.person}','employee')">Return self-evaluation</button><button class="btn primary" onclick="peAssessConfirm()">Submit to HR</button></div>`}</div>
+    <div class="pe-tw"><table class="pe-side"><thead><tr><th style="width:22%">Criterion</th><th style="width:30%">${s.kind==='pm'?'PM':'VA'} self-evaluation</th><th>Your grade & explanation</th></tr></thead><tbody>
+    ${a.criteria.map(cr=>{ const sg = sf?.grades?.[cr.id]||{}, og = d.grades[cr.id]||{};
+      return `<tr id="peAC_${cr.id}"><td><b>${esc(cr.name)}</b><div class="hint">weight ${cr.weight}%</div></td><td><b>${sg.g ? `${sg.g} · ${esc(peGrade(sg.g, c)?.label||'')}` : '—'}</b><div style="white-space:pre-wrap">${esc(sg.why||'')}</div>${sg.ev ? `<div class="hint">Evidence: ${esc(sg.ev)}</div>` : ''}</td>
+        <td>${ro ? `<b>${og.g ? `${og.g} · ${esc(peGrade(og.g, c)?.label||'')}` : '—'}</b><div style="white-space:pre-wrap">${esc(og.why||'')}</div>` : `${peGradeBtns(cr.id, og.g, 'peAssessPick')}
+          <textarea rows="2" data-pa-why="${cr.id}" placeholder="Explain this grade (required)…" aria-label="Explanation for ${esc(cr.name)}">${esc(og.why||'')}</textarea><input type="text" data-pa-ev="${cr.id}" value="${esc(og.ev||'')}" placeholder="Evidence / observation (optional)" style="margin-top:4px" aria-label="Evidence for ${esc(cr.name)}">`}</td></tr>`; }).join('')}</tbody></table></div>
+    <div class="grid cols-2" style="margin-top:12px">${[['strengths','Key strengths'],['improve','Areas for improvement'],['reco','Recommendations'],['plan','Action plan']].map(([k, l])=>`<div class="field"><label>${l}</label>${ro ? `<div style="white-space:pre-wrap;font-size:13px">${esc(a[k]||'—')}</div>` : `<textarea rows="3" data-pa-x="${k}">${esc(d[k]||'')}</textarea>`}</div>`).join('')}</div>
+    ${ro && a.ai?.text ? `<h4>AI performance observations (for HR review)</h4><div class="pe-doc"><div class="ai">${esc(a.ai.text)}</div></div>` : ''}
+    </div></div>`; }
+function peCurAssess(){ const s = PESTATUS.find(x=>x.id===PE.open); return s ? {s, a:peAssessOf(s.cycle, s.person)} : {}; }
+function peAssessPick(id, g){ const {a} = peCurAssess(); if(!a) return; const d = PE.draft['A:'+a.id]; d.grades[id] = {...(d.grades[id]||{}), g};
+  document.querySelectorAll(`#peAC_${id} .pe-grades button`).forEach((b, i)=>{ b.classList.toggle('on', i+1===g); b.setAttribute('aria-checked', i+1===g); }); peAssessLive(); peAssessAuto(); }
+function peAssessLive(){ const {s, a} = peCurAssess(); if(!a) return; const d = PE.draft['A:'+a.id]; const p = pePartial(a.criteria, d.grades), sp = peSelfOf(s.cycle, s.person)?.pct;
+  const x = el('peAPct'); if(x){ x.textContent = peFmt(p); x.style.color = peTone(p); } const y = el('peACls'); if(y) y.textContent = p==null ? '' : peClass(p); const z = el('peADiff'); if(z) z.textContent = p!=null && sp!=null ? ((p - sp > 0 ? '+' : '') + Math.round((p - sp)*100)/100) : '—'; }
+function peAssessAuto(){ clearTimeout(PE.saveT); PE.saveT = setTimeout(()=>peAssessSave(false, true), 1800); }
+document.addEventListener('input', e=>{ const t = e.target; if(!t?.dataset || CURRENT!=='perfeval' || PE.tab!=='team') return; const {a} = peCurAssess(); if(!a) return; const d = PE.draft['A:'+a.id]; if(!d) return;
+  if(t.dataset.paWhy){ d.grades[t.dataset.paWhy] = {...(d.grades[t.dataset.paWhy]||{}), why:t.value}; peAssessAuto(); }
+  else if(t.dataset.paEv){ d.grades[t.dataset.paEv] = {...(d.grades[t.dataset.paEv]||{}), ev:t.value}; peAssessAuto(); }
+  else if(t.dataset.paX){ d[t.dataset.paX] = t.value; peAssessAuto(); } });
+async function peAssessSave(submit, quiet){ const {s, a} = peCurAssess(); if(!a) return; clearTimeout(PE.saveT); const d = PE.draft['A:'+a.id];
+  try{ await peRpc('cc_pe_assess_save', {p_cycle:s.cycle, p_person:s.person, p_data:d, p_submit:!!submit});
+    if(submit){ delete PE.draft['A:'+a.id]; closeModal(); toast('✅ Submitted to HR — preparing the AI observations…'); PE.open = null; RENDER.perfeval(); peAIGenerate(s.cycle, s.person, true); }
+    else if(!quiet) toast('Draft saved'); }
+  catch(e){ toast('⚠ ' + e.message); } }
+function peAssessConfirm(){ const {s, a} = peCurAssess(); if(!a) return; const d = PE.draft['A:'+a.id]; const miss = a.criteria.filter(cr=>!(d.grades[cr.id]?.g && String(d.grades[cr.id]?.why||'').trim().length >= 3));
+  if(miss.length){ toast(`Grade and explain ${miss.length} more criteri${miss.length===1?'on':'a'}`); el('peAC_'+miss[0].id)?.scrollIntoView({behavior:'smooth', block:'center'}); return; }
+  const p = pePct(a.criteria, d.grades);
+  openModal('Submit the evaluation to HR?', `<p style="font-size:14px">${esc(peName(s.person))}: official score <b style="color:${peTone(p)}">${peFmt(p)}</b> (${esc(peClass(p))}). HR reviews and approves it before ${esc(first(s.person))} sees it.${p <= peCfg().restrictAt ? ' At this score an HR performance discussion is required before the report opens.' : ''}</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" onclick="closeModal()">Keep editing</button><button class="btn primary" onclick="this.disabled=true;peAssessSave(true)">Submit to HR</button></div>`); }
+
+/* ---------- AI observations: only from the actual records ---------- */
+function peFacts(cycle, person){ const s = peStatusOf(cycle, person), sf = peSelfOf(cycle, person), a = peAssessOf(cycle, person), c = peCfg();
+  const hist = PEREPORT.filter(r=>r.person===person && r.cycle < cycle).sort((x, y)=>x.cycle.localeCompare(y.cycle)).map(r=>({cycle:r.label, pct:r.pct}));
+  return {name:peName(person), role:s.kind==='pm' ? 'Project Manager' : (EMPLOYEES.find(e=>e.id===person)?.role || 'Virtual Assistant'), period:s.label, coverage:`${s.coverFrom} to ${s.coverTo}`, evaluator:peName(s.evaluator),
+    selfPct:sf?.pct, officialPct:a?.pct ?? pePct(a?.criteria, a?.grades), classification:peClass(a?.pct), restrictAt:c.restrictAt,
+    criteria:(a?.criteria||[]).map(cr=>({criterion:cr.name, weight:cr.weight, self:sf?.grades?.[cr.id]?.g || null, selfReason:sf?.grades?.[cr.id]?.why || '', official:a?.grades?.[cr.id]?.g || null, officialReason:a?.grades?.[cr.id]?.why || '', evidence:a?.grades?.[cr.id]?.ev || ''})),
+    strengths:a?.strengths||'', improvement:a?.improve||'', recommendations:a?.reco||'', actionPlan:a?.plan||'', previousCycles:hist, grades:c.grades}; }
+function peAIFallback(F){ const gl = g => (F.grades.find(x=>x.g===Number(g))||{}).label || '';
+  const best = F.criteria.filter(x=>x.official && x.official <= 2), weak = F.criteria.filter(x=>x.official && x.official >= 4), gaps = F.criteria.filter(x=>x.self && x.official && Math.abs(x.self - x.official) >= 2);
+  const prev = F.previousCycles.length ? F.previousCycles[F.previousCycles.length-1] : null; const d = F.selfPct!=null && F.officialPct!=null ? Math.round((F.officialPct - F.selfPct)*100)/100 : null;
+  return [`Executive summary: ${F.name} (${F.role}) received an official score of ${peFmt(F.officialPct)} (${F.classification}) for ${F.period}, against a self-evaluation of ${peFmt(F.selfPct)}${d!=null ? ` (${d>0?'+':''}${d} points)` : ''}.`,
+    best.length ? `Key strengths: ${best.map(x=>`${x.criterion} (grade ${x.official}, ${gl(x.official)})${x.officialReason ? ` — ${x.officialReason}` : ''}`).join('; ')}.` : 'Key strengths: no criterion was graded 1 or 2 this cycle.',
+    weak.length ? `Areas for improvement: ${weak.map(x=>`${x.criterion} (grade ${x.official}, ${gl(x.official)})${x.officialReason ? ` — ${x.officialReason}` : ''}`).join('; ')}.` : 'Areas for improvement: no criterion was graded 4 or 5.',
+    gaps.length ? `Self-evaluation vs evaluator: the largest differences are in ${gaps.map(x=>`${x.criterion} (self ${x.self}, evaluator ${x.official})`).join(', ')}.` : 'Self-evaluation vs evaluator: the grades are within one level on every criterion.',
+    F.recommendations ? `Recommended development: ${F.recommendations}` : '', F.actionPlan ? `Suggested improvement actions: ${F.actionPlan}` : '',
+    prev ? `Previous cycle: ${prev.cycle} — ${peFmt(prev.pct)}; this cycle ${F.officialPct > prev.pct ? 'improved' : F.officialPct < prev.pct ? 'declined' : 'held steady'} by ${Math.abs(Math.round((F.officialPct - prev.pct)*100)/100)} points.` : 'Previous cycle: this is the first recorded evaluation.',
+    F.officialPct <= F.restrictAt ? `HR intervention: the score is at or below ${F.restrictAt}%, so a performance discussion with HR is required before the report is released.` : ''].filter(Boolean).join('\n\n'); }
+async function peAIGenerate(cycle, person, quiet){ const F = peFacts(cycle, person); let text = '', src = 'template';
+  if(peLive()){ try{ const {data, error} = await BACKEND.sb.functions.invoke('cc-admin', {body:{action:'ai_draft', system:'You write the HR performance observations for an employee\'s quarterly evaluation. Use ONLY the facts in the JSON: the grades, the written reasons, the evidence, the strengths, improvement areas, recommendations, action plan and previous cycle scores. Never invent incidents, numbers, evidence or personal details. Professional, factual, constructive. Sections, each as a short paragraph with its label: Executive summary; Overall observations; Key strengths; Areas for improvement; Self-evaluation vs evaluator; Recommended development; Suggested improvement actions; Previous-cycle comparison; Recommended HR intervention (only if the official score is at or below restrictAt). 250–400 words, no bullet symbols.', prompt:JSON.stringify(F)}});
+      if(!error && data?.configured && data?.text){ text = String(data.text).trim(); src = 'ai'; } }catch(e){} }
+  if(!text) text = peAIFallback(F);
+  try{ await peRpc('cc_pe_ai_save', {p_cycle:cycle, p_person:person, p_text:text, p_meta:{source:src}}); if(!quiet) toast(src==='ai' ? 'AI observations generated' : 'Observations drafted from the records (AI not set up)'); }catch(e){ if(!quiet) toast('⚠ ' + e.message); }
+  return text; }
+
+/* ================= HR management ================= */
+const PE_SEGS = [['all','All'], ['vaself','Pending VA self-evaluations'], ['pmself','Pending PM self-evaluations'], ['assess','Pending PM assessments'], ['review','For HR review'], ['approved','Approved · ready for release'],
+  ['released','Released'], ['meetreq','Mandatory HR meetings'], ['meetsched','Scheduled meetings'], ['meetdone','Completed meetings'], ['ack','Awaiting acknowledgment'], ['overdue','Overdue'], ['pip','Performance improvement plans'], ['archive','Evaluation archives']];
+function peSegTest(k, s, cur){ const now = peNow(); const r = peReportOf(s.cycle, s.person);
+  return k==='all' ? s.cycle===cur : k==='archive' ? s.cycle!==cur : s.cycle!==cur ? false :
+    k==='vaself' ? s.kind==='va' && PE_SELF_OPEN.includes(s.stage) : k==='pmself' ? s.kind==='pm' && PE_SELF_OPEN.includes(s.stage) : k==='assess' ? PE_ASSESS_OPEN.includes(s.stage) :
+    k==='review' ? s.stage==='For HR review' : k==='approved' ? s.stage==='Approved' : k==='released' ? !!s.releasedAt : k==='meetreq' ? s.stage==='Meeting required' :
+    k==='meetsched' ? ['Scheduled','Rescheduled'].includes(s.meeting) : k==='meetdone' ? s.meeting==='Completed' : k==='ack' ? s.stage==='Released' && !s.ackAt :
+    k==='overdue' ? ((PE_SELF_OPEN.includes(s.stage) && s.selfDue < now) || (PE_ASSESS_OPEN.includes(s.stage) && s.assessDue && s.assessDue < now)) :
+    k==='pip' ? !!(r && (r.pct <= 80 || r.official?.plan)) : true; }
+function peHRList(){ const cy = peCurCycle(); const cur = cy?.id; const f = PE.f, q = PE.q.trim().toLowerCase();
+  return PESTATUS.filter(s=>peSegTest(PE.seg, s, cur)).filter(s=>{ const a = peAssessOf(s.cycle, s.person), r = peReportOf(s.cycle, s.person); const p = r?.pct ?? a?.pct;
+    if(q && !`${s.name} ${peName(s.evaluator)} ${s.stage}`.toLowerCase().includes(q)) return false;
+    if(f.cycle && s.cycle!==f.cycle) return false; if(f.year && !s.cycle.startsWith(`PE-${f.year}-`)) return false; if(f.pm && s.evaluator!==f.pm) return false; if(f.status && s.stage!==f.status) return false;
+    if(f.dept && (EMPLOYEES.find(e=>e.id===s.person)?.role||'')!==f.dept) return false;
+    if(f.score==='concern' && !(p!=null && p <= peCfg().restrictAt)) return false; if(f.score==='ni' && !(p!=null && p > peCfg().restrictAt && p < 80)) return false; if(f.score==='ok' && !(p!=null && p >= 80)) return false;
+    return true; }).sort((a, b)=>b.cycle.localeCompare(a.cycle) || a.name.localeCompare(b.name)); }
+function peHRHTML(){ const cy = peCurCycle(); if(PE.open){ const s = PESTATUS.find(x=>x.id===PE.open); if(s) return peReviewPage(s); }
+  if(!cy) return `<div class="card"><div class="card-b"><p style="font-size:14px">No cycle has opened yet — the first one opens on <b>${esc(peDayYmd(peCfg().firstOpen))}</b>. Meanwhile set up the criteria, weights and grading in <a href="#" onclick="PE.tab='settings';RENDER.perfeval();return false">Settings</a> and your meeting availability in <a href="#" onclick="PE.tab='meet';RENDER.perfeval();return false">HR meetings</a>.</p></div></div>`;
+  const cur = cy.id, cnt = k => PESTATUS.filter(s=>peSegTest(k, s, cur)).length, L = peHRList(), hr = peIsHR();
+  const pms = uniq(PESTATUS.map(s=>s.evaluator).filter(Boolean)), depts = uniq(PESTATUS.map(s=>EMPLOYEES.find(e=>e.id===s.person)?.role).filter(Boolean)).sort(), years = uniq(PECYCLE.map(c=>String(c.year))).sort();
+  const sel = [...PE.sel].filter(id=>L.some(s=>s.id===id && s.stage==='Approved'));
+  return `<div class="pe-segs">${PE_SEGS.map(([k, l])=>`<button class="${PE.seg===k?'on':''}" onclick="PE.seg='${k}';PE.sel=new Set();RENDER.perfeval()">${esc(l)}<i>${cnt(k)}</i></button>`).join('')}</div>
+    <div class="card"><div class="card-h" style="flex-wrap:wrap;gap:8px"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <input placeholder="Search name, PM, status…" value="${esc(PE.q)}" oninput="PE.q=this.value;clearTimeout(PE.qT);PE.qT=setTimeout(()=>RENDER.perfeval(),300)" style="min-width:180px" aria-label="Search">
+      <select onchange="PE.f.cycle=this.value;RENDER.perfeval()" aria-label="Cycle"><option value="">All cycles</option>${peCycles().map(c=>`<option value="${c.id}" ${PE.f.cycle===c.id?'selected':''}>${esc(c.label)}</option>`).join('')}</select>
+      <select onchange="PE.f.year=this.value;RENDER.perfeval()" aria-label="Year"><option value="">All years</option>${years.map(y=>`<option ${PE.f.year===y?'selected':''}>${y}</option>`).join('')}</select>
+      <select onchange="PE.f.pm=this.value;RENDER.perfeval()" aria-label="Evaluator"><option value="">All PMs / evaluators</option>${pms.map(k=>`<option value="${k}" ${PE.f.pm===k?'selected':''}>${esc(peName(k))}</option>`).join('')}</select>
+      <select onchange="PE.f.dept=this.value;RENDER.perfeval()" aria-label="Department"><option value="">All positions</option>${depts.map(d=>`<option ${PE.f.dept===d?'selected':''}>${esc(d)}</option>`).join('')}</select>
+      <select onchange="PE.f.score=this.value;RENDER.perfeval()" aria-label="Score"><option value="">Any score</option><option value="ok" ${PE.f.score==='ok'?'selected':''}>80% and above</option><option value="ni" ${PE.f.score==='ni'?'selected':''}>Above ${peCfg().restrictAt}% – below 80%</option><option value="concern" ${PE.f.score==='concern'?'selected':''}>${peCfg().restrictAt}% and below</option></select>
+      <select onchange="PE.f.status=this.value;RENDER.perfeval()" aria-label="Status"><option value="">Any status</option>${Object.keys(PE_STAGE_CLS).map(k=>`<option ${PE.f.status===k?'selected':''}>${esc(k)}</option>`).join('')}</select></div>
+      <div style="display:flex;gap:8px">${hr ? `<button class="btn primary" ${sel.length?'':'disabled'} onclick="peReleaseAsk()">Release selected (${sel.length})</button>` : ''}<button class="btn" onclick="peExportCSV()">↓ Export (CSV)</button></div></div>
+    <div class="card-b"><div class="pe-tw"><table class="pe-tbl"><thead><tr>${hr ? `<th><input type="checkbox" aria-label="Select all approved" onchange="peSelAll(this.checked)"></th>` : ''}<th>Employee</th><th>Cycle</th><th>Evaluator</th><th>Status</th><th>Self</th><th>Official</th><th>Classification</th><th>Due / meeting</th></tr></thead><tbody>
+    ${L.map(s=>{ const sf = peSelfOf(s.cycle, s.person), a = peAssessOf(s.cycle, s.person), r = peReportOf(s.cycle, s.person); const p = r?.pct ?? (a?.status==='Submitted' || a?.status==='Approved' ? a?.pct : null);
+      return `<tr class="click" onclick="if(event.target.type!=='checkbox'){PE.open='${s.id}';RENDER.perfeval()}">${hr ? `<td>${s.stage==='Approved' ? `<input type="checkbox" aria-label="Select ${esc(s.name)}" ${PE.sel.has(s.id)?'checked':''} onchange="PE.sel[this.checked?'add':'delete']('${s.id}');RENDER.perfeval()">` : ''}</td>` : ''}
+        <td>${av(P(s.person))} <b>${esc(s.name||peName(s.person))}</b> <span class="hint">${s.kind.toUpperCase()}</span></td><td class="hint">${esc(s.label)}</td><td>${s.evaluator ? esc(peName(s.evaluator)) : '<span class="badge b-missed">Assign</span>'}</td><td>${peStageBadge(s)}</td>
+        <td>${PE_SELF_OPEN.includes(s.stage) ? '—' : peFmt(sf?.pct)}</td><td><b style="color:${peTone(p)}">${peFmt(p)}</b></td><td>${p==null ? '—' : esc(peClass(p))}</td>
+        <td class="hint">${PE_SELF_OPEN.includes(s.stage) ? 'self due ' + esc(peDay(s.selfDue)) : PE_ASSESS_OPEN.includes(s.stage) ? 'assessment due ' + esc(peDay(s.assessDue)) : s.meeting ? esc(s.meeting) + (s.meetingAt ? ' · ' + esc(peDay(s.meetingAt)) : '') : s.ackAt ? 'acknowledged ' + esc(peDay(s.ackAt)) : ''}</td></tr>`; }).join('') || `<tr><td colspan="9"><div class="empty">Nothing in this segment.</div></td></tr>`}</tbody></table></div></div></div>`; }
+function peSelAll(on){ peHRList().filter(s=>s.stage==='Approved').forEach(s=>PE.sel[on?'add':'delete'](s.id)); RENDER.perfeval(); }
+function peReleaseAsk(ids){ ids = ids || [...PE.sel]; const L = ids.map(id=>PESTATUS.find(s=>s.id===id)).filter(s=>s?.stage==='Approved'); if(!L.length) return toast('Select approved evaluations');
+  const lock = L.filter(s=>peReportOf(s.cycle, s.person)?.restricted), slots = PEDEMO_FREE_SAFE();
+  openModal(`Release ${L.length} evaluation${L.length===1?'':'s'}?`, `<p style="font-size:13.5px">${L.length - lock.length} will open in full for the employee. ${lock.length ? `<b>${lock.length}</b> (${lock.map(s=>esc(s.name)).join(', ')}) scored ${peCfg().restrictAt}% or below — they stay <b>locked</b> until the HR discussion.` : ''}</p>
+    ${lock.length && !slots ? `<div class="hint" style="color:var(--bad)">⚠ You have no open meeting times — add availability in HR meetings first so they can book.</div>` : ''}
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="peRelease(${esc(JSON.stringify(L.map(s=>s.id)))})">Release</button></div>`); }
+function PEDEMO_FREE_SAFE(){ return (peCfg().avail.slots||[]).some(s=>s.date >= manilaDate()); }
+async function peRelease(ids){ try{ const r = await peRpc('cc_pe_release', {p_ids:ids}); closeModal(); PE.sel = new Set(); toast(`Released ${(r?.released||0) + (r?.locked||0)} — ${r?.released||0} full access, ${r?.locked||0} locked`); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+function peExportCSV(){ const L = peHRList(); const rows = [['Employee','Kind','Cycle','Evaluator','Status','Self %','Official %','Classification','Self submitted','Assessment submitted','Released','Meeting','Acknowledged']];
+  L.forEach(s=>{ const sf = peSelfOf(s.cycle, s.person), a = peAssessOf(s.cycle, s.person), r = peReportOf(s.cycle, s.person); const p = r?.pct ?? a?.pct;
+    rows.push([s.name, s.kind, s.label, peName(s.evaluator), s.stage, sf?.pct ?? '', p ?? '', p==null ? '' : peClass(p), s.selfAt||'', s.assessAt||'', s.releasedAt||'', s.meeting||'', s.ackAt||'']); });
+  const csv = rows.map(r=>r.map(x=>`"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = `performance-evaluations-${manilaDate()}.csv`; a.click(); }
+
+/* the review page (HR / CEO / COO) */
+function peReviewPage(s){ const sf = peSelfOf(s.cycle, s.person), a = peAssessOf(s.cycle, s.person), r = peReportOf(s.cycle, s.person), m = peMeetOf(s.cycle, s.person), n = PENOTE.find(x=>x.id===`PNT-${s.cycle}-${s.person}`), hr = peIsHR();
+  const log = PELOG.filter(l=>l.ref===s.id).slice(0, 30); const draftAi = PE.draft['AI:'+s.id] ?? (r?.ai ?? a?.ai?.text ?? '');
+  const rep = r || (a && a.status!=='Draft' ? {id:'preview', cycle:s.cycle, label:s.label, person:s.person, name:s.name, kind:s.kind, evaluator:s.evaluator, coverFrom:s.coverFrom, coverTo:s.coverTo, criteria:a.criteria,
+      self:{grades:sf?.grades, pct:sf?.pct}, official:{grades:a.grades, pct:a.pct, strengths:a.strengths, improve:a.improve, reco:a.reco, plan:a.plan, evidence:a.evidence}, pct:a.pct, class:peClass(a.pct), diff:a.diff, ai:draftAi} : null);
+  const held = ['self','assess'].some(t=>s.rem?.[t]?.esc==='held');
+  return `<button class="btn ghost" onclick="PE.open=null;RENDER.perfeval()">← Back</button>
+    <div class="card" style="margin-top:10px"><div class="card-h" style="flex-wrap:wrap;gap:8px"><div><h3>${esc(s.name)} — ${esc(s.label)}</h3><div style="margin-top:4px">${peStageBadge(s)} <span class="hint">· ${s.kind==='pm'?'PM':'VA'} · evaluator ${esc(s.evaluator ? peName(s.evaluator) : 'not assigned')}</span></div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+      ${hr && [...PE_SELF_OPEN, ...PE_ASSESS_OPEN].includes(s.stage) ? `<button class="btn" onclick="peReassignModal('${s.cycle}','${s.person}')">Reassign evaluator</button>` : ''}
+      ${hr && held ? `<button class="btn" onclick="pePublic('${s.cycle}','${s.person}','yes')">Tag in All VAs</button><button class="btn ghost" onclick="pePublic('${s.cycle}','${s.person}','no')">Keep private</button>` : ''}
+      ${hr && ['With evaluator','Returned to evaluator','For HR review'].includes(s.stage) ? `<button class="btn" onclick="peReturnModal('${s.cycle}','${s.person}','employee')">Return to employee</button>` : ''}
+      ${hr && s.stage==='For HR review' ? `<button class="btn" onclick="peReturnModal('${s.cycle}','${s.person}','evaluator')">Return to evaluator</button><button class="btn primary" onclick="peApprove('${s.cycle}','${s.person}')">Approve</button>` : ''}
+      ${hr && s.stage==='Approved' ? `<button class="btn primary" onclick="peReleaseAsk(['${s.id}'])">Release</button>` : ''}
+      ${hr && s.stage==='Meeting required' && m && ['Scheduled','Rescheduled'].includes(m.status) ? `<button class="btn" onclick="peMeetDone('${s.cycle}','${s.person}')">Record meeting</button>` : ''}
+      ${hr && s.stage==='Meeting required' && s.meeting==='Completed' ? `<button class="btn primary" onclick="peUnlock('${s.cycle}','${s.person}')">Unlock report</button>` : ''}
+      ${hr && s.releasedAt && !(m && ['Scheduled','Rescheduled'].includes(m.status)) ? `<button class="btn" onclick="peBookOpen('${s.cycle}','${s.person}')">Book meeting for them</button>` : ''}
+      ${rep ? `<button class="btn" onclick="${r ? `pePrint('${r.id}')` : `pePrintDoc('Preview', peReportHTML(PE._prev))`}">↓ PDF</button>` : ''}</div></div>
+    <div class="card-b">
+      ${PE_SELF_OPEN.includes(s.stage) ? `<p class="hint">Waiting for the self-evaluation (due ${esc(peDay(s.selfDue))}). Reminders sent: ${(s.rem?.self?.at||[]).length}${s.rem?.self?.esc ? ` · day-7 escalation: ${esc(s.rem.self.esc)}` : ''}.</p>${sf?.savedAt ? `<p class="hint">Draft last saved ${esc(peWhen(sf.savedAt))} (${peFmt(sf.pct)} so far).</p>` : ''}` : ''}
+      ${PE_ASSESS_OPEN.includes(s.stage) ? `<p class="hint">Self-evaluation submitted ${esc(peWhen(s.selfAt))} (${peFmt(sf?.pct)}). Waiting for ${esc(peName(s.evaluator))}'s assessment (due ${esc(peDay(s.assessDue))}). Reminders: ${(s.rem?.assess?.at||[]).length}.</p>${peSelfTable(sf)}` : ''}
+      ${rep ? peReportHTML(rep) : ''}
+      ${hr && s.stage==='For HR review' ? `<div class="card" style="margin-top:14px"><div class="card-h"><h3>AI observations (edit before approving)</h3><button class="btn" onclick="peAIRegen('${s.cycle}','${s.person}')">↻ Regenerate</button></div><div class="card-b">
+        <textarea id="peAiTxt" rows="12" style="width:100%;font-size:13px" oninput="PE.draft['AI:${s.id}']=this.value">${esc(draftAi)}</textarea>
+        <div class="field" style="margin-top:8px"><label for="peHrNote">HR note on the report (optional)</label><textarea id="peHrNote" rows="2">${esc(PE.draft['HRN:'+s.id]||'')}</textarea></div>
+        <p class="hint">The AI only uses the grades, reasons and history on record. You can rewrite anything. ${a?.pct <= peCfg().restrictAt ? `<b style="color:var(--bad)">${peFmt(a?.pct)} ≤ ${peCfg().restrictAt}%: the report will be locked until the HR discussion.</b>` : ''}</p></div></div>` : ''}
+      ${m ? `<div class="card" style="margin-top:14px"><div class="card-h"><h3>HR meeting</h3><span class="badge ${m.status==='Completed'?'b-approved':m.status==='Cancelled'||m.status==='No Show'?'b-missed':'b-scheduled'}">${esc(m.status)}</span></div><div class="card-b">
+        <div>📅 ${esc(mtDate(m.start, {long:true, year:true}))} · ${esc(mtTime(m.start))}–${esc(mtTime(m.end))}${m.link ? ` · <a href="${esc(m.link)}" target="_blank" rel="noopener">Meeting link</a>` : ''}${m.location ? ' · ' + esc(m.location) : ''}</div>
+        ${(m.history||[]).map(h=>`<div class="hint">${esc(peWhen(h.at))} · ${esc(peName(h.by))} — ${esc(h.act)}</div>`).join('')}
+        ${n ? `<h4>Meeting observations</h4><p style="white-space:pre-wrap;font-size:13px">${esc(n.notes)}</p>${n.plan ? `<h4>Action plan</h4><p style="white-space:pre-wrap;font-size:13px">${esc(n.plan)}</p>` : ''}` : ''}</div></div>` : ''}
+      <details style="margin-top:14px"><summary class="hint">History (${log.length})</summary>${log.map(l=>`<div class="hint">${esc(peWhen(l.at))} · ${esc(l.by==='system'?'System':peName(l.by))} — ${esc(l.act)}${l.reason ? ': ' + esc(l.reason) : ''}</div>`).join('')}</details>
+    </div></div>`; }
+async function peApprove(cycle, person){ const s = peStatusOf(cycle, person); const ai = el('peAiTxt')?.value ?? ''; const note = el('peHrNote')?.value ?? '';
+  try{ const r = await peRpc('cc_pe_approve', {p_cycle:cycle, p_person:person, p_report:{ai, hrNote:note}}); delete PE.draft['AI:'+s.id]; toast(r?.restricted ? '✅ Approved — the report will be locked until the HR discussion' : '✅ Approved — ready for release'); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+async function peAIRegen(cycle, person){ const s = peStatusOf(cycle, person); PE.busy = 'Writing the observations from the records…'; RENDER.perfeval(); const t = await peAIGenerate(cycle, person); PE.draft['AI:'+s.id] = t; PE.busy = ''; RENDER.perfeval(); }
+function peReturnModal(cycle, person, to){ openModal(to==='employee' ? 'Return the self-evaluation' : 'Return the assessment to the evaluator', `<p class="hint" style="margin-top:0">${to==='employee' ? `${esc(peName(person))} can edit and resubmit; reminders start again.` : `${esc(peName(peStatusOf(cycle, person)?.evaluator))} can edit and resubmit.`}</p>
+    <div class="field"><label for="peRetR">What needs to be revised? *</label><textarea id="peRetR" rows="3"></textarea></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="peReturnGo('${cycle}','${person}','${to}')">Return</button></div>`); }
+async function peReturnGo(cycle, person, to){ try{ await peRpc('cc_pe_return', {p_cycle:cycle, p_person:person, p_to:to, p_reason:el('peRetR')?.value||''}); closeModal(); toast('Returned for revision'); PE.open = null; RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+function peReassignModal(cycle, person){ const s = peStatusOf(cycle, person); const L = activePeople().filter(k=>k!==person && ['manager','ceo','coo','creative','hr'].includes(PEOPLE[k]?.role));
+  openModal('Choose the evaluator', `<div class="field"><label for="peRaE">${esc(peName(person))} will be assessed by</label><select id="peRaE">${L.map(k=>`<option value="${k}" ${s.evaluator===k?'selected':''}>${esc(peName(k))} — ${esc(PEOPLE[k]?.sub||PEOPLE[k]?.role||'')}</option>`).join('')}</select></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="peReassignGo('${cycle}','${person}')">Save</button></div>`); }
+async function peReassignGo(cycle, person){ try{ await peRpc('cc_pe_reassign', {p_cycle:cycle, p_person:person, p_evaluator:el('peRaE').value}); closeModal(); toast('Evaluator changed'); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+async function pePublic(cycle, person, choice){ try{ await peRpc('cc_pe_public', {p_cycle:cycle, p_person:person, p_choice:choice}); toast(choice==='yes' ? 'Tagged in All VAs (no scores or comments)' : 'Kept private — private reminders continue'); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+function peMeetDone(cycle, person){ openModal('Record the HR meeting', `<div class="field"><label>Outcome</label><select id="peMdS"><option>Completed</option><option>No Show</option><option>Cancelled</option></select></div>
+    <div class="field"><label for="peMdN">Meeting observations</label><textarea id="peMdN" rows="4"></textarea></div><div class="field"><label for="peMdP">Action plan / performance improvement plan</label><textarea id="peMdP" rows="3"></textarea></div>
+    <p class="hint">Observations and the action plan are filed in the 201 file (HR Evaluation Meeting Records) and are not shown to the employee.</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="peMeetDoneGo('${cycle}','${person}')">Save</button></div>`); }
+async function peMeetDoneGo(cycle, person){ try{ await peRpc('cc_pe_meet_set', {p_cycle:cycle, p_person:person, p_status:el('peMdS').value, p_notes:el('peMdN').value, p_plan:el('peMdP').value}); closeModal(); toast('Meeting recorded'); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+async function peUnlock(cycle, person){ try{ await peRpc('cc_pe_unlock', {p_cycle:cycle, p_person:person}); toast('🔓 Report unlocked — the employee was notified'); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+
+/* ================= HR meetings: availability ================= */
+function peMeetHTML(){ const c = peCfg(), hr = peIsHR(); const S = (c.avail.slots||[]).slice().sort((a, b)=>(a.date+a.start).localeCompare(b.date+b.start)); const M = PEMEET.slice().sort((a, b)=>(b.start||'').localeCompare(a.start||''));
+  return `<div class="card"><div class="card-h"><h3>Your available meeting times</h3><span class="sub">Employees can only book these times. Set them before releasing reports.</span></div><div class="card-b">
+    <div class="pe-tw"><table class="pe-tbl"><thead><tr><th>Date</th><th>From</th><th>To</th><th>Length</th><th>Max / day</th><th>Location / link</th><th>Only for</th><th>Booked</th>${hr?'<th></th>':''}</tr></thead><tbody>
+    ${S.map(sl=>`<tr><td>${esc(peDayYmd(sl.date))}</td><td>${esc(sl.start)}</td><td>${esc(sl.end)}</td><td>${sl.dur} min</td><td>${sl.max||'—'}</td><td class="hint">${esc(sl.location||'')}${sl.link ? `<br><a href="${esc(sl.link)}" target="_blank" rel="noopener">${esc(sl.link)}</a>` : ''}</td><td class="hint">${(sl.people||[]).length ? sl.people.map(peName).map(esc).join(', ') : 'everyone'}</td>
+      <td>${PEMEET.filter(m=>m.slot===sl.id && ['Scheduled','Rescheduled'].includes(m.status)).length}</td>${hr?`<td><button class="btn ghost" style="padding:4px 9px;font-size:12px" onclick="peSlotDel('${sl.id}')">Remove</button></td>`:''}</tr>`).join('') || `<tr><td colspan="9"><div class="empty">No times yet.</div></td></tr>`}</tbody></table></div>
+    ${hr ? `<h4 style="margin-top:14px">Add available time</h4><div class="grid cols-4">
+      <div class="field"><label for="peSlD">Date</label><input type="date" id="peSlD" min="${manilaDate()}"></div><div class="field"><label for="peSlS">From</label><input type="time" id="peSlS" value="13:00"></div><div class="field"><label for="peSlE">To</label><input type="time" id="peSlE" value="17:00"></div>
+      <div class="field"><label for="peSlL">Meeting length</label><select id="peSlL">${[15,20,30,45,60].map(n=>`<option ${n===30?'selected':''}>${n}</option>`).join('')}</select></div>
+      <div class="field"><label for="peSlM">Max appointments that day</label><input type="number" id="peSlM" min="0" value="6"></div><div class="field"><label for="peSlLoc">Location</label><input id="peSlLoc" value="Google Meet"></div>
+      <div class="field" style="grid-column:span 2"><label for="peSlLink">Meeting link</label><div style="display:flex;gap:6px"><input id="peSlLink" placeholder="https://meet.google.com/…" style="flex:1"><button class="btn" type="button" onclick="peMakeLink()">Create Meet link</button></div></div>
+      <div class="field" style="grid-column:span 4"><label for="peSlP">Only for (optional — leave empty for everyone)</label><select id="peSlP" multiple size="4">${uniq(PESTATUS.map(s=>s.person)).map(k=>`<option value="${k}">${esc(peName(k))}</option>`).join('')}</select></div></div>
+      <button class="btn primary" onclick="peSlotAdd()">Add time</button>
+      <h4 style="margin-top:16px">Blocked periods</h4>${(c.avail.blocks||[]).map((b, i)=>`<div class="list-row"><div style="flex:1">${esc(peWhen(b.from))} → ${esc(peWhen(b.to))} ${b.note ? '· ' + esc(b.note) : ''}</div><button class="btn ghost" style="padding:4px 9px;font-size:12px" onclick="peBlockDel(${i})">Remove</button></div>`).join('') || '<div class="hint">None.</div>'}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:end;margin-top:6px"><div class="field"><label for="peBlF">From</label><input type="datetime-local" id="peBlF"></div><div class="field"><label for="peBlT">To</label><input type="datetime-local" id="peBlT"></div><div class="field"><label for="peBlN">Note</label><input id="peBlN"></div><button class="btn" onclick="peBlockAdd()">Block</button></div>` : ''}
+    </div></div>
+    <div class="card" style="margin-top:14px"><div class="card-h"><h3>Evaluation meetings</h3></div><div class="card-b">${M.map(m=>{ const s = peStatusOf(m.cycle, m.person);
+      return `<div class="list-row">${av(P(m.person))}<div style="flex:1"><b>${esc(peName(m.person))}</b> <span class="hint">· ${esc(s?.label||m.cycle)} · ${m.mandatory?'mandatory':'optional'}</span><div class="hint">${esc(mtDate(m.start, {long:true, year:true}))} · ${esc(mtTime(m.start))}${m.link ? ` · <a href="${esc(m.link)}" target="_blank" rel="noopener">link</a>` : ''}</div></div>
+        <span class="badge ${m.status==='Completed'?'b-approved':m.status==='Cancelled'||m.status==='No Show'?'b-missed':'b-scheduled'}">${esc(m.status)}</span>
+        ${hr && ['Scheduled','Rescheduled'].includes(m.status) ? `<button class="btn" style="padding:5px 11px;font-size:12px" onclick="peMeetDone('${m.cycle}','${m.person}')">Record</button><button class="btn ghost" style="padding:5px 11px;font-size:12px" onclick="peBookOpen('${m.cycle}','${m.person}')">Reschedule</button>` : ''}
+        <button class="btn ghost" style="padding:5px 11px;font-size:12px" onclick="PE.tab='hr';PE.open='PES-${m.cycle}-${m.person}';RENDER.perfeval()">Open</button></div>`; }).join('') || '<div class="empty">No meetings yet.</div>'}</div></div>`; }
+async function peMakeLink(){ try{ const r = await getMeetLink({id:'pe-slot', callId:'pe'+Math.random().toString(36).slice(2, 10)}); if(r?.url){ el('peSlLink').value = r.url; toast('Meet link created'); } else toast('Google Meet isn’t connected — paste a link'); }catch(e){ toast('Could not create a Meet link — paste one'); } }
+async function peAvailSave(av, msg){ try{ await peRpc('cc_pe_set_cfg', {p_cfg:{avail:av}}); toast(msg); peClean(); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+function peSlotAdd(){ const d = el('peSlD').value, s = el('peSlS').value, e = el('peSlE').value; if(!d || !s || !e) return toast('Pick the date and the times'); if(e <= s) return toast('The end time must be after the start');
+  let link = el('peSlLink').value.trim(); if(link && !/^https?:\/\//i.test(link)) link = 'https://' + link;
+  const sl = {id:uid('S'), date:d, start:s, end:e, dur:Number(el('peSlL').value), max:Number(el('peSlM').value)||0, link, location:el('peSlLoc').value.trim(), people:[...el('peSlP').selectedOptions].map(o=>o.value)};
+  const av = peCfg().avail; peAvailSave({...av, slots:[...(av.slots||[]), sl]}, 'Time added — employees can book it'); }
+function peSlotDel(id){ const av = peCfg().avail; if(PEMEET.some(m=>m.slot===id && ['Scheduled','Rescheduled'].includes(m.status))) return toast('Someone booked this time — reschedule or cancel the meeting first'); peAvailSave({...av, slots:(av.slots||[]).filter(s=>s.id!==id)}, 'Time removed'); }
+function peBlockAdd(){ const f = el('peBlF').value, t = el('peBlT').value; if(!f || !t || t <= f) return toast('Pick a valid period'); const av = peCfg().avail;
+  peAvailSave({...av, blocks:[...(av.blocks||[]), {from:peIso(new Date(f + ':00+08:00')), to:peIso(new Date(t + ':00+08:00')), note:el('peBlN').value.trim()}]}, 'Period blocked'); }
+function peBlockDel(i){ const av = peCfg().avail; peAvailSave({...av, blocks:(av.blocks||[]).filter((b, j)=>j!==i)}, 'Block removed'); }
+
+/* ================= analytics ================= */
+function peDashHTML(){ const cys = peCycles(); const cy = PE.f.cycle ? PECYCLE.find(c=>c.id===PE.f.cycle) : cys[0]; const c = peCfg();
+  if(!cy) return `<div class="card"><div class="card-b"><div class="empty">Analytics appear once the first cycle opens on ${esc(peDayYmd(c.firstOpen))}.</div></div></div>`;
+  const k = peCountsOf(cy.id); const S = PESTATUS.filter(s=>s.cycle===cy.id); const R = PEREPORT.filter(r=>r.cycle===cy.id && r.pct!=null);
+  const avg = R.length ? Math.round(R.reduce((a, r)=>a + Number(r.pct), 0) / R.length * 10) / 10 : null;
+  const yr = String(cy.year), yS = PESTATUS.filter(s=>s.cycle.startsWith(`PE-${yr}-`)), yDone = yS.filter(s=>s.releasedAt).length;
+  const kp = [[k.vas,'Total active VAs'],[k.pms,'Total active PMs'],[k.total,'Required evaluations'],[k.vaSelfDone,'Completed VA self-evaluations'],[S.filter(s=>s.kind==='va' && PE_SELF_OPEN.includes(s.stage)).length,'Pending VA self-evaluations'],
+    [k.pmSelfDone,'Completed PM self-evaluations'],[S.filter(s=>s.kind==='pm' && PE_SELF_OPEN.includes(s.stage)).length,'Pending PM self-evaluations'],[k.assessDone,'Completed PM assessments'],[k.assessPending,'Pending PM assessments'],
+    [k.forHR,'Pending HR approval'],[k.approved,'Approved (not released)'],[k.released,'Released evaluations'],[k.overdue,'Overdue evaluations'],[k.meetingRequired,'Mandatory HR meetings'],[k.meetingsScheduled,'Scheduled HR meetings'],
+    [k.meetingsDone,'Completed HR meetings'],[k.ackPending,'Pending acknowledgments'],[avg==null?'—':avg+'%','Organizational performance'],[yS.length ? Math.round(100*yDone/yS.length)+'%' : '—',`${yr} completion rate`],[k.total ? Math.round(100*k.released/k.total)+'%' : '—','This cycle completion rate']];
+  const trend = cys.slice().reverse().map(x=>{ const L = PEREPORT.filter(r=>r.cycle===x.id && r.pct!=null); return {label:x.label.replace(/ — /, ' · '), v:L.length ? Math.round(L.reduce((a, r)=>a + Number(r.pct), 0)/L.length*10)/10 : null}; });
+  const dist = c.classes.map(cl=>({l:cl.label, n:R.filter(r=>r.class===cl.label).length}));
+  const depts = {}; R.forEach(r=>{ const d = EMPLOYEES.find(e=>e.id===r.person)?.role || (r.kind==='pm' ? 'Project Manager' : 'VA'); (depts[d] = depts[d] || []).push(Number(r.pct)); });
+  const pms = {}; S.filter(s=>s.evaluator && s.selfAt).forEach(s=>{ const p = pms[s.evaluator] = pms[s.evaluator] || {n:0, d:0}; p.n++; if(s.assessAt) p.d++; });
+  const support = R.filter(r=>r.pct < 80).sort((a, b)=>a.pct - b.pct);
+  const bar = (l, v, max, t) => `<div class="pe-bar"><span>${esc(l)}</span><div><i style="width:${max ? Math.max(2, v/max*100) : 0}%"></i></div><b>${t ?? v}</b></div>`;
+  return `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><select onchange="PE.f.cycle=this.value;RENDER.perfeval()" aria-label="Cycle">${cys.map(x=>`<option value="${x.id}" ${x.id===cy.id?'selected':''}>${esc(x.label)}</option>`).join('')}</select><span class="hint">Updates live as records change.</span></div>
+    <div class="pe-kpis">${kp.map(([v, l])=>`<div><b>${esc(String(v))}</b><span>${esc(l)}</span></div>`).join('')}</div>
+    <div class="grid cols-2"><div class="card"><div class="card-h"><h3>Quarterly performance trend</h3></div><div class="card-b">${peLineSVG(trend)}</div></div>
+      <div class="card"><div class="card-h"><h3>Performance distribution · ${esc(cy.label)}</h3></div><div class="card-b">${dist.map(d=>bar(d.l, d.n, Math.max(1, ...dist.map(x=>x.n)))).join('')}</div></div>
+      <div class="card"><div class="card-h"><h3>By position</h3></div><div class="card-b">${Object.entries(depts).map(([d, L])=>bar(d, L.reduce((a, b)=>a+b, 0)/L.length, 100, Math.round(L.reduce((a, b)=>a+b, 0)/L.length) + '%')).join('') || '<div class="hint">No approved evaluations yet.</div>'}</div></div>
+      <div class="card"><div class="card-h"><h3>PM assessment completion</h3></div><div class="card-b">${Object.entries(pms).map(([k2, p])=>bar(peName(k2), p.d, p.n, `${p.d}/${p.n}`)).join('') || '<div class="hint">No self-evaluations submitted yet.</div>'}</div></div>
+      <div class="card"><div class="card-h"><h3>Self-evaluation vs official</h3></div><div class="card-b">${R.length ? `<table class="pe-tbl"><thead><tr><th>Employee</th><th>Self</th><th>Official</th><th>Diff</th></tr></thead><tbody>${R.map(r=>`<tr><td>${esc(r.name)}</td><td>${peFmt(r.self?.pct)}</td><td><b style="color:${peTone(r.pct)}">${peFmt(r.pct)}</b></td><td>${r.diff==null?'—':(r.diff>0?'+':'')+r.diff}</td></tr>`).join('')}</tbody></table>` : '<div class="hint">No approved evaluations yet.</div>'}</div></div>
+      <div class="card"><div class="card-h"><h3>Employees requiring additional support</h3></div><div class="card-b">${support.map(r=>`<div class="list-row">${av(P(r.person))}<div style="flex:1"><b>${esc(r.name)}</b> <span class="hint">${esc(r.class)}</span></div><b style="color:${peTone(r.pct)}">${peFmt(r.pct)}</b></div>`).join('') || '<div class="hint">Nobody below 80%.</div>'}</div></div></div>
+    <div class="card" style="margin-top:14px"><div class="card-h"><h3>Individual history</h3><select onchange="PE.hist=this.value;RENDER.perfeval()" aria-label="Employee"><option value="">Choose a person…</option>${uniq(PESTATUS.map(s=>s.person)).map(k2=>`<option value="${k2}" ${PE.hist===k2?'selected':''}>${esc(peName(k2))}</option>`).join('')}</select></div>
+      <div class="card-b">${PE.hist ? (()=>{ const L = PEREPORT.filter(r=>r.person===PE.hist).sort((a, b)=>a.cycle.localeCompare(b.cycle)); return L.length ? peLineSVG(L.map(r=>({label:r.label.replace(/ — /, ' · '), v:Number(r.pct)}))) + L.map(r=>`<div class="list-row"><div style="flex:1">${esc(r.label)}</div><b style="color:${peTone(r.pct)}">${peFmt(r.pct)}</b><span class="hint">${esc(r.class)}</span></div>`).join('') : '<div class="hint">No approved evaluations yet.</div>'; })() : '<div class="hint">Pick someone to see their quarterly scores.</div>'}</div></div>
+    <div class="card" style="margin-top:14px"><div class="card-h"><h3>AI organizational observations</h3><button class="btn" onclick="peOrgAI('${cy.id}')">Generate</button></div><div class="card-b"><div class="pe-doc"><div class="ai" id="peOrgAi">${esc(PE.orgAi?.[cy.id] || 'Click Generate — the summary uses only the numbers above.')}</div></div></div></div>`; }
+function peLineSVG(T){ const P2 = T.filter(t=>t.v!=null); if(P2.length < 1) return '<div class="hint">The trend appears after the first approved evaluations.</div>';
+  const W = 560, H = 190, pad = 34, x = i => T.length===1 ? W/2 : pad + i*(W - pad*2)/(T.length - 1), y = v => H - 28 - (v - 50)/50*(H - 50);
+  const pts = T.map((t, i)=>t.v==null ? null : [x(i), y(t.v), t]).filter(Boolean);
+  return `<svg class="pe-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Average official score per cycle">${[60,70,80,90,100].map(v=>`<line x1="${pad}" x2="${W-pad}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" opacity=".1"/><text x="4" y="${y(v)+4}" font-size="10" fill="currentColor" opacity=".6">${v}%</text>`).join('')}
+    <polyline fill="none" stroke="#E39312" stroke-width="2.4" points="${pts.map(p=>p[0]+','+p[1]).join(' ')}"/>${pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#E39312"><title>${esc(p[2].label)}: ${p[2].v}%</title></circle><text x="${p[0]}" y="${p[1]-8}" text-anchor="middle" font-size="10.5" font-weight="700" fill="currentColor">${p[2].v}%</text>`).join('')}
+    ${T.map((t, i)=>`<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".8">${esc(t.label.replace(/ · Cycle /, ' C'))}</text>`).join('')}</svg>`; }
+async function peOrgAI(cid){ const k = peCountsOf(cid), R = PEREPORT.filter(r=>r.cycle===cid); const cy = PECYCLE.find(c=>c.id===cid);
+  const facts = {cycle:cy.label, counts:k, scores:R.map(r=>({class:r.class, pct:r.pct, position:EMPLOYEES.find(e=>e.id===r.person)?.role || r.kind})), restrictAt:peCfg().restrictAt};
+  let text = '';
+  if(peLive()){ try{ const {data, error} = await BACKEND.sb.functions.invoke('cc-admin', {body:{action:'ai_draft', system:'Write a short organizational summary of a quarterly performance evaluation cycle for HR and management, using ONLY the JSON numbers. No names. 120–200 words: completion, score distribution, positions that need support, recommended management actions.', prompt:JSON.stringify(facts)}}); if(!error && data?.configured && data?.text) text = String(data.text).trim(); }catch(e){} }
+  if(!text){ const avg = R.length ? Math.round(R.reduce((a, r)=>a + Number(r.pct), 0)/R.length*10)/10 : null; const low = R.filter(r=>r.pct <= peCfg().restrictAt).length;
+    text = `${cy.label}: ${k.released} of ${k.total} evaluations released (${k.total ? Math.round(100*k.released/k.total) : 0}%), ${k.selfPending} self-evaluations and ${k.assessPending} PM assessments still pending, ${k.overdue} overdue.${avg!=null ? ` The average official score is ${avg}% across ${R.length} approved evaluations.` : ''}${low ? ` ${low} employee${low===1?'':'s'} scored ${peCfg().restrictAt}% or below and need${low===1?'s':''} an HR performance discussion.` : ''}${k.ackPending ? ` ${k.ackPending} released report${k.ackPending===1?' is':'s are'} not yet acknowledged.` : ''}`; }
+  PE.orgAi = {...(PE.orgAi||{}), [cid]:text}; const b = el('peOrgAi'); if(b) b.textContent = text; }
+
+/* ================= quarterly & annual reports ================= */
+function peReportsHTML(){ const cys = peCycles(); const boss = peIsBoss(); const years = uniq([...cys.map(c=>c.year), Number(manilaDate().slice(0, 4))]).sort((a, b)=>b - a); const yr = Number(PE.f.year) || years[0];
+  return `<div class="card"><div class="card-h"><h3>Quarterly management reports</h3><span class="sub">Built from approved assessments only</span></div><div class="card-b">${cys.map(cy=>{ const k = peCountsOf(cy.id), R = PEREPORT.filter(r=>r.cycle===cy.id && r.pct!=null);
+      const avg = R.length ? Math.round(R.reduce((a, r)=>a + Number(r.pct), 0)/R.length*10)/10 : null;
+      return `<div class="list-row"><div style="flex:1"><b>${esc(cy.label)}</b><div class="hint">${k.total} evaluations · ${k.released} released · ${R.length} approved · average ${avg==null?'—':avg+'%'} · ${k.overdue} overdue</div></div><button class="btn" style="padding:5px 11px;font-size:12px" onclick="peQReport('${cy.id}')">Open / PDF</button></div>`; }).join('') || '<div class="empty">No cycles yet.</div>'}</div></div>
+    <div class="card" style="margin-top:14px"><div class="card-h"><h3>Annual performance reports</h3><div style="display:flex;gap:6px"><select onchange="PE.f.year=this.value;RENDER.perfeval()" aria-label="Year">${years.map(y=>`<option ${y===yr?'selected':''}>${y}</option>`).join('')}</select>${boss ? `<button class="btn primary" onclick="peAnnualGo(${yr})">Compile ${yr}</button>` : ''}</div></div><div class="card-b">
+      <p class="hint" style="margin-top:0">The four quarterly official scores of the year. A missing quarter is flagged for HR review — never counted as zero. Compiled reports are filed in each 201 file.</p>
+      ${(()=>{ const A = PEANNUAL.filter(a=>a.year===yr).sort((a, b)=>a.name.localeCompare(b.name)); const cols = peCfg().months.map((m, i)=>peCycleInfo(yr, i+1));
+        return A.length ? `<div class="pe-tw"><table class="pe-tbl"><thead><tr><th>Employee</th>${cols.map(c=>`<th>${esc(c.label.split(' — ')[0])}</th>`).join('')}<th>Annual</th><th>Classification</th></tr></thead><tbody>${A.map(a=>`<tr><td><b>${esc(a.name)}</b></td>${a.cycles.map(x=>`<td>${x.pct==null ? '<span class="badge b-missed">missing</span>' : peFmt(Number(x.pct))}</td>`).join('')}<td><b style="color:${peTone(a.pct)}">${peFmt(a.pct)}</b></td><td>${esc(a.class||'—')}${a.missing ? ` <span class="hint">(${a.missing} missing)</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Not compiled yet.</div>'; })()}</div></div>`; }
+async function peAnnualGo(y){ try{ const n = await peRpc('cc_pe_annual', {p_year:y}); toast(`Compiled ${n} annual report${n===1?'':'s'} and filed them in the 201 files`); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+function peQReportHTML(cid){ const cy = PECYCLE.find(c=>c.id===cid), k = peCountsOf(cid), R = PEREPORT.filter(r=>r.cycle===cid && r.pct!=null).sort((a, b)=>b.pct - a.pct); const c = peCfg();
+  const avg = R.length ? Math.round(R.reduce((a, r)=>a + Number(r.pct), 0)/R.length*10)/10 : null; const pend = PESTATUS.filter(s=>s.cycle===cid && [...PE_SELF_OPEN, ...PE_ASSESS_OPEN, 'For HR review', 'Approved'].includes(s.stage));
+  const depts = {}; R.forEach(r=>{ const d = EMPLOYEES.find(e=>e.id===r.person)?.role || r.kind; (depts[d] = depts[d] || []).push(Number(r.pct)); });
+  return `<div class="pe-doc"><div class="hint">Cross Core · Quarterly Management Report</div><h2>${esc(cy.label)}</h2><div class="meta"><div><b>Coverage</b>${esc(peDayYmd(cy.coverFrom))} – ${esc(peDayYmd(cy.coverTo))}</div><div><b>Prepared</b>${esc(peWhen(peNow()))}</div><div><b>Organizational average</b>${avg==null?'—':avg+'%'}</div><div><b>Completion</b>${k.total ? Math.round(100*k.released/k.total) : 0}% released</div></div>
+    <h3>Completion</h3><p style="font-size:13px">${k.total} required · ${k.selfDone} self-evaluations done (${k.selfPending} pending) · ${k.assessDone} PM assessments done (${k.assessPending} pending) · ${k.forHR} waiting for HR · ${k.approved} approved · ${k.released} released · ${k.overdue} overdue · ${k.meetingRequired} mandatory HR meetings · ${k.acknowledged} acknowledged.</p>
+    <h3>Performance distribution</h3><p style="font-size:13px">${c.classes.map(cl=>`${cl.label}: ${R.filter(r=>r.class===cl.label).length}`).join(' · ')}</p>
+    <h3>By position</h3><p style="font-size:13px">${Object.entries(depts).map(([d, L])=>`${esc(d)}: ${Math.round(L.reduce((a, b)=>a+b, 0)/L.length)}% (${L.length})`).join(' · ') || '—'}</p>
+    <h3>Employee development opportunities</h3><p style="font-size:13px">${R.filter(r=>r.pct < 90).map(r=>`${esc(r.name)} — ${peFmt(r.pct)}${r.official?.improve ? ': ' + esc(r.official.improve) : ''}`).join('<br>') || 'None below 90%.'}</p>
+    <h3>Recurring concerns (criteria graded 4–5 most often)</h3><p style="font-size:13px">${(()=>{ const cnt = {}; R.forEach(r=>(r.criteria||[]).forEach(cr=>{ if((r.official?.grades?.[cr.id]?.g||0) >= 4) cnt[cr.name] = (cnt[cr.name]||0) + 1; })); const L = Object.entries(cnt).sort((a, b)=>b[1]-a[1]).slice(0, 5); return L.length ? L.map(([n, v])=>`${esc(n)} (${v})`).join(' · ') : 'None.'; })()}</p>
+    <h3>Outstanding responsibilities</h3><p style="font-size:13px">${pend.map(s=>`${esc(s.name)} — ${esc(s.stage)}${PE_ASSESS_OPEN.includes(s.stage) ? ' (' + esc(peName(s.evaluator)) + ')' : ''}`).join('<br>') || 'None.'}</p>
+    ${PE.orgAi?.[cid] ? `<h3>Management observations</h3><div class="ai">${esc(PE.orgAi[cid])}</div>` : ''}</div>`; }
+function peQReport(cid){ openModal('Quarterly management report', peQReportHTML(cid) + `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" onclick="peOrgAI('${cid}').then(()=>peQReport('${cid}'))">Add AI observations</button><button class="btn primary" onclick="pePrintDoc('Quarterly management report', peQReportHTML('${cid}'))">↓ PDF</button></div>`, true); }
+
+/* ================= settings ================= */
+function peSettingsHTML(){ const c = peCfg(), boss = peIsBoss(), dis = boss ? '' : 'disabled'; const sch = peSchedule(4, c);
+  const critBox = (kind, L) => `<div class="card" style="margin-top:12px"><div class="card-h"><h3>${kind==='va'?'VA':'PM'} criteria</h3><span class="sub" id="peWsum_${kind}">Total weight: ${L.reduce((a, x)=>a + Number(x.weight||0), 0)}%</span></div><div class="card-b">
+    ${L.map((cr, i)=>`<div style="display:flex;gap:6px;margin-bottom:6px;align-items:center"><input ${dis} value="${esc(cr.name)}" data-pe-cn="${kind}:${i}" style="flex:1" aria-label="Criterion name"><input ${dis} type="number" min="0" max="100" value="${cr.weight}" data-pe-cw="${kind}:${i}" style="width:80px" aria-label="Weight" oninput="peWsum('${kind}')"><span class="hint">%</span>${boss ? `<button class="btn ghost" style="padding:4px 9px" onclick="peCritDel('${kind}',${i})" aria-label="Remove">✕</button>` : ''}</div>`).join('')}
+    ${boss ? `<button class="btn" onclick="peCritAdd('${kind}')">+ Add criterion</button>` : ''}</div></div>`;
+  return `<div class="card"><div class="card-h"><h3>Schedule (Asia/Manila)</h3></div><div class="card-b"><div class="grid cols-4">
+      <div class="field"><label for="peSF">First official evaluation</label><input ${dis} type="date" id="peSF" value="${esc(c.firstOpen)}"></div>
+      <div class="field"><label for="peSD">Day of the month</label><input ${dis} type="number" id="peSD" min="1" max="31" value="${c.day}"></div>
+      <div class="field"><label for="peSS">Days for the self-evaluation</label><input ${dis} type="number" id="peSS" min="1" value="${c.selfDays}"></div>
+      <div class="field"><label for="peSA">Days for the PM assessment</label><input ${dis} type="number" id="peSA" min="1" value="${c.assessDays}"></div></div>
+      <div class="field"><label>Months</label><div style="display:flex;gap:10px;flex-wrap:wrap">${[...Array(12)].map((x, i)=>`<label style="font-size:13px"><input ${dis} type="checkbox" data-pe-m="${i+1}" ${c.months.includes(i+1)?'checked':''}> ${new Date(Date.UTC(2027, i, 1)).toLocaleDateString('en-US', {month:'short', timeZone:'UTC'})}</label>`).join('')}</div></div>
+      <div class="hint">Next cycles: ${sch.map(i=>`${esc(i.label)} (${esc(peDayYmd(i.date))})`).join(' · ')}</div>
+      <h4 style="margin-top:12px">Coverage dates</h4>${sch.map(i=>`<div style="display:flex;gap:8px;align-items:center;margin:4px 0;flex-wrap:wrap"><span style="width:190px;font-size:13px">${esc(i.label)}</span><input ${dis} type="date" data-pe-cf="${i.id}" value="${esc(i.coverFrom)}" aria-label="From"> → <input ${dis} type="date" data-pe-ct="${i.id}" value="${esc(i.coverTo)}" aria-label="To"></div>`).join('')}</div></div>
+    <div class="card" style="margin-top:12px"><div class="card-h"><h3>Grading & classifications</h3></div><div class="card-b"><div class="grid cols-2"><div>${c.grades.map((g, i)=>`<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><b style="width:20px">${g.g}</b><input ${dis} value="${esc(g.label)}" data-pe-gl="${i}" style="flex:1" aria-label="Label"><input ${dis} type="number" value="${g.pct}" data-pe-gp="${i}" style="width:70px" aria-label="Percent"><span class="hint">%</span></div>`).join('')}</div>
+      <div>${c.classes.map((cl, i)=>`<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input ${dis} value="${esc(cl.label)}" data-pe-kl="${i}" style="flex:1" aria-label="Classification"><span class="hint">${cl.gt?'above':'from'}</span><input ${dis} type="number" value="${cl.min}" data-pe-km="${i}" style="width:70px" aria-label="Minimum"><span class="hint">%</span></div>`).join('')}
+      <div class="field"><label for="peSR">Mandatory HR discussion at or below</label><input ${dis} type="number" id="peSR" value="${c.restrictAt}"> %</div></div></div></div></div>
+    ${critBox('va', PE.critDraft?.va || c.criteria.va)}${critBox('pm', PE.critDraft?.pm || c.criteria.pm)}
+    <div class="card" style="margin-top:12px"><div class="card-h"><h3>Who evaluates, reminders & reports</h3></div><div class="card-b"><div class="grid cols-4">
+      <div class="field"><label for="peSE">PMs are assessed by</label><select ${dis} id="peSE"><option value="coo" ${c.pmEvaluator==='coo'?'selected':''}>COO</option><option value="ceo" ${c.pmEvaluator==='ceo'?'selected':''}>CEO</option>${activePeople().filter(k=>['hr','creative'].includes(PEOPLE[k]?.role)).map(k=>`<option value="${k}" ${c.pmEvaluator===k?'selected':''}>${esc(peName(k))}</option>`).join('')}</select></div>
+      <div class="field"><label for="peR1">First reminder after (days)</label><input ${dis} type="number" id="peR1" min="1" value="${c.remind.first}"></div><div class="field"><label for="peR2">Then every (days)</label><input ${dis} type="number" id="peR2" min="1" value="${c.remind.repeat}"></div>
+      <div class="field"><label for="peR3">All VAs escalation on day</label><input ${dis} type="number" id="peR3" min="1" value="${c.remind.escalate}"></div>
+      <div class="field"><label for="peSH">Daily report hour</label><input ${dis} type="number" id="peSH" min="0" max="23" value="${c.dailyHour}"></div>
+      <div class="field"><label><input ${dis} type="checkbox" id="peRP" ${c.remind.public?'checked':''}> Tag overdue people in the All VAs group chat</label></div></div>
+      <div class="field"><label for="peSX">Not evaluated (e.g. on leave)</label><select ${dis} id="peSX" multiple size="5">${activePeople().filter(k=>PEOPLE[k] && !['client'].includes(PEOPLE[k].role)).map(k=>`<option value="${k}" ${(c.exclude||[]).includes(k)?'selected':''}>${esc(peName(k))}</option>`).join('')}</select></div></div></div>
+    ${boss ? `<div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn primary" onclick="peSettingsSave()">Save settings</button></div>` : '<p class="hint">Only HR, the CEO and the COO can change these settings.</p>'}`; }
+function peReadCrit(kind){ const L = []; document.querySelectorAll(`[data-pe-cn^="${kind}:"]`).forEach(x=>{ const i = Number(x.dataset.peCn.split(':')[1]); const base = (PE.critDraft?.[kind] || peCfg().criteria[kind])[i] || {};
+  L.push({id:base.id || (x.value.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 20) || uid('c')), name:x.value.trim(), weight:Number(document.querySelector(`[data-pe-cw="${kind}:${i}"]`)?.value||0), ...(base.desc ? {desc:base.desc} : {})}); }); return L.filter(x=>x.name); }
+function peWsum(kind){ const t = peReadCrit(kind).reduce((a, x)=>a + x.weight, 0); const e = el('peWsum_'+kind); if(e){ e.textContent = `Total weight: ${t}%`; e.style.color = t===100 ? '' : 'var(--bad)'; } }
+function peCritAdd(kind){ PE.critDraft = {va:peReadCrit('va'), pm:peReadCrit('pm')}; PE.critDraft[kind].push({id:uid('c'), name:'New criterion', weight:0}); peClean(); RENDER.perfeval(); }
+function peCritDel(kind, i){ PE.critDraft = {va:peReadCrit('va'), pm:peReadCrit('pm')}; PE.critDraft[kind].splice(i, 1); peClean(); RENDER.perfeval(); }
+async function peSettingsSave(){ const c = peCfg(); const num = id => Number(el(id)?.value);
+  const cov = {...(c.coverage||{})}; document.querySelectorAll('[data-pe-cf]').forEach(x=>{ const id = x.dataset.peCf; const t = document.querySelector(`[data-pe-ct="${id}"]`)?.value; cov[id] = {from:x.value, to:t}; });
+  const p = {firstOpen:el('peSF').value, day:num('peSD'), selfDays:num('peSS'), assessDays:num('peSA'), months:[...document.querySelectorAll('[data-pe-m]')].filter(x=>x.checked).map(x=>Number(x.dataset.peM)),
+    coverage:cov, grades:c.grades.map((g, i)=>({g:g.g, label:document.querySelector(`[data-pe-gl="${i}"]`).value.trim() || g.label, pct:Number(document.querySelector(`[data-pe-gp="${i}"]`).value)})),
+    classes:c.classes.map((cl, i)=>({...cl, label:document.querySelector(`[data-pe-kl="${i}"]`).value.trim() || cl.label, min:Number(document.querySelector(`[data-pe-km="${i}"]`).value)})),
+    restrictAt:num('peSR'), criteria:{va:peReadCrit('va'), pm:peReadCrit('pm')}, pmEvaluator:el('peSE').value, dailyHour:num('peSH'),
+    remind:{first:num('peR1'), repeat:num('peR2'), escalate:num('peR3'), public:el('peRP').checked}, exclude:[...el('peSX').selectedOptions].map(o=>o.value)};
+  try{ await peRpc('cc_pe_set_cfg', {p_cfg:p}); PE.critDraft = null; toast('Settings saved'); peClean(); RENDER.perfeval(); }catch(e){ toast('⚠ ' + e.message); } }
+
+/* ================= audit log ================= */
+function peLogHTML(){ const L = PELOG.slice().sort((a, b)=>(b.at||'').localeCompare(a.at||'')).slice(0, 400);
+  return `<div class="card"><div class="card-h"><h3>Audit log</h3><span class="sub">Every evaluation step, by whom and when (HR, CEO and COO only)</span></div><div class="card-b">${L.map(l=>{ const s = PESTATUS.find(x=>x.id===l.ref);
+    return `<div class="list-row"><div style="flex:1"><b style="font-size:12.5px">${esc(l.act)}</b> <span class="hint">· ${esc(s ? `${s.name} · ${s.label}` : l.ref)}</span>${l.reason ? `<div class="hint">${esc(l.reason)}</div>` : ''}</div><span class="hint">${esc(l.by==='system'?'System':peName(l.by))} · ${esc(peWhen(l.at))}</span></div>`; }).join('') || '<div class="empty">Nothing yet.</div>'}</div></div>`; }
+
+/* ================= pop-ups ================= */
+const peSsGet = k => { try{ return sessionStorage.getItem(k); }catch(e){ return null; } };
+const peSsSet = (k, v) => { try{ sessionStorage.setItem(k, v); }catch(e){} };
+function pePopItems(){ const out = []; const cy = peCurCycle(); if(!cy || !PEOPLE[PERSON]) return out; const s = peStatusOf(cy.id, PERSON); const add = x => out.push(x);
+  if(s && PE_SELF_OPEN.includes(s.stage)) add({key:`self:${s.id}:${s.stage}`, title:'Quarterly Performance Evaluation', body:`<p style="font-size:14px">${s.stage==='Returned to employee' ? 'Your self-evaluation was returned for revision.' : 'Your quarterly performance evaluation is now available.'}</p>
+      <div class="hint">Evaluation Period: <b style="color:var(--ink)">${esc(s.label)}</b><br>Deadline: <b style="color:var(--ink)">${esc(peDay(s.selfDue))}</b>${s.selfDue < peNow() ? ' <span class="badge b-missed">Overdue</span>' : ''}<br>Status: <b style="color:var(--ink)">${s.stage==='Returned to employee' ? 'Returned for revision' : 'Pending Submission'}</b></div>
+      <p style="font-size:13px">Please complete your self-evaluation and submit it to your ${s.kind==='pm' ? 'evaluator' : 'respective Project Manager'}.</p>`, go:'Complete My Evaluation', arg:s.id});
+  const pend = PESTATUS.filter(x=>x.cycle===cy.id && x.evaluator===PERSON && PE_ASSESS_OPEN.includes(x.stage));
+  if(pend.length) add({key:`assess:${pend.map(x=>x.id+x.stage).join(',')}`, title:'Pending VA Performance Evaluations', body:`<p style="font-size:14px">You currently have <b>${pend.length}</b> pending performance evaluation${pend.length===1?'':'s'} requiring your review.</p><div class="hint">${pend.map(x=>`${esc(x.name)} — due ${esc(peDay(x.assessDue))}${x.assessDue < peNow() ? ' (overdue)' : ''}${x.stage==='Returned to evaluator' ? ' · returned by HR' : ''}`).join('<br>')}</div>`, go:'Review Evaluations', tab:'team'});
+  if(s && s.stage==='Meeting required' && s.meeting!=='Completed' && !(['Scheduled','Rescheduled'].includes(s.meeting))) add({key:`meetreq:${s.id}`, title:'Your Quarterly Performance Evaluation Is Ready', body:`<p style="font-size:14px">Your evaluation requires a performance discussion with HR. Please select an available schedule to discuss your results, observations, and recommended development opportunities.</p>`, go:'Book a Meeting with HR', book:s});
+  const m = s ? peMeetOf(s.cycle, PERSON) : null;
+  if(m && ['Scheduled','Rescheduled'].includes(m.status) && new Date(m.start) - Date.now() < 24*3600e3 && new Date(m.start) > Date.now()) add({key:`meetsoon:${m.id}:${m.start}`, title:'HR evaluation meeting approaching', body:`<p style="font-size:14px">${esc(mtDate(m.start, {long:true}))} · <b>${esc(mtTime(m.start))}</b>${m.link ? ` — <a href="${esc(m.link)}" target="_blank" rel="noopener">join link</a>` : ''}</p>`, go:'Open', arg:s.id});
+  if(s && s.stage==='Released' && !s.ackAt) add({key:`rel:${s.id}`, title:'Your evaluation report is ready', body:`<p style="font-size:14px">HR has released your ${esc(s.label)} evaluation. Open it, download a copy and acknowledge receipt.</p>`, go:'Open my report', arg:s.id});
+  if(peIsHR()){ const n = PESTATUS.filter(x=>x.cycle===cy.id && x.stage==='For HR review').length; if(n) add({key:`hr:${n}`, title:'Evaluations waiting for HR', body:`<p style="font-size:14px">${n} evaluation${n===1?' is':'s are'} waiting for your review and approval.</p>`, go:'Review', tab:'hr', seg:'review'}); }
+  return out; }
+function pePop(studio){ if(!peCanSee() || (!studio && document.hidden) || el('modal')?.classList.contains('open') || document.querySelector('.urgent-gate,.ann-gate') || (!studio && CURRENT==='perfeval')) return; if(!studio && typeof CC_STUDIO!=='undefined' && CC_STUDIO) return;
+  const it = pePopItems().find(x=>!PE.popSeen.has(x.key) && !peSsGet('pePop:' + PERSON + ':' + x.key)); if(!it) return; PE.popSeen.add(it.key);
+  window.__pePopIt = it;
+  openModal(esc(it.title), `${it.body}<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" onclick="pePopLater()">Remind Me Later</button><button class="btn primary" onclick="pePopGo()">${esc(it.go)}</button></div>`); }
+function pePopLater(){ const it = window.__pePopIt; if(it) peSsSet('pePop:' + PERSON + ':' + it.key, '1'); closeModal(); }
+function pePopGo(){ const it = window.__pePopIt; closeModal(); if(!it) return; if(it.book) return peBookOpen(it.book.cycle, PERSON);
+  if(it.tab) PE.tab = it.tab; if(it.seg) PE.seg = it.seg; if(it.arg) PE.open = it.arg; go('perfeval'); }
+{ const _go = go; go = function(v){ const r = _go.apply(this, arguments); if(v==='dashboard') setTimeout(()=>{ try{ pePop(); }catch(e){} }, 1200); return r; }; }
+
+/* ================= 201 Files → Performance Evaluations ================= */
+try{ if(typeof H201_FOLDERS!=='undefined' && !H201_FOLDERS.some(f=>f.id==='perfeval')) H201_FOLDERS.splice(Math.max(0, H201_FOLDERS.length-1), 0, {id:'perfeval', name:'Performance Evaluations', ico:'📈', hint:'Quarterly self-evaluations, PM assessments, final reports, meeting records, acknowledgments, annual reports — filed automatically'}); }catch(e){}
+function peFileDoc(f){ const r = PEREPORT.find(x=>x.id===f.ref);
+  if(/-final$/.test(f.id) && r) return peReportHTML(r);
+  if(/-self$/.test(f.id)){ const sf = PESELF.find(x=>x.id===f.ref); return sf ? `<div class="pe-doc"><div class="hint">Quarterly Self-Evaluation</div><h2>${esc(peName(sf.person))}</h2><p class="hint">Submitted ${esc(peWhen(sf.submittedAt))} · ${peFmt(sf.pct)} (${esc(peClass(sf.pct))})</p>${peSelfTable(sf)}</div>` : null; }
+  if(/-assess$/.test(f.id)){ const a = PEASSESS.find(x=>x.id===f.ref); return a ? `<div class="pe-doc"><div class="hint">Performance Assessment by ${esc(peName(a.evaluator))}</div><h2>${esc(peName(a.person))}</h2><p class="hint">Submitted ${esc(peWhen(a.submittedAt))} · ${peFmt(a.pct)} (${esc(peClass(a.pct))})</p>${peSelfTable({criteria:a.criteria, grades:a.grades})}${['strengths','improve','reco','plan'].map(k=>a[k] ? `<h3>${({strengths:'Strengths', improve:'Areas for improvement', reco:'Recommendations', plan:'Action plan'})[k]}</h3><p style="white-space:pre-wrap">${esc(a[k])}</p>` : '').join('')}</div>` : null; }
+  if(/-meeting$/.test(f.id)){ const n = PENOTE.find(x=>x.id===f.ref); return n ? `<div class="pe-doc"><div class="hint">HR Evaluation Meeting Record</div><h2>${esc(peName(n.person))}</h2><p class="hint">${esc(peWhen(f.meetingAt))} · recorded by ${esc(peName(n.by))}</p><h3>Observations</h3><p style="white-space:pre-wrap">${esc(n.notes)}</p>${n.plan ? `<h3>Action plan</h3><p style="white-space:pre-wrap">${esc(n.plan)}</p>` : ''}</div>` : null; }
+  if(/-ack$/.test(f.id) && f.ack) return `<div class="pe-doc"><div class="hint">Evaluation Acknowledgment</div><h2>${esc(f.ack.name)}</h2><div class="meta"><div><b>Evaluation period</b>${esc(f.ack.label)}</div><div><b>Official score</b>${peFmt(Number(f.ack.pct))}</div><div><b>Acknowledged</b>${esc(peWhen(f.ack.at))}</div><div><b>Signature</b>${esc(f.ack.sign)}</div></div>${f.ack.comment ? `<h3>Employee comments</h3><p style="white-space:pre-wrap">${esc(f.ack.comment)}</p>` : ''}${f.ack.clarify ? '<p><b>Clarification / review requested.</b></p>' : ''}<p class="hint">${esc(f.ack.note)}</p></div>`;
+  if(/-annual$/.test(f.id)){ const a = PEANNUAL.find(x=>x.id===f.ref); return a ? `<div class="pe-doc"><div class="hint">Annual Performance Report</div><h2>${esc(a.name)} — ${a.year}</h2><table class="pe-side"><tbody>${a.cycles.map(x=>`<tr><td>${esc(x.label)}</td><td>${x.pct==null ? 'missing — flagged for HR' : peFmt(Number(x.pct)) + ' · ' + esc(x.class||'')}</td></tr>`).join('')}<tr><td><b>Annual</b></td><td><b>${peFmt(a.pct)}</b> ${esc(a.class||'')}</td></tr></tbody></table></div>` : null; }
+  return null; }
+try{ const _ho = h201Open; h201Open = function(id){ const f = HRFILES.find(x=>x.id===id); if(f?.source==='perfeval'){ const h = peFileDoc(f); if(!h) return toast('This record is not available to you'); return openModal(esc(f.title), h + `<div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" onclick="h201Download('${id}')">↓ PDF</button></div>`, true); } return _ho.apply(this, arguments); };
+  const _hd = h201Download; h201Download = function(id){ const f = HRFILES.find(x=>x.id===id); if(f?.source==='perfeval'){ const h = peFileDoc(f); if(!h) return toast('This record is not available to you'); return pePrintDoc(f.title, h); } return _hd.apply(this, arguments); };
+  const _fr = h201FileRow; h201FileRow = function(f, show){ const h = _fr.apply(this, arguments); return f?.source==='perfeval' && f.sub ? h.replace(esc(f.title||f.name||''), `<span class="hint">${esc(f.sub)} ›</span> ${esc(f.title||f.name||'')}${f.version > 1 ? ` <span class="hint">(v${f.version})</span>` : ''}`) : h; }; }catch(e){}
+
+/* ---------- release notes ---------- */
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push(
+  {id:'perf-eval', build:'2026-12-06 · 1', type:'feature', modules:['t68_pe_core','t69_pe_ui'], tour:'perfeval',
+   title:'Quarterly Performance Evaluation', text:'Self-evaluation (grades 1–5 with a reason for each), PM assessment side by side, HR review with AI observations, release with locked reports at 75% and below, HR meeting booking, acknowledgment and automatic 201 filing. First cycle opens January 30, 2027.',
+   steps:['Performance Evaluation → My Performance Evaluation', 'Grade each criterion, explain why, submit', 'PMs: My team → Evaluate', 'HR: HR Management → review, approve, release'], audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

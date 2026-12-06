@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-07 · 16';
+const BUILD_ID = '2026-12-07 · 17';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -53629,11 +53629,12 @@ function aicOpenRes(kind, id){ try{ closeModal(); }catch(e){}
   if(kind==='lgw') return followLink({view:'lgweekly'});
   if(kind==='kb') return kbArticleView(id);
   if(kind==='client') return openClient(id);
+  if(kind==='task') return followLink({view:'tasks', task:id});
   if(kind==='msg' || kind==='file'){ const [mid, fi] = String(id).split('~'); const m = MESSAGES.find(x=>x.id===mid); if(!m) return toast('That message isn’t available to you');
     if(kind==='file' && m.files?.[+fi||0]){ const f = m.files[+fi||0]; const x = document.createElement('span'); x.dataset.f = JSON.stringify(f); return openFileRef(x); }
     CHAT_OPEN = m.chat; go('chat'); setTimeout(()=>{ const n = el('mw-' + mid); if(n){ n.scrollIntoView({block:'center'}); n.classList.add('aic-flash'); setTimeout(()=>n.classList.remove('aic-flash'), 2200); } }, 500); } }
 { const _mt = msgText; msgText = function(m){ let h = _mt.apply(this, arguments); if(String(m?.by||'').startsWith('asst:')) h = h.replace(/\*\*([^*<]{1,120})\*\*/g, '<b>$1</b>'); if(!/cc:\/\//.test(h)) return h;
-    return h.replace(/cc:\/\/(pmreport|perf|lgw|kb|msg|file|client)\/([A-Za-z0-9_.:~\-]+)/g, (_, k, id)=>`<button class="aic-res" onclick="event.stopPropagation();aicOpenRes('${k}','${id.replace(/'/g, '')}')">Open ↗</button>`)
+    return h.replace(/cc:\/\/(pmreport|perf|lgw|kb|msg|file|client|task)\/([A-Za-z0-9_.:~\-]+)/g, (_, k, id)=>`<button class="aic-res" onclick="event.stopPropagation();aicOpenRes('${k}','${id.replace(/'/g, '')}')">Open ↗</button>`)
       .replace(/\*\*([^*<]{1,120})\*\*/g, '<b>$1</b>'); }; }
 if(!el('aicResStyle')){ const st = document.createElement('style'); st.id = 'aicResStyle'; st.textContent = `.aic-res{display:inline-flex;align-items:center;gap:3px;margin:2px 0 2px 4px;padding:1px 9px;border-radius:999px;border:1px solid var(--line,#d9d6ee);background:var(--card,#fff);color:var(--accent,#5b4bd6);font-size:11.5px;font-weight:600;cursor:pointer;vertical-align:baseline}.aic-res:hover{background:var(--accent,#5b4bd6);color:#fff}.aic-flash{animation:aicFlash 2s ease}@keyframes aicFlash{0%,60%{background:rgba(91,75,214,.14)}100%{background:transparent}}`; document.head.appendChild(st); }
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-hyper', build:'2026-12-06 · 11', type:'feature', modules:['t71_aicmd'],
@@ -53996,6 +53997,9 @@ function agentRunModal(id){ const r = AGENTRUNS.find(x=>x.id===id); if(!r) retur
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-agent', build:'2026-12-07 · 16', type:'feature', modules:['t74_agent'],
   title:'The assistants now think with tools (server agent)', text:'Jose, Cora and the PM assistants can run as a real agent on the server: the AI reads each request, decides which tools to use (reports, team status, client SOPs and links, files, past messages, memory, follow-ups, reminders, other assistants), checks the results and only then answers — with the asker’s own permissions, every step logged. Turn it on in Administration → Finance & Cora after deploying the cc-agent function.',
   steps:['Administration → Finance & Cora → Server agent → tick “Use the server agent”', 'Ask anything in a GC or your assistant inbox', 'AI Commands → Agent runs shows each step'], audience:{groups:['ceo','coo']}});
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-agent-actions', build:'2026-12-07 · 17', type:'feature', modules:['t74_agent'],
+  title:'The agent can assign tasks, approve deliverables and schedule meetings — after your OK', text:'Ask “assign Russel a carousel for Dan due Friday”, “approve Erica’s comment batch” or “schedule a call with Tricia and Yam tomorrow 4pm”. The assistant prepares it, shows exactly what it will do, and only does it when you reply “sige” (or “cancel” to drop it). HR, the CEO and the COO can also ask about payroll and HR records in their private assistant thread. The morning radar now comes from the server every day at 9 AM.',
+  steps:['Ask the assistant to assign, approve or schedule something', 'Check the summary it shows', 'Reply “sige” to do it, or “cancel”'], audience:{groups:['ceo','coo','hr','manager']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

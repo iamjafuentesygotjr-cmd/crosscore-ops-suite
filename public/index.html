@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-08 · 25';
+const BUILD_ID = '2026-12-08 · 26';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54573,13 +54573,25 @@ function admAutoToggle(on){ let s = SETTINGS.find(x=>x.id==='global'); if(!s){ s
 { const _fc = financeAdminCard; financeAdminCard = function(){ const h = _fc.apply(this, arguments); if(BACKEND.mode!=='live' || !isExec()) return h;
     const on = S().agentAutoAct !== false;
     return h.replace('<button class="btn" onclick="agentCheck()">', `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:4px 0 10px"><input type="checkbox" id="admAuto" style="width:auto;margin-top:3px" ${on?'checked':''} onchange="admAutoToggle(this.checked)">
-        <span><b>Let the assistants act without asking on internal work</b><br><span class="hint">Create / reassign / update / approve tasks and add Ask Marcus sample comments are done right away and reported (with the person's own permissions). Client replies, applicant messages, emails and meeting invites still wait for “sige”. Pay, hiring and discipline always stay with people.</span></span></label>
+        <span><b>Let the assistants act without asking on internal work</b><br><span class="hint">Tasks, internal meetings, client teams (access) and working info, Ask Marcus samples, applicant stages and notes, internal announcements and attendance-correction requests are done right away and reported — with the person's own permissions, and “undo” reverses them. Anything with money, anything sent outside the company (clients, applicants, email) and hiring / rejecting still wait for “sige”.</span></span></label>
       <button class="btn" onclick="agentCheck()">`); }; }
 
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-act', build:'2026-12-08 · 25', type:'feature', modules:['t81_agentdm'],
   title:'The AI assistants now DO the work — and answer when you call them in any chat',
   text:'Call an assistant by name anywhere — even in a private chat or a thread (“Jose, check this”, “Cora…”, “Tricia’s Assistant…”) — and it reads the thread, looks things up and replies right there. Internal work is done right away and reported: creating, reassigning, updating or approving tasks, and adding sample comments or rules to a client’s Ask Marcus voice. Client replies, applicant messages and emails still ask for your “sige” first. When it can’t do something itself (WhatsApp, for example) it says so and does the next best thing — a ready-to-paste reply, a task or an email.',
   steps:['In any chat or thread, write “Jose, …” or “Cora, …”', 'It answers in the thread and does the internal work', 'Client messages and emails: reply “sige” to send'], audience:{groups:['all']}});
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-ops', build:'2026-12-08 · 26', type:'feature', modules:['t81_agentdm'],
+  title:'The AI assistants now fix things for you — like an ops team',
+  text:'Ask any assistant for help and it does the work: moves a VA’s tasks when they are on leave, adds someone to a client team when they can’t open it, updates client notes, sets internal meetings, files your attendance correction, moves applicants to the next stage, posts internal announcements, comments on tasks — and tells you what it did. Say “undo” to reverse it. Anything with money, messages to clients or applicants, emails and hiring decisions still wait for your “sige”.',
+  steps:['Tell the assistant what is wrong or what you need', 'It checks, fixes it and reports back', 'Say “undo” if it was not what you wanted'], audience:{groups:['all']}});
+
+/* Open ↗ buttons for the places the ops actions point to (tasks list, applicants, voice profiles, announcements, leave, attendance, meetings) */
+const ADM_GO = {tasks:()=>go('tasks'), applicant:id=>{ go('recruit'); setTimeout(()=>{ try{ recView(id); }catch(e){} }, 120); }, voice:id=>{ try{ vcProfileModal(id); }catch(e){ go('marcus'); } },
+  announcements:()=>go('announce'), leave:()=>go('leave'), attendance:()=>go('attendance'), meeting:()=>go('schedule'), schedule:()=>go('schedule')};
+function admOpen(k, id){ try{ (ADM_GO[k]||(()=>{}))(id); }catch(e){ console.warn(e); } }
+{ const _mt = msgText; msgText = function(m){ let h = _mt.apply(this, arguments); if(!/cc:\/\//.test(h)) return h;
+    return h.replace(/cc:\/\/(tasks|applicant|voice|announcements|leave|attendance|meeting|schedule)(?:\/([A-Za-z0-9_.:~\-]+))?/g, (_, k, id)=>`<button class="aic-res" onclick="event.stopPropagation();admOpen('${k}','${String(id||'').replace(/'/g, '')}')">Open ↗</button>`); }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-08 · 27';
+const BUILD_ID = '2026-12-08 · 28';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54493,7 +54493,7 @@ function fltDraw(force){
       const ta = w.querySelector('textarea'); ta.value = FLT.drafts[id] || ''; force = true; }
     D.appendChild(w);   // keeps the order: newest on the right
     w.classList.toggle('min', min); w.classList.toggle('max', max); w.querySelector('.flt-mx').textContent = max ? '⤡' : '⤢'; w.querySelector('.flt-mx').title = max ? 'Restore' : 'Maximize';
-    w.querySelector('.flt-sub').textContent = ty || 'AI Assistant · online'; w.querySelector('.flt-n').innerHTML = min && n ? `<span class="n">${n}</span>` : '';
+    w.querySelector('.flt-sub').textContent = ty || ((typeof assistant==='function' && assistant(c.agent)?.role) || 'AI Assistant') + ' · online'; w.querySelector('.flt-n').innerHTML = min && n ? `<span class="n">${n}</span>` : '';
     w.querySelector('.flt-ty').textContent = ty ? '✍️ ' + ty + '…' : '';
     if(force || FLT.sig[id] !== sig){ FLT.sig[id] = sig; if(!min){ const b = w.querySelector('.flt-body'); const atEnd = b.scrollHeight - b.scrollTop - b.clientHeight < 60; b.innerHTML = fltMsgs(c); if(atEnd || force) b.scrollTop = b.scrollHeight; } }
     if(!min && n && document.visibilityState==='visible') fltSeen(id);
@@ -54537,13 +54537,15 @@ window.addEventListener('resize', ()=>{ while(FLT.open.length > fltMax()) FLT.op
    Now: in a DM (or a thread) the assistants answer when someone calls them by name — “Jose”, “@Jose”, “Cora”, “Tricia's Assistant” —
    or replies in a thread an assistant already answered in. They read the thread (the message being discussed + files + replies) and
    reply inside that thread. Internal work (tasks, Ask Marcus voice samples) is done right away; see the setting in Administration. */
-const ADM_CALL = /(^|[^a-z])@?(jose|cora|dex)([^a-z]|$)|coo (ai )?assistant|debug assistant/i;
+const ADM_CALL = /(^|[^a-z])@?(jose|cora|dex|nora)([^a-z]|$)|coo (ai )?assistant|debug assistant|hr assistant/i;
+const admWord = (t, n) => !!n && new RegExp(`(^|[^a-z])@?${String(n).split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`, 'i').test(t);
 function admCalled(m, c){ const t = String(m.text||''); if(ADM_CALL.test(t)) return true;
-  try{ if((typeof pmAssistants==='function' ? pmAssistants() : []).some(a=>a.name && t.toLowerCase().includes(String(a.name).toLowerCase()))) return true; }catch(e){}
+  try{ if((typeof pmAssistants==='function' ? pmAssistants() : []).some(a=>admWord(t, a.name))) return true; }catch(e){}
   if(m.thread && MESSAGES.some(x=>x.chat===m.chat && (x.id===m.thread || x.thread===m.thread) && isAssistantKey(x.by))) return true;
   return false; }
 function admLead(m){ const t = String(m.text||''); if(/(^|[^a-z])@?jose([^a-z]|$)|coo (ai )?assistant/i.test(t)) return 'pa-coo'; if(/(^|[^a-z])@?cora([^a-z]|$)/i.test(t)) return 'cora'; if(/(^|[^a-z])@?dex([^a-z]|$)|debug assistant/i.test(t)) return 'debug';
-  try{ const a = pmAssistants().find(a=>a.name && t.toLowerCase().includes(String(a.name).toLowerCase())); if(a) return a.id; }catch(e){} return null; }
+  if(/(^|[^a-z])@?nora([^a-z]|$)|hr assistant/i.test(t)) return 'nora';
+  try{ const a = pmAssistants().find(a=>admWord(t, a.name)); if(a) return a.id; }catch(e){} return null; }
 
 /* hand DMs / threads that call an assistant to the server agent (the general scan skips human DMs) */
 { const _sc = aicScan; aicScan = function(){ try{ if(agentOn() && SYNC.ready && PEOPLE[PERSON] && !['client','applicant'].includes(PEOPLE[PERSON].role)){
@@ -54680,6 +54682,85 @@ function dexHoDownload(id){ const t = dexHoText(id); if(!t) return toast('This h
     if(m?.handoff && m.by==='asst:debug' && HANDOFFS.some(x=>x.id===m.handoff))
       h += `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn primary" onclick="event.stopPropagation();dexHoCopy('${esc(m.handoff)}')">📋 Copy for Claude</button><button class="btn" onclick="event.stopPropagation();dexHoDownload('${esc(m.handoff)}')">⬇ Download (.md)</button></div>`;
     return h; }; }
+
+/* ===== t83_names.js — build 28: every assistant has its own name and face =====
+   Lia (Tricia's assistant) · Ella (Yam's assistant) · Jose (the COO's assistant) · Cora (general knowledge) · Nora (HR: leave, pay, documents,
+   benefits, attendance, policies — new) · Dex (debugging). Lists and titles show just the name; inside the chat, the line under the name
+   says whose assistant it is. Any other PM assistant still called “X's Assistant” gets a name too (the same one the database gives it). */
+const ASST_NAME = {'pa-tricia':'Lia', 'pa-yam':'Ella', 'pa-coo':'Jose'};
+const ASST_POOL = ['Mara', 'Tess', 'Kai', 'Rina', 'Joy', 'Bianca', 'Iris', 'Lara'];
+Object.assign(FACES, {
+  lia:  {bg:'#FDE2E4', skin:'#F1C27D', hair:'#3b2418', style:'long', shirt:'#B53E58', acc:['earrings'], blush:'#ef8f8f', lip:'#fff', mouth:'#8a3a2c'},
+  ella: {bg:'#DDEFFD', skin:'#E0AC69', hair:'#101010', style:'bun', shirt:'#2D63C8', acc:['glasses', 'earrings'], brow:'#101010'},
+  jose: {bg:'#FFF1C9', skin:'#C68642', hair:'#1f1a17', style:'short', shirt:'#1F3A5F', collar:'#FFFFFF', acc:[], brow:'#1f1a17'},
+  nora: {bg:'#E2F5EC', skin:'#FFDBAC', hair:'#8a5a2b', style:'bob', shirt:'#0F766E', acc:['headset'], blush:'#f2a19a'},
+});
+const ASST_FACE = {'pa-tricia':'lia', 'pa-yam':'ella', 'pa-coo':'jose'};
+const asstOld = n => !n || /'s assistant$|’s assistant$|^jose - coo assistant$/i.test(String(n).trim());
+{ const _pa = pmAssistants; pmAssistants = function(){ let i = 0;
+    return _pa.apply(this, arguments).map(a=>{ let name = a.name;
+      if(asstOld(name)){ name = ASST_NAME[a.id] || ASST_POOL[i % ASST_POOL.length]; if(!ASST_NAME[a.id]) i++; }
+      return {...a, name, face:ASST_FACE[a.id] || (asstOld(a.name) ? 'asst-' + a.id : a.face) || a.id, role:a.id==='pa-coo' ? `${typeof first==='function' ? first(a.pm) : a.pm}'s assistant (COO)` : a.role}; }); }; }
+{ const _as = assistant; assistant = function(id){ const k = String(id||'').replace(/^asst:/, '');
+    if(k==='nora') return {id:'nora', key:'asst:nora', name:'Nora', role:'HR assistant', desc:'Leave, pay and payslips, documents, benefits, attendance and HR policies', face:'nora', color:'#0F766E'};
+    const a = _as.apply(this, arguments); if(!a) return a;
+    if(k==='cora') return {...a, role:'General assistant', desc:'The company, clients and their SOPs, the portal, how to do things — anything'};
+    const p = pmAssistants().find(x=>x.id===k);
+    if(p) return {...a, name:p.name, face:p.face, role:`${pname(p.pm).split(' ')[0]}'s assistant${k==='pa-coo' ? ' (COO)' : ''}`};
+    return a; }; }
+
+/* one entry per assistant in the lists (the COO saw Jose twice), Nora added, Cora is the general one */
+if(typeof conAgents==='function'){ const _ca = conAgents; conAgents = function(){ const seen = new Set(); const L = [];
+    _ca.apply(this, arguments).forEach(a=>{ if(seen.has(a.id)) return; seen.add(a.id);
+      const as = assistant(a.id);
+      if(a.id==='cora') a = {...a, what:'general knowledge — the company, clients, SOPs, the portal, anything'};
+      else if(as && a.id!=='debug') a = {...a, name:as.name, what:a.jose ? `${as.role} — operations, approvals, anything that needs the COO` : a.what};
+      L.push(a); });
+    if(!seen.has('nora')) L.splice(1, 0, {id:'nora', name:'Nora', what:'HR — leave, pay, payslips, documents, benefits, attendance', self:true});
+    return L; }; }
+if(typeof aicCanUse==='function'){ const _cu = aicCanUse; aicCanUse = function(agent, k){ if(agent==='nora') return _cu.call(this, 'cora', k); return _cu.apply(this, arguments); }; }
+
+/* old messages and notifications that still say “Jose - COO Assistant” / “Tricia's Assistant” show the new names */
+function asstRename(t){ let s = String(t||''); if(!/Assistant/.test(s)) return s;
+  s = s.replace(/Jose - COO Assistant/g, 'Jose').replace(/\bCOO AI Assistant\b/g, 'Jose');
+  try{ (S().pmAssistants||DEFAULT_PM_ASSISTANTS).forEach(a=>{ if(!asstOld(a.name) || !a.pm) return; const n = pmAssistants().find(x=>x.id===a.id)?.name; if(!n) return;
+      const who = pname(a.pm).split(' ')[0]; s = s.replace(new RegExp(`${who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['’]s Assistant`, 'g'), n); }); }catch(e){}
+  return s; }
+{ const _mt = msgText; msgText = function(m){ if(m && isAssistantKey(m.by) && /Assistant/.test(m.text||'')) m = {...m, text:asstRename(m.text)}; return _mt.call(this, m); }; }
+if(typeof notifyAs==='function'){ const _na = notifyAs; notifyAs = function(k, to, type, text){ const a = [...arguments]; a[3] = asstRename(text); return _na.apply(this, a); }; }
+
+/* inside the chat: under the name, whose assistant it is */
+{ const _rc = RENDER.chat; RENDER.chat = function(){ const r = _rc.apply(this, arguments); try{ const c = CHATS.find(x=>x.id===CHAT_OPEN);
+      if(c && c.ai){ const as = assistant(c.agent); const sub = [...document.querySelectorAll('#v-chat .sub')].find(n=>/AI Assistant Inbox/.test(n.textContent));
+        if(sub && as) sub.textContent = `${as.role} · ` + sub.textContent.replace(/^🤖 /, ''); } }catch(e){} return r; }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-names', build:'2026-12-08 · 28', type:'feature', modules:['t83_names'],
+  title:'Meet the team: Lia, Ella, Jose, Cora, Nora and Dex',
+  text:'Each AI assistant now has its own name and face. Lia is Tricia’s assistant, Ella is Yam’s, Jose is the COO’s. Cora answers general questions about the company, clients and the portal; Nora is new and handles HR — leave, pay, payslips, documents, benefits and attendance; Dex fixes portal problems. Call any of them by name in a chat (“Lia, …”, “Nora, …”).',
+  steps:['Tap 🤖 to see everyone', 'Open a chat — under the name it says whose assistant it is', 'Call them by name in any chat'], audience:{groups:['all']}});
+
+/* without the server agent (demo / fallback), Nora answers with the same built-in knowledge Cora uses */
+if(typeof aicAnswerQ==='function'){ const _aq = aicAnswerQ; aicAnswerQ = function(agent){ const a = [...arguments]; if(agent==='nora') a[0] = 'cora'; return _aq.apply(this, a); }; }
+if(typeof aicResponders==='function'){ const _ar = aicResponders; aicResponders = function(m){ const c = CHATS.find(x=>x.id===m?.chat); if(c?.ai && c.agent==='asst:nora') return ['nora']; return _ar.apply(this, arguments); }; }
+
+/* the old way of calling them still works (“@Tricia's Assistant”, “assistant ni Yam”), and names only match as whole words */
+const asstWordRe = n => new RegExp(`(^|[^a-z])@?${String(n).split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`, 'i');
+if(typeof aicAgentsNamed==='function'){ aicAgentsNamed = function(s){ const l = String(s||'').toLowerCase(); const out = [];
+    const al = typeof aicAliases==='function' ? aicAliases() : {};
+    pmAssistants().forEach(a=>{ (al[a.pm]||[String(first(a.pm)||'').toLowerCase()]).forEach(f=>{ if(!f) return;
+      if(new RegExp(`\\b${f}['’]?s (assistant|ai)\\b|\\b(ai|assistant) (ni|of) ${f}\\b|\\b${f} ai\\b`).test(l)) out.push(a.id); });
+      if(a.name && asstWordRe(a.name).test(l)) out.push(a.id); });
+    if(/\bcoo (ai )?assistant\b|\bjose\b/.test(l)) out.push('pa-coo'); if(/\bcora\b/.test(l)) out.push('cora'); if(/\bnora\b|\bhr assistant\b/.test(l)) out.push('nora');
+    return uniq(out); }; }
+if(typeof aicMentionAgent==='function'){ const _ma = aicMentionAgent; aicMentionAgent = function(m){ const r = _ma.apply(this, arguments); if(r) return r;
+    const t = String(m?.text||'');
+    for(const a of pmAssistants()){ const f = String(pname(a.pm)||'').split(' ')[0]; if(!f) continue;
+      if(new RegExp(`(^|\\s)@${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['’]s Assistant(?![\\w])`, 'i').test(t) || new RegExp(`(^|\\s)@${a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`, 'i').test(t)) return a.id; }
+    if(/(^|\s)@Nora(?![\w])/i.test(t)) return 'nora';
+    return null; }; }
+if(typeof admCalled==='function'){ const _ac = admCalled; admCalled = function(m){ if(/[a-z]+['’]s (assistant|ai)\b/i.test(String(m?.text||''))) return true; return _ac.apply(this, arguments); }; }
+if(typeof admLead==='function'){ const _al = admLead; admLead = function(m){ const r = _al.apply(this, arguments); if(r) return r; const t = String(m?.text||'');
+    const a = pmAssistants().find(a=>new RegExp(`\\b${String(pname(a.pm)||'').split(' ')[0]}['’]s (assistant|ai)\\b`, 'i').test(t)); return a ? a.id : null; }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

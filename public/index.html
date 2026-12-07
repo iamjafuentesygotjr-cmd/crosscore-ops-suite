@@ -54655,13 +54655,31 @@ async function dexDecide(fix, approve){
 { const _sc = aicScan; aicScan = function(){ try{ if(!(typeof agentOn==='function' && agentOn()) && SYNC.ready && PEOPLE[PERSON]){
       MESSAGES.filter(m=>m.by===PERSON && m.text && !m.dexSeen && Date.now() - Date.parse(m.at||0) < 60e3).forEach(m=>{ const c = CHATS.find(x=>x.id===m.chat); if(!c || c.agent!=='asst:debug') return; m.dexSeen = true;
         const id = 'M-dex-demo-' + m.id; if(MESSAGES.some(x=>x.id===id)) return;
-        MESSAGES.push({id, chat:c.id, by:'asst:debug', kind:'assistant', text:'Hi! I’m Dex, the Debug Assistant. I work through the server agent (live portal): I read the portal’s error log and code, find the cause and prepare a fix that goes live only after the COO/CEO approves it. In this demo copy I can’t look at the code — tell your PM or JA what is not working.', at:nowISO(), files:[]}); recordChange(); }); } }catch(e){}
+        const live = BACKEND.mode==='live', off = live && !S().agentServer, down = live && typeof AGENT!=='undefined' && Date.now() <= AGENT.down;
+        const why = !live ? 'In this demo copy I can’t look at the code — tell your PM or JA what is not working.'
+          : off ? 'The server agent is OFF, so I can’t work yet. A company head can turn it on: Administration → Finance & Cora → “Use the server agent”.'
+          : down ? 'I couldn’t reach the server agent just now (it may not be updated for me yet: the build 27 SQL + the new cc-agent code). I’ll try again automatically in a few minutes — or tell JA.'
+          : 'I couldn’t start — please try again in a moment.';
+        MESSAGES.push({id, chat:c.id, by:'asst:debug', kind:'assistant', text:'Hi! I’m Dex, the Debug Assistant. I read the portal’s error log and code, find the cause and prepare a fix that goes live only after the COO/CEO approves it. ' + why, at:nowISO(), files:[]}); recordChange(); }); } }catch(e){}
     return _sc.apply(this, arguments); }; }
 
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-dex', build:'2026-12-08 · 27', type:'feature', modules:['t82_dex'],
   title:'Meet Dex — the Debug Assistant (and assistants that keep working on their own)',
-  text:'Something in the portal not working? Tell Dex (🤖 → Dex, or “Dex, …” in any chat). He checks the error log and the code, explains the cause and prepares the fix. A code fix goes live only after the COO or the CEO approves it in 🛠 Debugging Reports — then Dex confirms when it is live. Every morning he posts a Daily Debug Report there. And the assistants now pick up open requests on their own every hour, even when nobody messages them.',
+  text:'Something in the portal not working? Tell Dex (🤖 → Dex, or “Dex, …” in any chat). He checks the error log and the code, explains the cause and prepares the fix. A code fix goes live only after the COO or the CEO approves it in 🛠 Debugging Reports — then Dex confirms when it is live. Problems in the database or the server code he doesn’t touch: he writes a complete handoff the COO can copy straight to a developer. Every morning he posts a Daily Debug Report there. And the assistants now pick up open requests on their own every hour, even when nobody messages them.',
   steps:['🤖 → Dex → describe what is not working (page, what you clicked)', 'Dex finds the cause and prepares a fix', 'COO/CEO: tap ✅ Approve in 🛠 Debugging Reports'], audience:{groups:['all']}});
+
+/* ---------- developer handoffs (database / server problems Dex must not change himself): Copy for Claude / Download ---------- */
+let HANDOFFS = [];
+COLL.handoffs = {get:()=>HANDOFFS, set:v=>HANDOFFS=v, aud:x=>x.aud||null};
+function dexHoText(id){ const h = HANDOFFS.find(x=>x.id===id); return h ? String(h.doc||'') : ''; }
+async function dexHoCopy(id){ const t = dexHoText(id); if(!t) return toast('This handoff is not loaded yet — refresh in a moment');
+  try{ await navigator.clipboard.writeText(t); toast('📋 Copied — paste it into Claude'); }catch(e){ const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); toast('📋 Copied — paste it into Claude'); }catch(x){ toast('Could not copy — use Download'); } ta.remove(); } }
+function dexHoDownload(id){ const t = dexHoText(id); if(!t) return toast('This handoff is not loaded yet — refresh in a moment'); const h = HANDOFFS.find(x=>x.id===id);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], {type:'text/markdown'})); a.download = `Ops Suite handoff ${h.no} - ${String(h.title||'').replace(/[^A-Za-z0-9 _.-]+/g, '').slice(0, 60)}.md`; document.body.appendChild(a); a.click(); a.remove(); }
+{ const _mt = msgText; msgText = function(m){ let h = _mt.apply(this, arguments);
+    if(m?.handoff && m.by==='asst:debug' && HANDOFFS.some(x=>x.id===m.handoff))
+      h += `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn primary" onclick="event.stopPropagation();dexHoCopy('${esc(m.handoff)}')">📋 Copy for Claude</button><button class="btn" onclick="event.stopPropagation();dexHoDownload('${esc(m.handoff)}')">⬇ Download (.md)</button></div>`;
+    return h; }; }
 
 /* <<< OCT24 MODULES <<< */
 </script>

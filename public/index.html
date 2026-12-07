@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-07 · 22';
+const BUILD_ID = '2026-12-08 · 24';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54333,6 +54333,203 @@ function gmView(id){ const e = EMAILS.find(x=>x.id===id); if(!e) return;
   title:'Assistants can send email from your own Gmail (after your “sige”)',
   text:'PMs, HR, Finance, the COO and the CEO can connect their Gmail once (🤖 → ✉️ Connect your Gmail — permission to send only; the assistant cannot read your inbox). Then just tell your assistant who to email and what to say — to staff, clients, applicants or any address. It shows you the full email first (from, to, subject, text) and sends it from your Gmail only when you reply “sige”. Say when it should go out (“bukas 9am”) and it is scheduled — the server sends it at that time even if you are offline, and you can cancel it before then. Every email is listed in AI Commands → ✉️ Sent emails.',
   steps:['Tap 🤖 → “✉️ Connect your Gmail” and allow “Send email on your behalf”', 'Tell your assistant: “email mo si … na …” — add a time to schedule it (“bukas 9am”)', 'Check the draft and reply “sige”'], audience:{groups:['all']}});
+
+/* ===== t79_marcusfix.js — build 23: Marcus no longer gives up on slower AI models =====
+   ROOT CAUSE (Dec 7 2026): Marcus waited only 20 seconds for the AI to start writing (25 s for the voice check). With an
+   OpenAI "reasoning" model such as gpt-5, the model thinks first and often starts writing after 20–40 seconds — longer
+   with a client's full voice pack — so some drafts came back as “The AI service didn't start answering in time” and
+   others did not (inconsistent), and the ones that did finish felt slow.
+   Now: Marcus (Studio, Chat with Marcus and the voice check) waits up to 60 s for the first words and 2 minutes in total;
+   after 12 s the bubble says it is still thinking; and if it still times out, the message says how to make it faster
+   (a faster model in Administration → Finance & Cora). Nothing else about Marcus's voice rules changes. */
+const MXF = {first:60000, total:120000};
+const mxfIsMarcus = () => CURRENT==='marcus' || (typeof MARCUS!=='undefined' && MARCUS.busy) || (typeof MXS!=='undefined' && MXS.busy);
+{ const _sx = aiStreamX; aiStreamX = async function(system, prompt, onText, lim){
+    if(!mxfIsMarcus()) return _sx.apply(this, arguments);
+    const L = {first:Math.max(lim?.first||0, MXF.first), total:Math.max(lim?.total||0, MXF.total)};
+    const t0 = Date.now(); const tick = setInterval(()=>{ const s = Math.round((Date.now()-t0)/1000);
+      document.querySelectorAll('.mxf-wait').forEach(x=>x.remove());
+      if(s >= 12) document.querySelectorAll('#mxBody .spinner, .vs-busy .spinner, .mx-busy .spinner').forEach(sp=>{ const h = document.createElement('span'); h.className = 'mxf-wait hint'; h.style.marginLeft = '6px';
+        h.textContent = `still thinking… ${s}s (some AI models think before they write)`; sp.parentElement?.appendChild(h); }); }, 1000);
+    try{
+      let r = MXF.agent!==false && BACKEND?.mode==='live' ? await mxfWrite(system, prompt, onText, L) : null;
+      if(!r) r = await _sx.call(this, system, prompt, onText, L);
+      if(r && r.err && /didn’t start answering|took too long/i.test(r.note||''))
+        r.note = (r.note||'').replace(/\.?$/, '.') + ' Tap Retry. If this keeps happening, a company head can choose a faster AI model in Administration → Finance & Cora (e.g. gpt-4.1).';
+      return r;
+    } finally { clearInterval(tick); document.querySelectorAll('.mxf-wait').forEach(x=>x.remove()); }
+  }; }
+
+/* the faster path: the cc-agent server writes with the SAME model but a LOW thinking effort (the assistants keep MEDIUM).
+   Falls back to the usual path (cc-admin) when the server is older, the provider is Gemini, or the call fails before any text. */
+async function mxfWrite(system, prompt, onText, L){
+  const ctrl = new AbortController(); let got = false; const tF = setTimeout(()=>{ if(!got) ctrl.abort('first'); }, L.first); const tA = setTimeout(()=>ctrl.abort('total'), L.total); let t = '';
+  try{
+    const {data} = await BACKEND.sb.auth.getSession(); const token = data?.session?.access_token; if(!token) return null;
+    const r = await fetch(String(CC_CONFIG.SUPABASE_URL).replace(/\/$/,'')+'/functions/v1/cc-agent', {method:'POST', signal:ctrl.signal,
+      headers:{'Content-Type':'application/json', apikey:CC_CONFIG.SUPABASE_ANON_KEY, Authorization:'Bearer '+token}, body:JSON.stringify({action:'write', system, prompt})});
+    if(!/text\/plain/.test(r.headers.get('content-type')||'')){ const d = await r.json().catch(()=>({})); if(/Unknown action/i.test(d.error||'')) MXF.agent = false; return null; }
+    const rd = r.body.getReader(); const dec = new TextDecoder();
+    for(;;){ const {done, value} = await rd.read(); if(done) break; got = true; t += dec.decode(value, {stream:true}); const shown = t.replace(/\n*\[\[CC_ERR[\s\S]*$/, ''); if(shown) onText?.(shown); }
+    const m = t.match(/\n*\[\[CC_ERROR:([\s\S]*?)\]\]\s*$/);
+    if(m){ const part = t.slice(0, m.index); return part.trim() ? {text:null, err:true, partial:part, note:'The answer was cut off ('+m[1].trim()+') — tap Retry.'} : null; }
+    return t.trim() ? {text:t} : null;
+  }catch(e){ return t.trim() ? {text:null, err:true, partial:t, note:'The answer was cut off — tap Retry.'} : null; }
+  finally{ clearTimeout(tF); clearTimeout(tA); }
+}
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'marcus-wait', build:'2026-12-07 · 23', type:'fix', modules:['t79_marcusfix'],
+  title:'Ask Marcus: faster drafts, no more “didn’t start answering in time”',
+  text:'Marcus now writes through the assistants server with the same AI model but a LOW “thinking” setting (the assistants keep medium), so drafts start sooner, and he waits up to a minute instead of failing at 20 seconds. While it waits, the bubble shows that it is still thinking. If it still times out, tap Retry.',
+  audience:{groups:['all']}});
+
+/* ===== t80_aifloat.js — build 24: Messenger-style floating chats with the AI Assistants, on every page =====
+   • A 🤖 bubble (bottom-right, above “Ask Cora”) lists your AI Assistants and their threads, with unread counts.
+   • Picking an assistant — from the bubble, the 🤖 top-bar button or “＋ Ask an AI assistant” — opens a FLOATING chat window;
+     you stay on the page you were working on. Up to 3 windows sit side by side (1 on phones).
+   • Each window: minimize (header only), maximize (larger), open in Messages, close. Windows stay open while you move between
+     pages (and come back after a reload on this device).
+   • Same conversation as the AI Assistant Inbox — the floating window reads and writes the same thread, so messages, typing
+     (“Cora is checking the reports…”), unread counts and the server agent all work exactly as in Messages.
+   Clients and applicants do not get it (same rule as the assistants). */
+const FLT = {open:[], min:new Set(), max:null, list:false, sig:{}, drafts:{}};
+const fltKey = () => 'ccFloat:' + (typeof PERSON!=='undefined' ? PERSON : '');
+function fltSave(){ try{ localStorage.setItem(fltKey(), JSON.stringify({open:FLT.open, min:[...FLT.min], max:FLT.max})); }catch(e){} }
+function fltLoad(){ try{ const s = JSON.parse(localStorage.getItem(fltKey())||'null'); if(s){ FLT.open = (s.open||[]).filter(id=>CHATS.some(c=>c.id===id && fltMine(c))).slice(-3); FLT.min = new Set((s.min||[]).filter(id=>FLT.open.includes(id))); FLT.max = FLT.open.includes(s.max) ? s.max : null; } }catch(e){} }
+const fltCan = () => { try{ return typeof conCan==='function' ? conCan() : !!PEOPLE[PERSON]; }catch(e){ return false; } };
+const fltMine = c => !!(c && c.ai && (c.members||[]).includes(PERSON));
+const fltMax = () => window.innerWidth < 640 ? 1 : window.innerWidth < 1000 ? 1 : window.innerWidth < 1340 ? 2 : 3;
+function fltTitle(c){ const a = c.agent || ''; let n = (typeof aicAgentName==='function' ? aicAgentName(a.replace(/^asst:/, '')) : '') || pname(a) || 'AI Assistant';
+  const other = (c.members||[]).find(k=>k!==PERSON); if(other && c.owner===PERSON) n += ' · ' + first(other); return n; }
+const fltAva = (c, s=30) => { try{ return av(P(c.agent)).replace('class="avatar', `style="width:${s}px;height:${s}px;flex:0 0 ${s}px" class="avatar`); }catch(e){ return ''; } };
+function fltChats(){ return CHATS.filter(fltMine).sort((a,b)=>String(fltLast(b)?.at||b.at||'').localeCompare(String(fltLast(a)?.at||a.at||''))); }
+const fltLast = c => { const M = MESSAGES.filter(m=>m.chat===c.id); return M[M.length-1]; };
+const fltUnread = () => CHATS.filter(fltMine).reduce((n,c)=>n + (unreadIn(c.id)||0), 0);
+
+(function(){ const st = document.createElement('style'); st.textContent = `
+#fltDock{position:fixed;right:150px;bottom:0;z-index:64;display:flex;align-items:flex-end;gap:12px;pointer-events:none;flex-direction:row-reverse}
+#fltDock>*{pointer-events:auto}
+.flt-launch{position:fixed;right:22px;bottom:86px;z-index:65;width:52px;height:52px;border-radius:50%;border:0;cursor:pointer;background:linear-gradient(135deg,#1d1a14,#3b2f1c);color:#F8D57E;font-size:24px;box-shadow:0 8px 24px rgba(0,0,0,.22);display:flex;align-items:center;justify-content:center;transition:transform .15s}
+.flt-launch:hover{transform:translateY(-2px)} .flt-launch .flt-dot{position:absolute;top:-2px;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#E5484D;color:#fff;font:700 11px/20px system-ui;text-align:center;border:2px solid var(--bg,#fff)}
+body.view-chat .flt-launch{bottom:160px}
+.flt-list{position:fixed;right:22px;bottom:148px;z-index:66;width:320px;max-height:min(70vh,520px);overflow:auto;background:var(--surface,#fff);color:var(--ink,#222);border:1px solid var(--line,#e6e1d8);border-radius:16px;box-shadow:0 16px 40px rgba(0,0,0,.18)}
+body.view-chat .flt-list{bottom:222px}
+.flt-list h4{margin:0;padding:12px 14px 6px;font-size:13px} .flt-row{display:flex;gap:10px;align-items:center;padding:9px 14px;cursor:pointer;border-top:1px solid var(--line,#eee)} .flt-row:hover{background:var(--soft,#f6f3ee)}
+.flt-row .t{flex:1;min-width:0} .flt-row b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .flt-row small{display:block;color:var(--muted,#888);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flt-row .n{background:#E5484D;color:#fff;border-radius:10px;font:700 11px/18px system-ui;padding:0 6px}
+.flt-win{width:340px;height:460px;display:flex;flex-direction:column;background:var(--surface,#fff);color:var(--ink,#222);border:1px solid var(--line,#e6e1d8);border-bottom:0;border-radius:14px 14px 0 0;box-shadow:0 10px 34px rgba(0,0,0,.2);overflow:hidden}
+.flt-win.min{height:auto} .flt-win.min .flt-body,.flt-win.min .flt-foot{display:none}
+.flt-win.max{width:min(720px,calc(100vw - 420px));height:min(82vh,760px)}
+.flt-head{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 10px;background:linear-gradient(135deg,#1d1a14,#3b2f1c);color:#F8D57E;cursor:pointer;user-select:none}
+.flt-head .nm{flex:1;min-width:0} .flt-head b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff} .flt-head small{display:block;font-size:11px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flt-head button{background:none;border:0;color:#F8D57E;font-size:15px;width:28px;height:28px;border-radius:8px;cursor:pointer} .flt-head button:hover{background:rgba(255,255,255,.12)}
+.flt-head .n{background:#E5484D;color:#fff;border-radius:10px;font:700 11px/18px system-ui;padding:0 6px}
+.flt-body{flex:1;overflow-y:auto;padding:10px 10px 4px;background:var(--bg,#faf7f2)}
+.flt-m{display:flex;gap:6px;margin:0 0 8px;align-items:flex-end} .flt-m.mine{justify-content:flex-end}
+.flt-m .bb{max-width:82%;padding:8px 11px;border-radius:14px;background:var(--surface,#fff);border:1px solid var(--line,#eee);font-size:13px;line-height:1.45;word-wrap:break-word;overflow-wrap:anywhere}
+.flt-m.mine .bb{background:#F8E7BE;border-color:#efd9a6;color:#1A1206}
+.flt-m .tm{font-size:10.5px;color:var(--muted,#999);margin-top:2px} .flt-day{text-align:center;font-size:11px;color:var(--muted,#999);margin:6px 0}
+.flt-ty{font-size:11.5px;color:var(--muted,#888);padding:2px 12px 6px;min-height:18px;font-style:italic}
+.flt-foot{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line,#eee);background:var(--surface,#fff)}
+.flt-foot textarea{flex:1;resize:none;border:1px solid var(--line,#ddd);border-radius:12px;padding:8px 10px;font:inherit;font-size:13px;max-height:110px;min-height:38px;background:var(--bg,#fff);color:inherit}
+.flt-foot button{border:0;border-radius:12px;padding:0 14px;background:linear-gradient(135deg,#F2B440,#E08A1E);color:#1A1206;font-weight:700;cursor:pointer}
+@media (max-width:640px){ #fltDock{right:0;left:0;justify-content:center} body.flt-full .flt-launch, body.flt-full .cora-fab{display:none!important} .flt-win,.flt-win.max{width:100vw;height:calc(100vh - 70px);border-radius:14px 14px 0 0} .flt-win.min{height:auto}
+  .flt-list{right:8px;left:8px;width:auto} }
+@media print{ #fltDock,.flt-launch,.flt-list{display:none!important} }
+body.client-mode .flt-launch, body.client-mode #fltDock{display:none!important}`; document.head.appendChild(st); })();
+
+/* ---------- launcher + list ---------- */
+function fltLaunchDraw(){
+  let b = document.getElementById('fltLaunch');
+  if(!fltCan() || typeof SYNC==='undefined' || !SYNC.ready){ b?.remove(); document.getElementById('fltList')?.remove(); document.getElementById('fltDock')?.remove(); return; }
+  if(!b){ b = document.createElement('button'); b.id = 'fltLaunch'; b.className = 'flt-launch'; b.title = 'AI Assistants — chat without leaving this page'; b.onclick = fltToggleList; document.body.appendChild(b); }
+  const n = fltUnread(); const h = `🤖${n ? `<span class="flt-dot">${n>99?'99+':n}</span>` : ''}`; if(b.innerHTML !== h) b.innerHTML = h;
+}
+function fltToggleList(){ FLT.list = !FLT.list; fltListDraw(); }
+function fltListDraw(){
+  let L = document.getElementById('fltList'); if(!FLT.list){ L?.remove(); return; }
+  if(!L){ L = document.createElement('div'); L.id = 'fltList'; L.className = 'flt-list'; document.body.appendChild(L); }
+  const A = (typeof conAgents==='function' ? conAgents() : []);
+  const have = new Set(); const rows = [];
+  A.forEach(a=>{ let id = null; try{ id = a.jose && PERSON!==cooKey() ? aiChatIdFor(JOSE_KEY, PERSON) : aiChatIdFor('asst:' + a.id, PERSON); }catch(e){}
+    const c = CHATS.find(x=>x.id===id); if(c) have.add(c.id); const last = c && fltLast(c); const n = c ? unreadIn(c.id) : 0;
+    rows.push(`<div class="flt-row" onclick="fltPick('${esc(a.id)}')">${c ? fltAva(c, 34) : av(P('asst:' + a.id))}<div class="t"><b>${esc(a.name)}</b><small>${esc(last ? (last.by===PERSON?'You: ':'') + String(last.text||'').replace(/\s+/g,' ').slice(0,70) : a.what)}</small></div>${n?`<span class="n">${n}</span>`:''}</div>`); });
+  const more = fltChats().filter(c=>!have.has(c.id)).slice(0, 25).map(c=>{ const last = fltLast(c); const n = unreadIn(c.id);
+    return `<div class="flt-row" onclick="fltOpen('${esc(c.id)}')">${fltAva(c, 34)}<div class="t"><b>${esc(fltTitle(c))}</b><small>${esc(last ? (last.by===PERSON?'You: ':'') + String(last.text||'').replace(/\s+/g,' ').slice(0,70) : '')}</small></div>${n?`<span class="n">${n}</span>`:''}</div>`; });
+  L.innerHTML = `<h4>🤖 Your AI Assistants</h4>${rows.join('')}${more.length ? `<h4 style="padding-top:12px">Other assistant threads</h4>${more.join('')}` : ''}
+    <div class="hint" style="padding:10px 14px">Chats open here — you stay on this page. Same conversations as Messages → AI Assistant Inbox.</div>`;
+}
+function fltPick(agentId){ const a = (conAgents()||[]).find(x=>x.id===agentId); if(!a) return; const c = conThreadFor(a); recordChange(); FLT.list = false; fltListDraw(); fltOpen(c.id); }
+
+/* ---------- windows ---------- */
+function fltOpen(id){ const c = CHATS.find(x=>x.id===id); if(!fltMine(c)) return;
+  FLT.open = FLT.open.filter(x=>x!==id); FLT.open.push(id); while(FLT.open.length > fltMax()){ const drop = FLT.open.shift(); FLT.min.delete(drop); if(FLT.max===drop) FLT.max = null; }
+  FLT.min.delete(id); FLT.list = false; fltListDraw(); fltSave(); fltDraw(true); setTimeout(()=>document.querySelector(`.flt-win[data-id="${CSS.escape(id)}"] textarea`)?.focus(), 60); }
+function fltClose(id){ FLT.open = FLT.open.filter(x=>x!==id); FLT.min.delete(id); if(FLT.max===id) FLT.max = null; delete FLT.sig[id]; fltSave(); fltDraw(true); }
+function fltMin(id){ FLT.min.has(id) ? FLT.min.delete(id) : FLT.min.add(id); if(FLT.max===id) FLT.max = null; fltSave(); fltDraw(true); }
+function fltMaxT(id){ FLT.max = FLT.max===id ? null : id; FLT.min.delete(id); fltSave(); fltDraw(true); }
+function fltFull(id){ fltClose(id); CHAT_OPEN = id; go('chat'); try{ RENDER.chat(true); }catch(e){} }
+function fltMsgs(c){ const M = MESSAGES.filter(m=>m.chat===c.id && !m.sys).slice(-80); let prevDay = '';
+  if(!M.length) return `<div class="hint" style="text-align:center;margin-top:30px">Say hi to ${esc(fltTitle(c).split(' · ')[0])} 👋<br>Ask anything, or tell it what to do.</div>`;
+  return M.map(m=>{ const d = dstr(m.at); const sep = d!==prevDay ? `<div class="flt-day">${esc(d)}</div>` : ''; prevDay = d; const mine = m.by===PERSON;
+    let txt = ''; try{ txt = msgText(m); }catch(e){ txt = esc(m.text||''); }
+    return `${sep}<div class="flt-m ${mine?'mine':''}">${mine?'':`<span style="flex:0 0 24px">${av(P(m.by)).replace('class="avatar', 'style="width:24px;height:24px;font-size:10px" class="avatar')}</span>`}<div><div class="bb">${txt}${(m.files||[]).length?`<div class="hint">📎 ${(m.files||[]).length} file(s) — open in Messages</div>`:''}</div><div class="tm" style="text-align:${mine?'right':'left'}">${esc(new Date(m.at).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}))}</div></div></div>`; }).join(''); }
+function fltTy(id){ try{ return (typeof aicTyAgents==='function' && aicTyAgents(id).length) ? tyText(id) : ''; }catch(e){ return ''; } }
+function fltDraw(force){
+  let D = document.getElementById('fltDock');
+  FLT.open = FLT.open.filter(id=>fltMine(CHATS.find(c=>c.id===id)));
+  document.body.classList.toggle('flt-full', fltCan() && FLT.open.some(id=>!FLT.min.has(id)));
+  if(!fltCan() || !FLT.open.length){ D?.remove(); return; }
+  if(!D){ D = document.createElement('div'); D.id = 'fltDock'; document.body.appendChild(D); }
+  [...D.children].forEach(w=>{ if(!FLT.open.includes(w.dataset.id)) w.remove(); });
+  FLT.open.slice().reverse().forEach((id, i)=>{ const c = CHATS.find(x=>x.id===id); let w = D.querySelector(`.flt-win[data-id="${CSS.escape(id)}"]`);
+    const min = FLT.min.has(id), max = FLT.max===id, n = unreadIn(id), ty = fltTy(id), M = MESSAGES.filter(m=>m.chat===id);
+    const sig = [min, max, n, ty, M.length, M[M.length-1]?.id, M[M.length-1]?.text?.length].join('|');
+    if(!w){ w = document.createElement('div'); w.className = 'flt-win'; w.dataset.id = id;
+      w.innerHTML = `<div class="flt-head" onclick="if(event.target.closest('button'))return; fltMin('${esc(id)}')">${fltAva(c, 30)}<div class="nm"><b>${esc(fltTitle(c))}</b><small class="flt-sub"></small></div><span class="flt-n"></span>
+        <button title="Minimize" onclick="fltMin('${esc(id)}')">—</button><button class="flt-mx" title="Maximize" onclick="fltMaxT('${esc(id)}')">⤢</button><button title="Open in Messages" onclick="fltFull('${esc(id)}')">↗</button><button title="Close" onclick="fltClose('${esc(id)}')">✕</button></div>
+        <div class="flt-body"></div><div class="flt-ty"></div>
+        <div class="flt-foot"><textarea rows="1" placeholder="Message ${esc(fltTitle(c).split(' · ')[0])}…" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();fltSend('${esc(id)}')}" oninput="FLT.drafts['${esc(id)}']=this.value;this.style.height='auto';this.style.height=Math.min(this.scrollHeight,110)+'px'"></textarea><button onclick="fltSend('${esc(id)}')">Send</button></div>`;
+      const ta = w.querySelector('textarea'); ta.value = FLT.drafts[id] || ''; force = true; }
+    D.appendChild(w);   // keeps the order: newest on the right
+    w.classList.toggle('min', min); w.classList.toggle('max', max); w.querySelector('.flt-mx').textContent = max ? '⤡' : '⤢'; w.querySelector('.flt-mx').title = max ? 'Restore' : 'Maximize';
+    w.querySelector('.flt-sub').textContent = ty || 'AI Assistant · online'; w.querySelector('.flt-n').innerHTML = min && n ? `<span class="n">${n}</span>` : '';
+    w.querySelector('.flt-ty').textContent = ty ? '✍️ ' + ty + '…' : '';
+    if(force || FLT.sig[id] !== sig){ FLT.sig[id] = sig; if(!min){ const b = w.querySelector('.flt-body'); const atEnd = b.scrollHeight - b.scrollTop - b.clientHeight < 60; b.innerHTML = fltMsgs(c); if(atEnd || force) b.scrollTop = b.scrollHeight; } }
+    if(!min && n && document.visibilityState==='visible') fltSeen(id);
+  });
+}
+function fltSeen(id){ const last = MESSAGES.filter(m=>m.chat===id).map(m=>m.at).sort().pop(); if(!last) return;
+  try{ if(typeof rcSeenUpTo==='function') return rcSeenUpTo(id, last); }catch(e){}
+  const p = myPrefs(); if((p.lastRead[id]||'') < last){ p.lastRead[id] = last; recordChange(); try{ buildNav(); }catch(e){} } }
+async function fltSend(id){
+  const w = document.querySelector(`.flt-win[data-id="${CSS.escape(id)}"]`); const ta = w?.querySelector('textarea'); const t = (ta?.value||'').trim(); if(!t) return;
+  const c = CHATS.find(x=>x.id===id); if(!fltMine(c)) return;
+  const m = {id:uid('M'), chat:id, by:PERSON, text:t, at:nowISO(), files:[]};
+  MESSAGES.push(m); myPrefs().lastRead[id] = m.at; ta.value = ''; ta.style.height = 'auto'; delete FLT.drafts[id];
+  recordChange(); fltDraw(true);
+  try{ if(CURRENT==='chat' && CHAT_OPEN===id) updateMessages(c); }catch(e){}
+  try{ aicScan(); }catch(e){}   // the assistants (server agent or the portal's own) pick it up exactly like a message sent in Messages
+}
+
+/* ---------- entry points: picking an assistant opens a floating chat instead of leaving the page ---------- */
+if(typeof conOpen1==='function'){ const _o1 = conOpen1; conOpen1 = function(id){ if(!fltCan()) return _o1.apply(this, arguments);
+    const a = conAgents().find(x=>x.id===id); if(!a) return; const c = conThreadFor(a); recordChange(); try{ closeModal(); }catch(e){} fltOpen(c.id); }; }
+
+/* ---------- keep it live: new messages, typing, unread — and survive page changes ---------- */
+let fltBooted = false;
+setInterval(()=>{ try{
+  if(!fltBooted && typeof SYNC!=='undefined' && SYNC.ready && PEOPLE[PERSON]){ fltBooted = true; fltLoad(); }
+  fltLaunchDraw(); fltDraw(false); if(FLT.list && Math.random() < 0.25) fltListDraw();
+}catch(e){} }, 700);
+document.addEventListener('click', e=>{ if(FLT.list && !e.target.closest('#fltList') && !e.target.closest('#fltLaunch')){ FLT.list = false; fltListDraw(); } });
+window.addEventListener('resize', ()=>{ while(FLT.open.length > fltMax()) FLT.open.shift(); fltDraw(true); });
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); FLT.open = []; FLT.min = new Set(); FLT.max = null; FLT.sig = {}; fltBooted = false; document.getElementById('fltDock')?.remove(); return r; }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-float', build:'2026-12-08 · 24', type:'feature', modules:['t80_aifloat'],
+  title:'Chat with your AI Assistants from any page — floating chat windows',
+  text:'Tap the 🤖 bubble at the bottom-right (or the 🤖 in the top bar) and pick an assistant: the chat opens in a small floating window, Messenger-style, and you stay on the page you were working on. Minimize it, make it bigger, or close it; it stays open while you move between pages. It is the same conversation as Messages → AI Assistant Inbox, with typing indicators and unread counts.',
+  steps:['Tap 🤖 at the bottom-right', 'Pick Cora, your PM’s assistant or Jose', 'Keep working — the chat floats on top'], audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

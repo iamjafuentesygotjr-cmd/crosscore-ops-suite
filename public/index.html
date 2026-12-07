@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-08 · 29';
+const BUILD_ID = '2026-12-08 · 30';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54398,7 +54398,7 @@ function fltSave(){ try{ localStorage.setItem(fltKey(), JSON.stringify({open:FLT
 function fltLoad(){ try{ const s = JSON.parse(localStorage.getItem(fltKey())||'null'); if(s){ FLT.open = (s.open||[]).filter(id=>CHATS.some(c=>c.id===id && fltMine(c))).slice(-3); FLT.min = new Set((s.min||[]).filter(id=>FLT.open.includes(id))); FLT.max = FLT.open.includes(s.max) ? s.max : null; } }catch(e){} }
 const fltCan = () => { try{ return typeof conCan==='function' ? conCan() : !!PEOPLE[PERSON]; }catch(e){ return false; } };
 const fltMine = c => !!(c && c.ai && (c.members||[]).includes(PERSON));
-const fltMax = () => window.innerWidth < 640 ? 1 : window.innerWidth < 1000 ? 1 : window.innerWidth < 1340 ? 2 : 3;
+let fltMax = () => window.innerWidth < 640 ? 1 : window.innerWidth < 1000 ? 1 : window.innerWidth < 1340 ? 2 : 3;
 function fltTitle(c){ const a = c.agent || ''; let n = (typeof aicAgentName==='function' ? aicAgentName(a.replace(/^asst:/, '')) : '') || pname(a) || 'AI Assistant';
   const other = (c.members||[]).find(k=>k!==PERSON); if(other && c.owner===PERSON) n += ' · ' + first(other); return n; }
 const fltAva = (c, s=30) => { try{ return av(P(c.agent)).replace('class="avatar', `style="width:${s}px;height:${s}px;flex:0 0 ${s}px" class="avatar`); }catch(e){ return ''; } };
@@ -54485,13 +54485,13 @@ function fltDraw(force){
   FLT.open.slice().reverse().forEach((id, i)=>{ const c = CHATS.find(x=>x.id===id); let w = D.querySelector(`.flt-win[data-id="${CSS.escape(id)}"]`);
     const min = FLT.min.has(id), max = FLT.max===id, n = unreadIn(id), ty = fltTy(id), M = MESSAGES.filter(m=>m.chat===id);
     const sig = [min, max, n, ty, M.length, M[M.length-1]?.id, M[M.length-1]?.text?.length].join('|');
-    if(!w){ w = document.createElement('div'); w.className = 'flt-win'; w.dataset.id = id;
+    if(!w){ w = document.createElement('div'); w.className = 'flt-win flt-new'; w.dataset.id = id; setTimeout(()=>w.classList.remove('flt-new'), 400);
       w.innerHTML = `<div class="flt-head" onclick="if(event.target.closest('button'))return; fltMin('${esc(id)}')">${fltAva(c, 30)}<div class="nm"><b>${esc(fltTitle(c))}</b><small class="flt-sub"></small></div><span class="flt-n"></span>
         <button title="Minimize" onclick="fltMin('${esc(id)}')">—</button><button class="flt-mx" title="Maximize" onclick="fltMaxT('${esc(id)}')">⤢</button><button title="Open in Messages" onclick="fltFull('${esc(id)}')">↗</button><button title="Close" onclick="fltClose('${esc(id)}')">✕</button></div>
         <div class="flt-body"></div><div class="flt-ty"></div>
         <div class="flt-foot"><textarea rows="1" placeholder="Message ${esc(fltTitle(c).split(' · ')[0])}…" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();fltSend('${esc(id)}')}" oninput="FLT.drafts['${esc(id)}']=this.value;this.style.height='auto';this.style.height=Math.min(this.scrollHeight,110)+'px'"></textarea><button onclick="fltSend('${esc(id)}')">Send</button></div>`;
       const ta = w.querySelector('textarea'); ta.value = FLT.drafts[id] || ''; force = true; }
-    D.appendChild(w);   // keeps the order: newest on the right
+    if(D.children[i] !== w) D.insertBefore(w, D.children[i] || null);   // keeps the order (newest on the right) without re-inserting windows that are already in place
     w.classList.toggle('min', min); w.classList.toggle('max', max); w.querySelector('.flt-mx').textContent = max ? '⤡' : '⤢'; w.querySelector('.flt-mx').title = max ? 'Restore' : 'Maximize';
     w.querySelector('.flt-sub').textContent = ty || ((typeof assistant==='function' && assistant(c.agent)?.role) || 'AI Assistant') + ' · online'; w.querySelector('.flt-n').innerHTML = min && n ? `<span class="n">${n}</span>` : '';
     w.querySelector('.flt-ty').textContent = ty ? '✍️ ' + ty + '…' : '';
@@ -54881,6 +54881,202 @@ function asstPhotoRemove(k){ if(!asstCanPhoto()) return; let r = asstPhotoRec(k)
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-photos', build:'2026-12-08 · 29', type:'feature', modules:['t84_photos'],
   title:'New faces for the assistants', text:'Meet the faces of Cora, Nora, Lia, Mara, Ella, Jose and Dex — tap a face in a chat window to see their profile. The COO and the CEO can change any portrait: 🤖 → 🖼 Assistant photos → Upload.',
   audience:{groups:['all']}});
+
+/* ===== t85_aiux.js — build 30: the AI team bubbles, laid out like a real dock, on every device =====
+   • RIGHT COLUMN (bottom-right): “Ask Cora” and, above it, the AI TEAM bubble — a mini collage of the assistants' faces (no robot emoji).
+   • PANELS open to the LEFT of that column, side by side, never on top of each other: the Cora panel, the AI Team list and the chat
+     windows each take their own slot. How many fit is worked out from the real screen width (minus the side menu), so laptops,
+     big monitors and browser zoom all work. When there isn't room for two (phones, small tablets, narrow windows), opening one
+     tucks the other away — the conversation is kept and comes back.
+   • Phones: panels become full-screen sheets that follow the keyboard (visualViewport) and the notch / home bar (safe areas).
+   • Any assistant's face, anywhere (messages, lists, chat windows, inboxes), opens their PROFILE: portrait, designation, team,
+     who they are, personality and style, responsibilities, expertise and how they can help. */
+const AX = {mode:'wide', cap:3, coraOpen:false, lastSig:'', winW:340};
+const AX_GAP = 14;
+
+/* ---------- who they are (profiles) ---------- */
+const AX_PROFILES = {
+  cora:{designation:'General Assistant', team:'Company-wide · all teams', intro:'Cora knows Cross Core inside out — the company, every client and their SOPs, the portal and how things get done. She is the first person to ask when you are not sure who to ask.',
+    personality:'Warm, patient and upbeat. Never makes you feel silly for asking.', style:'Clear, friendly Taglish or English (she follows yours), step by step, with the link to the exact page.',
+    duties:['Answers questions about clients, SOPs, tone of voice and processes', 'Shows you where things are in the portal and how to use them', 'Brings in the right person or assistant when something needs a human'],
+    expertise:['Client knowledge and SOPs', 'Portal how-tos', 'Company processes'], help:['“What is Ziba’s tone of voice?”', '“How do I submit content for approval?”', '“Saan ko makikita yung reports ko?”']},
+  nora:{designation:'HR Assistant', team:'Human Resources', intro:'Nora takes care of the people side: leave, pay and payslips, documents, benefits and attendance — quickly, kindly and confidentially.',
+    personality:'Caring, discreet and precise. Treats personal matters with respect.', style:'Gentle and exact; explains the rule, your numbers and the next step. Keeps private things private.',
+    duties:['Leave and time-off questions and requests', 'Payslips, pay dates and deductions (for you)', 'COE, contracts and HR documents', 'Attendance corrections and HR policies'],
+    expertise:['Leave and attendance', 'Payroll questions', 'HR documents and policies'], help:['“Ilan pa leave ko?”', '“Nakalimutan ko mag time out kahapon”', '“Pa-request ng COE”']},
+  'pa-coo':{designation:'Executive Assistant to the COO', team:'Operations · Office of the COO', intro:'Jose runs operations alongside the COO: approvals, follow-ups, the daily operations check and anything that needs the COO’s attention.',
+    personality:'Calm, organised and decisive — gets things moving.', style:'Short, direct and action-first: what is done, what is waiting and who has it.',
+    duties:['Daily operations check and follow-ups', 'Approvals and escalations to the COO', 'Coordinating PMs, HR and the other assistants'],
+    expertise:['Operations', 'Follow-through', 'Executive coordination'], help:['“Ano status ng lahat ng clients?”', '“Follow up mo si Tricia sa report”', '“Set a meeting with the PMs bukas”']},
+  debug:{designation:'Debug Assistant', team:'Systems · Ops Suite', intro:'Dex keeps the Ops Suite healthy. He reads the error log and the code, finds what broke, and prepares the fix — it only goes live after the COO or the CEO approves it.',
+    personality:'Curious, methodical and honest about what he doesn’t know yet.', style:'Plain-language explanations: what is wrong, why, and what the fix changes.',
+    duties:['Investigates portal problems and errors', 'Prepares code fixes for approval', 'Posts the Daily Debug Report', 'Writes a developer handoff for bigger issues'],
+    expertise:['Troubleshooting', 'The portal’s code', 'Error logs'], help:['“Dex, di nag-loload yung leave page”', '“May errors ba ngayong araw?”']},
+  marcus:{designation:'Client Writing Assistant', team:'Content & Engagement', intro:'Marcus writes comments, replies and captions in each client’s own voice, following their SOP.',
+    personality:'Thoughtful and detail-minded about voice.', style:'Drafts first, then explains the choices.', duties:['Comments and replies in the client’s voice', 'Captions and rewrites'], expertise:['Client voice', 'LinkedIn engagement'], help:['Open Ask Marcus from the menu']},
+};
+function axProfileOf(k){ const a = assistant(k); if(!a) return null; let p = AX_PROFILES[a.id];
+  if(!p){ const pm = pmAssistants().find(x=>x.id===a.id); const who = pm ? pname(pm.pm) : 'the team'; const f = String(who).split(' ')[0];
+    p = {designation:`Operations Assistant to ${who}`, team:pm ? `${f}’s team` : 'Operations', intro:`${a.name} works with ${f} and ${f}’s team: clients, VAs, deliverables, deadlines, reports and follow-ups — so nothing slips.`,
+      personality:'Organised, proactive and on top of the details.', style:'Clear and to the point; always says what happens next.',
+      duties:[`Keeps track of ${f}’s clients, VAs and deadlines`, 'Follows up on reports, EODs and approvals', 'Creates and reassigns tasks, sets meetings'],
+      expertise:['Client delivery', 'Team status', 'Follow-ups'], help:[`“${a.name}, sino may overdue?”`, `“${a.name}, ilipat mo tasks ni … kay …”`]}; }
+  return {...p, name:a.name, role:a.role, id:a.id}; }
+
+/* ---------- styles ---------- */
+(function(){ const st = document.createElement('style'); st.id = 'axStyle'; st.textContent = `
+.flt-launch{width:auto!important;height:48px!important;padding:0 10px 0 6px!important;border-radius:99px!important;gap:0;display:flex!important;align-items:center;border:1px solid rgba(248,213,126,.45)!important;
+  background:linear-gradient(135deg,#1d1a14,#3b2f1c)!important;transition:right .25s ease,bottom .25s ease,transform .15s,opacity .2s!important}
+.flt-launch .ax-faces{display:flex;align-items:center}.flt-launch .ax-faces img{width:34px;height:34px;border-radius:50%;border:2px solid #2a2216;object-fit:cover;background:#F7F2EC}
+.flt-launch .ax-faces img+img{margin-left:-12px}.flt-launch .ax-lbl{color:#F8D57E;font:700 12.5px/1 system-ui;margin-left:8px;white-space:nowrap}
+.flt-launch .ax-more{margin-left:-10px;width:30px;height:30px;border-radius:50%;background:#3b2f1c;border:2px solid #2a2216;color:#F8D57E;font:700 11px/26px system-ui;text-align:center}
+#fltDock,.flt-list,#coraPanel{transition:right .25s ease,bottom .25s ease,opacity .2s}
+.flt-win.flt-new{animation:axIn .18s ease}.flt-list{animation:axIn .16s ease;bottom:22px}
+@keyframes axIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.flt-win,.flt-list,.ax-pf{animation:none!important}#fltDock,.flt-list,#coraPanel,.flt-launch{transition:none!important}}
+body.ax-single .flt-win,body.ax-single .flt-win.max{position:fixed;left:0;right:0;top:0;width:100vw!important;height:var(--ax-vh,100dvh)!important;border-radius:0;transform:translateY(var(--ax-vt,0))}
+body.ax-single .flt-win.min{display:none}
+body.ax-phone .flt-list{left:0!important;right:0!important;bottom:0!important;width:100vw!important;max-height:min(78vh,var(--ax-vh,100dvh))!important;border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+body.ax-phone #coraPanel.open{left:0!important;right:0!important;top:0!important;bottom:auto!important;width:100vw!important;height:var(--ax-vh,100dvh)!important;border-radius:0!important;max-height:none!important}
+body.ax-phone .flt-launch{height:44px!important}body.ax-phone .flt-launch .ax-lbl{display:none}body.ax-phone .flt-launch .ax-faces img{width:30px;height:30px}
+body.ax-phone.ax-sheet .flt-launch,body.ax-phone.ax-sheet .cora-fab{opacity:0;pointer-events:none}
+body.ax-phone .flt-win textarea{font-size:16px}
+.flt-head .avatar,.flt-head img,.flt-row img,img.ax-click{cursor:pointer}
+.ax-pf-bg{position:fixed;inset:0;z-index:95;background:rgba(20,14,6,.28);animation:axFade .15s ease}
+@keyframes axFade{from{opacity:0}to{opacity:1}}
+.ax-pf{position:fixed;z-index:96;width:min(640px,calc(100vw - 24px));max-height:min(86vh,760px);overflow:auto;background:var(--surface,#fff);color:var(--ink,#222);border-radius:20px;box-shadow:0 24px 70px rgba(20,14,6,.35);animation:axIn .18s ease;-webkit-overflow-scrolling:touch}
+.ax-pf .top{display:flex;gap:18px;padding:18px;align-items:flex-start;flex-wrap:wrap}.ax-pf .top img{width:210px;max-width:100%;border-radius:16px;box-shadow:0 8px 22px rgba(0,0,0,.14);background:#F7F2EC}
+.ax-pf .nm{font-size:24px;font-weight:800;line-height:1.1}.ax-pf .ds{color:#B5651D;font-weight:700;margin:4px 0 2px}.ax-pf .tm{font-size:12.5px;color:var(--muted,#888)}
+.ax-pf .intro{margin:10px 0 0;line-height:1.5}.ax-pf .sec{padding:0 18px 4px}.ax-pf h5{margin:12px 0 6px;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#888)}
+.ax-pf ul{margin:0;padding-left:18px;line-height:1.55;font-size:13.5px}.ax-pf .chips{display:flex;gap:6px;flex-wrap:wrap}.ax-pf .chips span{background:#FBF1E3;color:#7a4a14;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:600}
+.ax-pf .acts{display:flex;gap:8px;padding:16px 18px 18px;flex-wrap:wrap;position:sticky;bottom:0;background:var(--surface,#fff);border-top:1px solid var(--line,#eee)}
+.ax-pf .x{position:absolute;top:10px;right:12px;border:0;background:rgba(0,0,0,.06);width:34px;height:34px;border-radius:50%;font-size:16px;cursor:pointer}
+@media (max-width:640px){.ax-pf{left:0!important;right:0!important;bottom:0!important;top:auto!important;width:100vw;max-height:88vh;border-radius:20px 20px 0 0;padding-bottom:env(safe-area-inset-bottom)}.ax-pf .top img{width:140px}.ax-pf .top{flex-wrap:nowrap}}`;
+  document.head.appendChild(st); })();
+
+/* ---------- the AI TEAM bubble: a collage of faces ---------- */
+function axTeam(){ try{ return (typeof conAgents==='function' ? conAgents() : []).map(a=>assistant(a.id)).filter(Boolean); }catch(e){ return []; } }
+{ const _ld = fltLaunchDraw; fltLaunchDraw = function(){ const r = _ld.apply(this, arguments); const b = document.getElementById('fltLaunch'); if(!b) return r;
+    const T = axTeam(); const show = T.filter(a=>a.id!=='cora').slice(0, 3); const n = fltUnread();
+    const h = `<span class="ax-faces">${show.map(a=>`<img src="${faceURI(a.face)}" alt="" decoding="async">`).join('')}${T.length > show.length + 1 ? `<span class="ax-more">+${T.length - show.length - 1}</span>` : ''}</span><span class="ax-lbl">AI Team</span>${n ? `<span class="flt-dot">${n>99?'99+':n}</span>` : ''}`;
+    if(b.dataset.ax !== h || !b.querySelector('.ax-faces')){ b.dataset.ax = h; b.innerHTML = h; b.title = 'Your AI team — chat without leaving this page'; b.setAttribute('aria-label', `AI team: ${T.map(a=>a.name).join(', ')}${n ? ` — ${n} unread` : ''}`); }
+    return r; }; }
+
+/* ---------- layout: a right column of bubbles, panels in slots to the left ---------- */
+const axVis = n => { if(!n) return false; const s = getComputedStyle(n); if(s.display==='none' || s.visibility==='hidden' || +s.opacity===0) return false; const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+function axLeftReserve(vw, vh){ let x = 8; document.querySelectorAll('#xRail, .x-rail, #xSide, .sidebar, .rail, .nav-rail, #sidebar').forEach(n=>{ if(!axVis(n)) return; const r = n.getBoundingClientRect(); if(r.left < vw*0.3 && r.right > 0 && r.height > vh*0.6 && r.right < vw*0.5) x = Math.max(x, r.right + 8); }); return x; }   // the side menu stays usable
+/* most recent first: when everything doesn't fit, the oldest panel is tucked away (its conversation is kept) */
+AX.recent = {cora:0, list:0, win:0};
+function axLayout(depth=0){
+  try{
+    const vv = window.visualViewport; const vw = window.innerWidth, vh = vv ? vv.height : window.innerHeight;
+    const phone = vw < 641 || (vh < 500 && vw < 950); const sb = 'env(safe-area-inset-bottom)';
+    document.documentElement.style.setProperty('--ax-vh', vh + 'px'); document.documentElement.style.setProperty('--ax-vt', (vv ? vv.offsetTop : 0) + 'px');
+    const fab = document.getElementById('coraFab'), panel = document.getElementById('coraPanel'), L = document.getElementById('fltLaunch'), list = document.getElementById('fltList'), dock = document.getElementById('fltDock');
+    const coraOpen = !!(panel && panel.classList.contains('open') && axVis(panel)); AX.coraOpen = coraOpen;
+    const edge = phone ? 12 : 18; const fabVis = axVis(fab); const fr = fabVis ? fab.getBoundingClientRect() : null;
+    const fabRight = fr && (vw - fr.right) < 60;
+    const inChat = document.body.classList.contains('view-chat');
+    let bb = phone ? 12 : 18; if(fabRight) bb = (window.innerHeight - fr.top) + 10; else if(inChat) bb = phone ? 96 : 150;
+    if(L){ L.style.right = edge + 'px'; L.style.bottom = `calc(${bb}px + ${sb})`; }
+    const lw = L && axVis(L) ? L.getBoundingClientRect().width : 0; const colW = Math.max(fabRight ? fr.width : 0, lw, 48);
+    const right = edge + colW + AX_GAP; const left = axLeftReserve(vw, vh); const avail = vw - right - left;
+    document.body.classList.toggle('ax-phone', phone); document.body.classList.toggle('ax-single', phone);
+    const winW = Math.round(Math.max(300, Math.min(360, vw * 0.26))); AX.winW = winW;
+    const pw = Math.min(420, Math.max(300, avail));
+    const listW = 320; const listOpen = !!list && !!FLT.list;
+    const wins = FLT.open.filter(id=>!FLT.min.has(id)), mins = FLT.open.filter(id=>FLT.min.has(id));
+    if(!phone){
+      // does everything fit side by side? if not, tuck away the oldest (Cora's panel, the list, or the chat windows)
+      const need = (coraOpen ? pw + AX_GAP : 0) + (listOpen ? listW + AX_GAP : 0) + (wins.length + mins.length) * (winW + 12);
+      if(need > avail && depth < 4){
+        const cand = [];
+        if(coraOpen) cand.push(['cora', AX.recent.cora]); if(listOpen) cand.push(['list', AX.recent.list]); if(wins.length) cand.push(['win', AX.recent.win]);
+        if(cand.length > 1 || (cand.length === 1 && mins.length)){
+          cand.sort((x, y)=>x[1] - y[1]); const old = cand.length > 1 ? cand[0][0] : null;
+          if(old === 'cora'){ AX.quiet = true; try{ coraToggle(false); }finally{ AX.quiet = false; } AX.tucked = 'cora'; }
+          else if(old === 'list'){ FLT.list = false; list?.remove(); }
+          else if(old === 'win' || (!old && mins.length)){ wins.forEach(id=>{ FLT.min.add(id); (AX.autoMin = AX.autoMin || new Set()).add(id); }); if(!old) AX.hideMins = true; fltDraw(true); }
+          return axLayout(depth + 1);
+        }
+      }
+    }
+    // Cora's panel: first slot left of the column
+    if(panel){ if(phone){ ['right','bottom','left','top','width','height'].forEach(p=>panel.style[p] = ''); }
+      else { panel.style.right = right + 'px'; panel.style.bottom = `calc(${edge}px + ${sb})`; panel.style.width = pw + 'px'; panel.style.height = `min(620px, calc(${vh}px - ${edge*2 + 70}px))`; panel.style.left = 'auto'; panel.style.top = 'auto'; } }
+    let r2 = right + (coraOpen && !phone ? pw + AX_GAP : 0);
+    if(list && !phone){ list.style.right = r2 + 'px'; list.style.bottom = `calc(${edge}px + ${sb})`; list.style.left = 'auto'; list.style.width = listW + 'px'; list.style.maxHeight = `min(70vh, ${vh - 90}px)`; r2 += listW + AX_GAP; }
+    const free = vw - r2 - left; const cap = phone ? 1 : Math.floor((free + 12) / (winW + 12));
+    AX.cap = phone ? 1 : Math.max(1, Math.min(3, cap));
+    if(dock){
+      if(phone){ dock.style.right = '0'; dock.style.left = '0'; }
+      else { dock.style.right = r2 + 'px'; dock.style.left = 'auto'; }
+      const fits = phone || cap >= FLT.open.length;
+      dock.style.visibility = (!phone && cap < 1) ? 'hidden' : '';     // no room at all: the windows wait (kept) until there is
+      if(fits && !AX.hideMins && AX.autoMin?.size && !listOpen && !(coraOpen && cap < FLT.open.length)){ AX.autoMin.forEach(id=>FLT.min.delete(id)); AX.autoMin.clear(); fltDraw(true); }
+      if(!listOpen && !coraOpen) AX.hideMins = false;
+      dock.querySelectorAll('.flt-win:not(.max)').forEach(w=>{ w.style.width = phone ? '' : winW + 'px'; });
+      dock.querySelectorAll('.flt-win.max').forEach(w=>{ w.style.width = phone ? '' : Math.max(winW, Math.min(720, free - 8)) + 'px'; });
+      dock.querySelectorAll('.flt-win:not(.min)').forEach(w=>{ w.style.height = phone ? '' : `min(${w.classList.contains('max') ? 760 : 470}px, ${vh - 24}px)`; });
+      if(!phone) while(FLT.open.length > Math.max(1, cap) && FLT.open.length > 1){ const drop = FLT.open.shift(); FLT.min.delete(drop); }
+    }
+    document.body.classList.toggle('ax-sheet', phone && (coraOpen || listOpen || FLT.open.some(id=>!FLT.min.has(id))));
+  }catch(e){ console.warn('ax layout', e); }
+}
+fltMax = () => AX.cap || 1;
+/* one at a time when there isn't room: opening Cora tucks the chat windows away (kept), opening a chat closes Cora's panel */
+{ const _ct = coraToggle; coraToggle = function(force){ const r = _ct.apply(this, arguments); if(AX.quiet) return r; if(CORA.open){ AX.recent.cora = Date.now(); AX.tucked = null; }
+    try{ const open = !!CORA.open; if(open && (document.body.classList.contains('ax-single') || AX.cap < 1)){ FLT.list = false; fltListDraw(); FLT.open.forEach(id=>{ FLT.min.add(id); }); fltSave(); fltDraw(true); }
+      if(open && document.body.classList.contains('ax-phone')){ FLT.list = false; fltListDraw(); FLT.open.forEach(id=>FLT.min.add(id)); fltDraw(true); } }catch(e){}
+    axLayout(); setTimeout(axLayout, 60); return r; }; }
+{ const _fo = fltOpen; fltOpen = function(id){ AX.recent.win = Date.now(); try{ if(CORA.open && document.body.classList.contains('ax-phone')) coraToggle(false); }catch(e){}
+    const r = _fo.apply(this, arguments); axLayout(); return r; }; }
+{ const _ldr = fltListDraw; fltListDraw = function(){ const r = _ldr.apply(this, arguments); axLayout(); return r; }; }
+{ const _tl = fltToggleList; fltToggleList = function(){ if(!FLT.list) AX.recent.list = Date.now(); try{ if(!FLT.list && CORA.open && document.body.classList.contains('ax-phone')) coraToggle(false); }catch(e){} const r = _tl.apply(this, arguments); axLayout(); return r; }; }
+{ const _fd = fltDraw; fltDraw = function(){ const r = _fd.apply(this, arguments); const s = [FLT.open.join(), [...FLT.min].join(), FLT.max, !!FLT.list, CORA?.open].join('|'); if(s !== AX.lastSig){ AX.lastSig = s; axLayout(); } return r; }; }
+window.addEventListener('resize', ()=>{ axLayout(); fltDraw(true); }); window.visualViewport?.addEventListener('resize', axLayout); window.visualViewport?.addEventListener('scroll', axLayout);
+window.addEventListener('orientationchange', ()=>setTimeout(()=>{ axLayout(); fltDraw(true); }, 120));
+setInterval(axLayout, 1200); setTimeout(axLayout, 300);
+
+/* ---------- profiles: tap any assistant's face, anywhere ---------- */
+function axIdFromImg(img){ const src = img.getAttribute('src') || ''; if(!src) return null;
+  const ids = uniq(['cora', 'nora', 'debug', 'marcus', ...pmAssistants().map(a=>a.id)]);
+  for(const k of ids){ const a = assistant(k); if(a && faceURI(a.face) === src) return a.id; }
+  return null; }
+function axProfile(k){
+  const p = axProfileOf(k); if(!p) return; document.querySelectorAll('.ax-pf, .ax-pf-bg').forEach(n=>n.remove());
+  const img = typeof asstProfileImg==='function' ? asstProfileImg(p.id) : faceURI(assistant(p.id).face);
+  const bg = document.createElement('div'); bg.className = 'ax-pf-bg'; bg.onclick = axProfileClose;
+  const d = document.createElement('div'); d.className = 'ax-pf'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', `${p.name} — profile`);
+  d.innerHTML = `<button class="x" aria-label="Close" onclick="axProfileClose()">✕</button>
+    <div class="top"><img src="${img}" alt="${esc(p.name)}" decoding="async"><div style="flex:1;min-width:200px"><div class="nm">${esc(p.name)}</div><div class="ds">${esc(p.designation)}</div><div class="tm">${esc(p.team)} · ${esc(p.role||'AI assistant')} · AI</div>
+      <p class="intro">${esc(p.intro)}</p></div></div>
+    <div class="sec"><h5>Personality</h5><div style="font-size:13.5px;line-height:1.5">${esc(p.personality)}</div>
+      <h5>How ${esc(p.name)} communicates</h5><div style="font-size:13.5px;line-height:1.5">${esc(p.style)}</div>
+      <h5>Roles & responsibilities</h5><ul>${p.duties.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+      <h5>Expertise</h5><div class="chips">${p.expertise.map(x=>`<span>${esc(x)}</span>`).join('')}</div>
+      <h5>Try asking</h5><ul>${p.help.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
+    <div class="acts"><button class="btn primary" onclick="axProfileClose();fltPick('${esc(p.id)}')">💬 Message ${esc(p.name)}</button><button class="btn" onclick="axProfileClose()">Close</button></div>`;
+  document.body.appendChild(bg); document.body.appendChild(d);
+  // desktop: centre it in the free space, clear of the chat windows and panels on the right
+  if(window.innerWidth > 640){ const vw = window.innerWidth, vh = window.innerHeight; const left = axLeftReserve(vw, vh);
+    let rightUsed = 0; document.querySelectorAll('#fltDock .flt-win, #coraPanel.open, #fltList').forEach(n=>{ if(axVis(n)){ const r = n.getBoundingClientRect(); if(r.top < vh - 80) rightUsed = Math.max(rightUsed, vw - r.left + 12); } });
+    const w = Math.min(640, vw - 24); let freeL = left, freeR = vw - rightUsed; if(freeR - freeL < w){ freeL = 12; freeR = vw - 12; }
+    d.style.left = Math.max(12, Math.round(freeL + (freeR - freeL - w) / 2)) + 'px'; d.style.top = Math.max(12, Math.round((vh - Math.min(d.getBoundingClientRect().height, vh * 0.86)) / 2)) + 'px'; }
+  setTimeout(()=>d.querySelector('.acts .btn.primary')?.focus(), 30);
+}
+function axProfileClose(){ document.querySelectorAll('.ax-pf, .ax-pf-bg').forEach(n=>n.remove()); }
+document.addEventListener('keydown', e=>{ if(e.key==='Escape' && document.querySelector('.ax-pf')) axProfileClose(); });
+document.addEventListener('click', e=>{
+  const img = e.target.closest?.('img'); if(!img || img.closest('.ax-pf, #fltLaunch, #coraFab, .modal')) return;
+  const k = axIdFromImg(img); if(!k) return;
+  e.preventDefault(); e.stopPropagation(); axProfile(k); }, true);
+/* the earlier profile card (build 29) now opens this one */
+if(typeof asstProfile==='function') asstProfile = axProfile;
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-ux', build:'2026-12-08 · 30', type:'feature', modules:['t85_aiux'],
+  title:'Your AI team, nicely laid out on every screen', text:'The AI Team bubble now shows your assistants’ faces. Ask Cora and the AI Team sit together at the bottom-right and their panels open side by side, never on top of each other — on phones, tablets, laptops and big screens. Tap any assistant’s face anywhere to see their profile: who they are, their personality, what they handle and how they can help.',
+  steps:['Tap the AI Team faces (bottom-right)', 'Open Ask Cora at the same time — they sit side by side', 'Tap any assistant’s face to see their profile'], audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

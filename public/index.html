@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-08 · 30';
+const BUILD_ID = '2026-12-08 · 31';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54598,7 +54598,7 @@ function admOpen(k, id){ try{ (ADM_GO[k]||(()=>{}))(id); }catch(e){ console.warn
 /* ===== t82_dex.js — build 27: Dex, the Debug Assistant =====
    • Anyone can message Dex (🤖 picker / floating bubble / “Dex, …” in any chat) about a portal problem. He reads the error log and the code,
      explains the cause and prepares a code fix as a GitHub pull request.
-   • Fixes go live ONLY after the COO or the CEO taps Approve in “🛠 Debugging Reports” (or says “approve fix #N”). Dex then merges it,
+   • Fixes go live ONLY after JA (COO) or Yam taps Approve in “🛠 Debugging Reports” (or says “approve fix #N”). Dex then merges it,
      Vercel deploys, and Dex posts when it is live.
    • Every morning Dex posts the Daily Debug Report in that GC; every hour the assistants push forward open requests nobody touched.
    • The portal now records its own errors (per person, per day) so Dex can see what broke and where. */
@@ -54607,10 +54607,12 @@ FACE_URI.dex = svgURI(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 6
   <rect x="26" y="39" width="12" height="2.6" rx="1.3" fill="#0E7490"/><rect x="30.5" y="11" width="3" height="9" rx="1.5" fill="#E8F6FA"/><circle cx="32" cy="10" r="3.4" fill="#F2B440"/>
   <path d="M47 44l7 7-3 3-7-7" fill="#F2B440"/></svg>`);
 { const _as = assistant; assistant = function(id){ const k = String(id||'').replace(/^asst:/, '');
-    if(k==='debug') return {id:'debug', key:'asst:debug', name:'Dex', role:'Debug assistant', desc:'Portal problems, errors and bug fixes — code fixes go live only after the COO/CEO approves', face:'dex', color:'#0E7490'};
+    if(k==='debug') return {id:'debug', key:'asst:debug', name:'Dex', role:'Debug assistant', desc:'Portal problems, errors and bug fixes — code fixes go live only after JA or Yam approves', face:'dex', color:'#0E7490'};
     return _as.apply(this, arguments); }; }
 const dexCeo = () => Object.keys(PEOPLE).find(k=>PEOPLE[k]?.role==='ceo') || (PEOPLE.paul ? 'paul' : null);
-const dexBoss = (k=PERSON) => k===cooKey() || k===dexCeo();
+/* who approves code fixes and sits in 🛠 Debugging Reports: JA (COO) and Yam (build 31; Settings → debugApprovers) */
+const dexApprovers = () => { const s = S().debugApprovers; if(Array.isArray(s) && s.length) return s; return uniq([cooKey(), PEOPLE.yam ? 'yam' : Object.keys(PEOPLE).find(k=>/^yam/i.test(PEOPLE[k]?.name||''))]).filter(Boolean); };
+const dexBoss = (k=PERSON) => dexApprovers().includes(k);
 
 /* Dex is in everyone's assistant list */
 if(typeof conAgents==='function'){ const _ca = conAgents; conAgents = function(){ const L = _ca.apply(this, arguments);
@@ -54619,7 +54621,7 @@ if(typeof conAgents==='function'){ const _ca = conAgents; conAgents = function()
 
 /* ---------- the portal reports its own errors ---------- */
 let ERRLOG = [];
-COLL.errlog = {get:()=>ERRLOG, set:v=>ERRLOG=v, aud:x=>uniq([cooKey(), dexCeo(), x.by]).filter(Boolean)};
+COLL.errlog = {get:()=>ERRLOG, set:v=>ERRLOG=v, aud:x=>uniq([...dexApprovers(), x.by]).filter(Boolean)};
 const DEX_ERR = {n:0, seen:new Map(), t:null};
 const dexNoise = m => /ResizeObserver loop|Script error\.?$|chrome-extension:|moz-extension:|safari-extension:|Non-Error promise rejection captured|NetworkError when attempting|Failed to fetch|Load failed|AbortError|The user aborted|cancelled|NotAllowedError/i.test(m||'');
 function dexHash(s){ let h = 2166136261; for(let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h>>>0).toString(36); }
@@ -54639,7 +54641,7 @@ window.addEventListener('unhandledrejection', e=>{ const r = e.reason; dexRecord
 let CODEFIXES = [];
 COLL.codefixes = {get:()=>CODEFIXES, set:v=>CODEFIXES=v, aud:x=>x.aud||null};
 async function dexDecide(fix, approve){
-  if(!dexBoss()) return toast('Only the COO or the CEO can approve code fixes');
+  if(!dexBoss()) return toast('Only JA and Yam can approve code fixes');
   let note = '';
   if(!approve){ note = prompt('Why not? (optional — Dex will note it)') || ''; }
   else if(!confirm('Approve this fix? It will be merged and go live on the portal in about 1–2 minutes.')) return;
@@ -54662,13 +54664,13 @@ async function dexDecide(fix, approve){
           : off ? 'The server agent is OFF, so I can’t work yet. A company head can turn it on: Administration → Finance & Cora → “Use the server agent”.'
           : down ? 'I couldn’t reach the server agent just now (it may not be updated for me yet: the build 27 SQL + the new cc-agent code). I’ll try again automatically in a few minutes — or tell JA.'
           : 'I couldn’t start — please try again in a moment.';
-        MESSAGES.push({id, chat:c.id, by:'asst:debug', kind:'assistant', text:'Hi! I’m Dex, the Debug Assistant. I read the portal’s error log and code, find the cause and prepare a fix that goes live only after the COO/CEO approves it. ' + why, at:nowISO(), files:[]}); recordChange(); }); } }catch(e){}
+        MESSAGES.push({id, chat:c.id, by:'asst:debug', kind:'assistant', text:'Hi! I’m Dex, the Debug Assistant. I read the portal’s error log and code, find the cause and prepare a fix that goes live only after JA or Yam approves it. ' + why, at:nowISO(), files:[]}); recordChange(); }); } }catch(e){}
     return _sc.apply(this, arguments); }; }
 
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-dex', build:'2026-12-08 · 27', type:'feature', modules:['t82_dex'],
   title:'Meet Dex — the Debug Assistant (and assistants that keep working on their own)',
-  text:'Something in the portal not working? Tell Dex (🤖 → Dex, or “Dex, …” in any chat). He checks the error log and the code, explains the cause and prepares the fix. A code fix goes live only after the COO or the CEO approves it in 🛠 Debugging Reports — then Dex confirms when it is live. Problems in the database or the server code he doesn’t touch: he writes a complete handoff the COO can copy straight to a developer. Every morning he posts a Daily Debug Report there. And the assistants now pick up open requests on their own every hour, even when nobody messages them.',
-  steps:['🤖 → Dex → describe what is not working (page, what you clicked)', 'Dex finds the cause and prepares a fix', 'COO/CEO: tap ✅ Approve in 🛠 Debugging Reports'], audience:{groups:['all']}});
+  text:'Something in the portal not working? Tell Dex (🤖 → Dex, or “Dex, …” in any chat). He checks the error log and the code, explains the cause and prepares the fix. A code fix goes live only after JA or Yam approves it in 🛠 Debugging Reports — then Dex confirms when it is live. Problems in the database or the server code he doesn’t touch: he writes a complete handoff the COO can copy straight to a developer. Every morning he posts a Daily Debug Report there. And the assistants now pick up open requests on their own every hour, even when nobody messages them.',
+  steps:['🤖 → Dex → describe what is not working (page, what you clicked)', 'Dex finds the cause and prepares a fix', 'JA or Yam: tap ✅ Approve in 🛠 Debugging Reports'], audience:{groups:['all']}});
 
 /* ---------- developer handoffs (database / server problems Dex must not change himself): Copy for Claude / Download ---------- */
 let HANDOFFS = [];
@@ -54908,7 +54910,7 @@ const AX_PROFILES = {
     personality:'Calm, organised and decisive — gets things moving.', style:'Short, direct and action-first: what is done, what is waiting and who has it.',
     duties:['Daily operations check and follow-ups', 'Approvals and escalations to the COO', 'Coordinating PMs, HR and the other assistants'],
     expertise:['Operations', 'Follow-through', 'Executive coordination'], help:['“Ano status ng lahat ng clients?”', '“Follow up mo si Tricia sa report”', '“Set a meeting with the PMs bukas”']},
-  debug:{designation:'Debug Assistant', team:'Systems · Ops Suite', intro:'Dex keeps the Ops Suite healthy. He reads the error log and the code, finds what broke, and prepares the fix — it only goes live after the COO or the CEO approves it.',
+  debug:{designation:'Debug Assistant', team:'Systems · Ops Suite', intro:'Dex keeps the Ops Suite healthy. He reads the error log and the code, finds what broke, and prepares the fix — it only goes live after JA (COO) or Yam approves it.',
     personality:'Curious, methodical and honest about what he doesn’t know yet.', style:'Plain-language explanations: what is wrong, why, and what the fix changes.',
     duties:['Investigates portal problems and errors', 'Prepares code fixes for approval', 'Posts the Daily Debug Report', 'Writes a developer handoff for bigger issues'],
     expertise:['Troubleshooting', 'The portal’s code', 'Error logs'], help:['“Dex, di nag-loload yung leave page”', '“May errors ba ngayong araw?”']},
@@ -55077,6 +55079,22 @@ if(typeof asstProfile==='function') asstProfile = axProfile;
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-ux', build:'2026-12-08 · 30', type:'feature', modules:['t85_aiux'],
   title:'Your AI team, nicely laid out on every screen', text:'The AI Team bubble now shows your assistants’ faces. Ask Cora and the AI Team sit together at the bottom-right and their panels open side by side, never on top of each other — on phones, tablets, laptops and big screens. Tap any assistant’s face anywhere to see their profile: who they are, their personality, what they handle and how they can help.',
   steps:['Tap the AI Team faces (bottom-right)', 'Open Ask Cora at the same time — they sit side by side', 'Tap any assistant’s face to see their profile'], audience:{groups:['all']}});
+
+/* ===== t86_access.js — build 31: every AI assistant is visible and reachable for every staff member, in every portal =====
+   Before, a VA saw only Cora, their own PM's assistant, Jose and Dex. Now everyone (VA, PM, HR, Finance, Marketing, COO, CEO) sees the
+   whole team — Cora, Nora, Lia, Ella, Mara, Jose, Dex and any other PM assistant — in 🤖 AI Team, “Ask an AI assistant” and the inbox.
+   What each assistant can look up or change still follows the asker's own permissions (on the server). Clients and applicants: no change. */
+if(typeof conAgents==='function'){ const _ca = conAgents; conAgents = function(){ const L = _ca.apply(this, arguments); if(!fltCan()) return L;
+    const have = new Set(L.map(a=>a.id)); const extra = [];
+    pmAssistants().forEach(a=>{ if(have.has(a.id) || a.id==='pa-coo') return; const as = assistant(a.id); const f = String(pname(a.pm)||'').split(' ')[0];
+      extra.push({id:a.id, name:as?.name || a.name, what:`${f}’s assistant — ${f}’s clients, team, tasks and deadlines`, self:true}); });
+    if(!extra.length) return L;
+    const at = L.findIndex(a=>a.jose || a.id==='debug'); L.splice(at < 0 ? L.length : at, 0, ...extra); return L; }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-all', build:'2026-12-08 · 31', type:'feature', modules:['t86_access', 't82_dex'],
+  title:'The whole AI team, for everyone — and 🛠 Debugging Reports is now JA and Yam',
+  text:'Everyone can now see and message every assistant — Cora, Nora, Lia, Ella, Mara, Jose and Dex — from any page (🤖 AI Team). Each one still only shows or changes what you yourself are allowed to. Code fixes from Dex are now approved by JA or Yam in 🛠 Debugging Reports.',
+  audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

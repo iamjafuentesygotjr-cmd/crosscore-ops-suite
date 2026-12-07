@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-07 · 20';
+const BUILD_ID = '2026-12-07 · 21';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54268,6 +54268,56 @@ function plusMine(){ const L = AILESSONS.filter(l=>l.by===PERSON && l.status==='
   title:'Assistants now check schedules, answer clients & applicants (with your OK), and learn from corrections',
   text:'Ask an assistant “kailan kami free ni Yam?” — it checks everyone’s meetings and leave in Ops Suite and suggests times when all are free (other people’s meeting titles stay private), and warns you if a time you pick is taken. PMs can have their assistant read the client’s portal comments and draft a reply; HR can have Cora message an applicant — nothing is sent until you reply “sige”. When an assistant gets something wrong, correct it in the chat or tap 👎 and say what is right: every assistant follows it for you from then on. The COO and CEO can apply a lesson to everyone in AI Commands → 🧠 What the assistants learned.',
   steps:['Ask: “kailan free kami ni … this week?”', 'Ask your assistant to reply to the client’s comment, then say “sige”', 'Tap 👎 under a wrong answer and write what is right'], audience:{groups:['all']}});
+
+/* ===== t78_email.js — build 21: the assistants send email from the person's own Gmail (PMs, HR, Finance, COO, CEO), only after “sige”.
+   Connect once: 🤖 → “✉️ Connect your Gmail” (Google sign-in, send-only permission). Sent emails: AI Commands → ✉️ Sent emails. */
+let EMAILS = [];
+COLL.emails = {get:()=>EMAILS, set:v=>EMAILS=v, aud:e=>uniq([e.by, cooKey(), Object.keys(PEOPLE).find(k=>PEOPLE[k]?.role==='ceo')].filter(Boolean))};
+const GM = {st:null, at:0};
+const gmAllowedLocal = () => ['ceo','coo','hr','manager'].includes(PEOPLE[PERSON]?.role) || (typeof financeKeys==='function' && financeKeys().includes(PERSON));
+async function gmStatus(force){ if(BACKEND.mode!=='live') return {allowed:gmAllowedLocal(), connected:false, demo:true};
+  if(!force && GM.st && GM.st.who===PERSON && Date.now() - GM.at < 60e3) return GM.st;
+  try{ const {data, error} = await BACKEND.sb.rpc('cc_gmail_status'); if(error) throw error; GM.st = {...data, who:PERSON}; GM.at = Date.now(); return GM.st; }catch(e){ return {allowed:false, connected:false, error:e.message}; } }
+async function gmConnect(){
+  if(BACKEND.mode!=='live') return toast('Connecting Gmail works on the live portal (not in demo mode)');
+  try{ const {data, error} = await BACKEND.sb.rpc('cc_gmail_begin'); if(error) return toast(error.message);
+    const w = window.open(String(CC_CONFIG.SUPABASE_URL).replace(/\/$/, '') + '/functions/v1/cc-agent/gmail/start?state=' + encodeURIComponent(data), 'ccgmail', 'width=520,height=700');
+    if(!w) toast('Please allow pop-ups for Ops Suite, then try again'); }catch(e){ toast('Could not start: ' + (e.message||e)); } }
+async function gmDisconnect(){ if(!confirm('Disconnect your Gmail? The assistants will not be able to send emails for you until you connect again.')) return;
+  const {error} = await BACKEND.sb.rpc('cc_gmail_disconnect'); if(error) return toast(error.message); GM.st = null; toast('Gmail disconnected. (You can also remove “Ops Suite” at myaccount.google.com → Security → Third-party access.)'); }
+window.addEventListener('message', ev=>{ if(ev?.data && typeof ev.data==='object' && 'ccGmail' in ev.data){ GM.st = null; toast(ev.data.ccGmail ? '✉️ Gmail connected — your assistant can now send emails for you (after your “sige”)' : 'Gmail was not connected'); } });
+
+/* the 🤖 picker: connect / see which Gmail is connected */
+{ const _ca = conAsk; conAsk = function(){ const r = _ca.apply(this, arguments);
+    gmStatus().then(s=>{ if(!s.allowed) return; const b = document.querySelector('.modal .modal-b, .modal-body, #modalBody') || [...document.querySelectorAll('.modal')].pop(); if(!b || b.querySelector('#gmRow')) return;
+      const d = document.createElement('div'); d.id = 'gmRow'; d.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid var(--line,#eee);font-size:13px';
+      d.innerHTML = s.connected ? `✉️ Your assistant can send emails from <b>${esc(s.email)}</b> (always after your “sige”). <button class="btn ghost sm" onclick="closeModal();gmDisconnect()">Disconnect</button>`
+        : `<button class="btn sm" onclick="closeModal();gmConnect()">✉️ Connect your Gmail</button> <span class="hint">so your assistant can send emails for you — send-only, it cannot read your inbox</span>`;
+      b.appendChild(d); }); return r; }; }
+
+/* AI Commands → ✉️ Sent emails */
+{ const _r = RENDER.aicmd; RENDER.aicmd = function(){ _r.apply(this, arguments); const v = el('v-aicmd'); if(!v) return;
+    const L = EMAILS.slice().sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0, 60); if(!L.length && !gmAllowedLocal()) return;
+    const box = document.createElement('div'); box.className = 'card'; box.id = 'gmCard'; box.style.marginTop = '14px';
+    const badge = s => s==='sent' ? '<span class="badge b-approved">Sent</span>' : s==='failed' ? '<span class="badge b-missed">Not sent</span>' : '<span class="badge b-pending">Sending</span>';
+    box.innerHTML = `<div class="card-h"><h3>✉️ Sent emails</h3><span class="hint">emails the assistants sent from people’s own Gmail — each one confirmed with “sige”</span></div><div class="card-b">
+      ${L.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>From</th><th>To</th><th>Subject</th><th>Status</th></tr></thead><tbody>${L.map(e=>`<tr style="cursor:pointer" onclick="gmView('${esc(e.id)}')">
+        <td class="hint" style="white-space:nowrap">${esc(mtDate(e.sentAt||e.at))}</td><td>${esc(pname(e.by))}<div class="hint">${esc(e.from||'')}</div></td><td style="max-width:220px">${esc((e.to||[]).join(', '))}</td><td style="max-width:260px">${esc(e.subject)}</td><td>${badge(e.status)}${e.error ? `<div class="hint">${esc(String(e.error).slice(0, 80))}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        : '<div class="empty">No emails yet. Connect your Gmail (🤖 → ✉️ Connect your Gmail), then tell your assistant e.g. “email mo si … na …” and reply “sige” to the draft.</div>'}</div>`;
+    el('gmCard')?.remove(); v.appendChild(box); }; }
+function gmView(id){ const e = EMAILS.find(x=>x.id===id); if(!e) return;
+  openModal('✉️ ' + (e.subject||'Email'), `<div class="hint">From ${esc(e.from||'')} · ${esc(mtDate(e.sentAt||e.at))}</div><div><b>To:</b> ${esc((e.to||[]).join(', '))}${(e.cc||[]).length ? `<br><b>Cc:</b> ${esc(e.cc.join(', '))}` : ''}</div>
+    <pre style="white-space:pre-wrap;font:inherit;background:var(--soft,#f7f5f2);padding:12px;border-radius:10px;margin-top:10px">${esc(e.body||'')}</pre>${e.error ? `<p class="hint">⚠️ ${esc(e.error)}</p>` : ''}`); }
+{ const _ar = SYNC.applyRemote; SYNC.applyRemote = function(ups){ const r = _ar.apply(this, arguments); try{ if((ups||[]).some(u=>u.collection==='emails') && CURRENT==='aicmd') RENDER.aicmd(); }catch(e){} return r; }; }
+
+/* Finance & Cora: is Gmail sending set up on the server? */
+{ const _ac = agentCheck; agentCheck = async function(){ await _ac.apply(this, arguments); try{ const d = await agentInvoke({action:'status'}); const b = el('agentStatus'); if(b && !b.querySelector('.gm-st'))
+      b.insertAdjacentHTML('beforeend', ` <span class="gm-st hint">· Gmail sending: ${d.gmail ? '<span class="badge b-approved">Ready</span>' : '<span class="badge b-draft">Not set up</span> (add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to the cc-agent secrets)'}</span>`); }catch(e){} }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-email', build:'2026-12-07 · 21', type:'feature', modules:['t78_email'],
+  title:'Assistants can send email from your own Gmail (after your “sige”)',
+  text:'PMs, HR, Finance, the COO and the CEO can connect their Gmail once (🤖 → ✉️ Connect your Gmail — permission to send only; the assistant cannot read your inbox). Then just tell your assistant who to email and what to say — to staff, clients, applicants or any address. It shows you the full email first (from, to, subject, text) and sends it from your Gmail only when you reply “sige”. Every email is listed in AI Commands → ✉️ Sent emails.',
+  steps:['Tap 🤖 → “✉️ Connect your Gmail” and allow “Send email on your behalf”', 'Tell your assistant: “email mo si … na …”', 'Check the draft and reply “sige”'], audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

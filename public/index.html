@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-08 · 24';
+const BUILD_ID = '2026-12-08 · 25';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54530,6 +54530,56 @@ window.addEventListener('resize', ()=>{ while(FLT.open.length > fltMax()) FLT.op
   title:'Chat with your AI Assistants from any page — floating chat windows',
   text:'Tap the 🤖 bubble at the bottom-right (or the 🤖 in the top bar) and pick an assistant: the chat opens in a small floating window, Messenger-style, and you stay on the page you were working on. Minimize it, make it bigger, or close it; it stays open while you move between pages. It is the same conversation as Messages → AI Assistant Inbox, with typing indicators and unread counts.',
   steps:['Tap 🤖 at the bottom-right', 'Pick Cora, your PM’s assistant or Jose', 'Keep working — the chat floats on top'], audience:{groups:['all']}});
+
+/* ===== t81_agentdm.js — build 25: the assistants act, not just answer =====
+   ROOT CAUSE (Dec 8 2026, JA → “can you check this Jose?” in a thread of his DM with Tricia): with the server agent on, messages in
+   private DMs between people were never handed to the agent, and the portal's own Jose stood down for them — so nobody answered.
+   Now: in a DM (or a thread) the assistants answer when someone calls them by name — “Jose”, “@Jose”, “Cora”, “Tricia's Assistant” —
+   or replies in a thread an assistant already answered in. They read the thread (the message being discussed + files + replies) and
+   reply inside that thread. Internal work (tasks, Ask Marcus voice samples) is done right away; see the setting in Administration. */
+const ADM_CALL = /(^|[^a-z])@?(jose|cora)([^a-z]|$)|coo (ai )?assistant/i;
+function admCalled(m, c){ const t = String(m.text||''); if(ADM_CALL.test(t)) return true;
+  try{ if((typeof pmAssistants==='function' ? pmAssistants() : []).some(a=>a.name && t.toLowerCase().includes(String(a.name).toLowerCase()))) return true; }catch(e){}
+  if(m.thread && MESSAGES.some(x=>x.chat===m.chat && (x.id===m.thread || x.thread===m.thread) && isAssistantKey(x.by))) return true;
+  return false; }
+function admLead(m){ const t = String(m.text||''); if(/(^|[^a-z])@?jose([^a-z]|$)|coo (ai )?assistant/i.test(t)) return 'pa-coo'; if(/(^|[^a-z])@?cora([^a-z]|$)/i.test(t)) return 'cora';
+  try{ const a = pmAssistants().find(a=>a.name && t.toLowerCase().includes(String(a.name).toLowerCase())); if(a) return a.id; }catch(e){} return null; }
+
+/* hand DMs / threads that call an assistant to the server agent (the general scan skips human DMs) */
+{ const _sc = aicScan; aicScan = function(){ try{ if(agentOn() && SYNC.ready && PEOPLE[PERSON] && !['client','applicant'].includes(PEOPLE[PERSON].role)){
+      MESSAGES.filter(m=>m.by===PERSON && m.text && !AGENT.sent.has(m.id) && !AGENT.legacy.has(m.id) && Date.now() - Date.parse(m.at||0) < 2*60e3).forEach(m=>{
+        const c = CHATS.find(x=>x.id===m.chat); if(!c || c.kind!=='dm' || c.ai || !admCalled(m, c)) return;
+        const lead = admLead(m) || (m.thread ? (MESSAGES.find(x=>x.chat===m.chat && (x.id===m.thread || x.thread===m.thread) && isAssistantKey(x.by))?.by||'').replace(/^asst:/, '') : '') || 'cora';
+        aicTyping(m.chat, lead, true, 'reading the thread'); AGENT.wait[m.id] = {chat:m.chat, lead, at:Date.now()}; agentSend(m); }); } }catch(e){ console.warn('agent dm scan', e); }
+    return _sc.apply(this, arguments); }; }
+
+/* typing shows the right assistant in a thread too */
+{ const _as = agentSend; agentSend = function(m){ const c = CHATS.find(x=>x.id===m?.chat); const r = _as.apply(this, arguments);
+    try{ if(c && !c.ai && AGENT.wait[m.id] && admLead(m)) AGENT.wait[m.id].lead = admLead(m); }catch(e){} return r; }; }
+
+/* Ask Marcus: a voice profile the assistant created for Dan / Anjeanette / Johnathan keeps the built-in SOP voice */
+const admSeedMerge = (cid, r) => { const sd = vcDefault(cid), seed = VC_SEED[cid];
+  return {...sd, ...seed, ...r, sop:r.sop || seed.sop || '', tone:(r.tone||[]).length ? r.tone : (seed.tone || sd.tone),
+    instructions:[...(seed.instructions||[]), ...(r.instructions||[]).filter(i=>!(seed.instructions||[]).includes(i))],
+    examples:[...seed.examples.map((e,i)=>({id:cid+'-s'+i, ...e})), ...(r.examples||[])], rejected:[...(seed.rejected||[]).map((e,i)=>({id:cid+'-r'+i, ...e})), ...(r.rejected||[])]}; };
+if(typeof vcGet==='function'){ const _vg = vcGet; vcGet = function(cid){ const r = vcRec(cid); if(r && r.agentNew && VC_SEED[cid]) return admSeedMerge(cid, r); return _vg.apply(this, arguments); }; }
+if(typeof vcEnsure==='function'){ const _ve = vcEnsure; vcEnsure = function(cid){ const r = vcRec(cid);
+    if(r && r.agentNew && VC_SEED[cid]){ const m = admSeedMerge(cid, r); Object.keys(m).forEach(k=>r[k] = m[k]); delete r.agentNew; delete r._derived; delete r._seed; }
+    return _ve.apply(this, arguments); }; }
+
+/* Administration → Finance & Cora: “the assistants act on internal work without asking” (on by default) */
+function admAutoToggle(on){ let s = SETTINGS.find(x=>x.id==='global'); if(!s){ s = {...DEFAULT_SETTINGS}; SETTINGS.push(s); } s.agentAutoAct = !!on; recordChange();
+  audit(`${on ? 'Allowed' : 'Stopped'} the AI assistants to do internal work without asking`); toast(on ? 'The assistants now do internal work right away (tasks, Ask Marcus samples)' : 'The assistants will ask “sige?” before every change'); }
+{ const _fc = financeAdminCard; financeAdminCard = function(){ const h = _fc.apply(this, arguments); if(BACKEND.mode!=='live' || !isExec()) return h;
+    const on = S().agentAutoAct !== false;
+    return h.replace('<button class="btn" onclick="agentCheck()">', `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:4px 0 10px"><input type="checkbox" id="admAuto" style="width:auto;margin-top:3px" ${on?'checked':''} onchange="admAutoToggle(this.checked)">
+        <span><b>Let the assistants act without asking on internal work</b><br><span class="hint">Create / reassign / update / approve tasks and add Ask Marcus sample comments are done right away and reported (with the person's own permissions). Client replies, applicant messages, emails and meeting invites still wait for “sige”. Pay, hiring and discipline always stay with people.</span></span></label>
+      <button class="btn" onclick="agentCheck()">`); }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-act', build:'2026-12-08 · 25', type:'feature', modules:['t81_agentdm'],
+  title:'The AI assistants now DO the work — and answer when you call them in any chat',
+  text:'Call an assistant by name anywhere — even in a private chat or a thread (“Jose, check this”, “Cora…”, “Tricia’s Assistant…”) — and it reads the thread, looks things up and replies right there. Internal work is done right away and reported: creating, reassigning, updating or approving tasks, and adding sample comments or rules to a client’s Ask Marcus voice. Client replies, applicant messages and emails still ask for your “sige” first. When it can’t do something itself (WhatsApp, for example) it says so and does the next best thing — a ready-to-paste reply, a task or an email.',
+  steps:['In any chat or thread, write “Jose, …” or “Cora, …”', 'It answers in the thread and does the internal work', 'Client messages and emails: reply “sige” to send'], audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

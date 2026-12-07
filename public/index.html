@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-08 · 26';
+const BUILD_ID = '2026-12-08 · 27';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54537,12 +54537,12 @@ window.addEventListener('resize', ()=>{ while(FLT.open.length > fltMax()) FLT.op
    Now: in a DM (or a thread) the assistants answer when someone calls them by name — “Jose”, “@Jose”, “Cora”, “Tricia's Assistant” —
    or replies in a thread an assistant already answered in. They read the thread (the message being discussed + files + replies) and
    reply inside that thread. Internal work (tasks, Ask Marcus voice samples) is done right away; see the setting in Administration. */
-const ADM_CALL = /(^|[^a-z])@?(jose|cora)([^a-z]|$)|coo (ai )?assistant/i;
+const ADM_CALL = /(^|[^a-z])@?(jose|cora|dex)([^a-z]|$)|coo (ai )?assistant|debug assistant/i;
 function admCalled(m, c){ const t = String(m.text||''); if(ADM_CALL.test(t)) return true;
   try{ if((typeof pmAssistants==='function' ? pmAssistants() : []).some(a=>a.name && t.toLowerCase().includes(String(a.name).toLowerCase()))) return true; }catch(e){}
   if(m.thread && MESSAGES.some(x=>x.chat===m.chat && (x.id===m.thread || x.thread===m.thread) && isAssistantKey(x.by))) return true;
   return false; }
-function admLead(m){ const t = String(m.text||''); if(/(^|[^a-z])@?jose([^a-z]|$)|coo (ai )?assistant/i.test(t)) return 'pa-coo'; if(/(^|[^a-z])@?cora([^a-z]|$)/i.test(t)) return 'cora';
+function admLead(m){ const t = String(m.text||''); if(/(^|[^a-z])@?jose([^a-z]|$)|coo (ai )?assistant/i.test(t)) return 'pa-coo'; if(/(^|[^a-z])@?cora([^a-z]|$)/i.test(t)) return 'cora'; if(/(^|[^a-z])@?dex([^a-z]|$)|debug assistant/i.test(t)) return 'debug';
   try{ const a = pmAssistants().find(a=>a.name && t.toLowerCase().includes(String(a.name).toLowerCase())); if(a) return a.id; }catch(e){} return null; }
 
 /* hand DMs / threads that call an assistant to the server agent (the general scan skips human DMs) */
@@ -54592,6 +54592,76 @@ const ADM_GO = {tasks:()=>go('tasks'), applicant:id=>{ go('recruit'); setTimeout
 function admOpen(k, id){ try{ (ADM_GO[k]||(()=>{}))(id); }catch(e){ console.warn(e); } }
 { const _mt = msgText; msgText = function(m){ let h = _mt.apply(this, arguments); if(!/cc:\/\//.test(h)) return h;
     return h.replace(/cc:\/\/(tasks|applicant|voice|announcements|leave|attendance|meeting|schedule)(?:\/([A-Za-z0-9_.:~\-]+))?/g, (_, k, id)=>`<button class="aic-res" onclick="event.stopPropagation();admOpen('${k}','${String(id||'').replace(/'/g, '')}')">Open ↗</button>`); }; }
+
+/* ===== t82_dex.js — build 27: Dex, the Debug Assistant =====
+   • Anyone can message Dex (🤖 picker / floating bubble / “Dex, …” in any chat) about a portal problem. He reads the error log and the code,
+     explains the cause and prepares a code fix as a GitHub pull request.
+   • Fixes go live ONLY after the COO or the CEO taps Approve in “🛠 Debugging Reports” (or says “approve fix #N”). Dex then merges it,
+     Vercel deploys, and Dex posts when it is live.
+   • Every morning Dex posts the Daily Debug Report in that GC; every hour the assistants push forward open requests nobody touched.
+   • The portal now records its own errors (per person, per day) so Dex can see what broke and where. */
+FACE_URI.dex = svgURI(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1F3A5F"/><stop offset="1" stop-color="#0E7490"/></linearGradient></defs>
+  <circle cx="32" cy="32" r="32" fill="url(#g)"/><rect x="16" y="20" width="32" height="26" rx="9" fill="#E8F6FA"/><circle cx="26" cy="32" r="4" fill="#0E7490"/><circle cx="38" cy="32" r="4" fill="#0E7490"/>
+  <rect x="26" y="39" width="12" height="2.6" rx="1.3" fill="#0E7490"/><rect x="30.5" y="11" width="3" height="9" rx="1.5" fill="#E8F6FA"/><circle cx="32" cy="10" r="3.4" fill="#F2B440"/>
+  <path d="M47 44l7 7-3 3-7-7" fill="#F2B440"/></svg>`);
+{ const _as = assistant; assistant = function(id){ const k = String(id||'').replace(/^asst:/, '');
+    if(k==='debug') return {id:'debug', key:'asst:debug', name:'Dex', role:'Debug assistant', desc:'Portal problems, errors and bug fixes — code fixes go live only after the COO/CEO approves', face:'dex', color:'#0E7490'};
+    return _as.apply(this, arguments); }; }
+const dexCeo = () => Object.keys(PEOPLE).find(k=>PEOPLE[k]?.role==='ceo') || (PEOPLE.paul ? 'paul' : null);
+const dexBoss = (k=PERSON) => k===cooKey() || k===dexCeo();
+
+/* Dex is in everyone's assistant list */
+if(typeof conAgents==='function'){ const _ca = conAgents; conAgents = function(){ const L = _ca.apply(this, arguments);
+    if(!L.some(a=>a.id==='debug')) L.push({id:'debug', name:'Dex', what:'something in the portal not working? errors, bugs, “di gumagana” — he finds the cause and prepares the fix', self:true});
+    return L; }; }
+
+/* ---------- the portal reports its own errors ---------- */
+let ERRLOG = [];
+COLL.errlog = {get:()=>ERRLOG, set:v=>ERRLOG=v, aud:x=>uniq([cooKey(), dexCeo(), x.by]).filter(Boolean)};
+const DEX_ERR = {n:0, seen:new Map(), t:null};
+const dexNoise = m => /ResizeObserver loop|Script error\.?$|chrome-extension:|moz-extension:|safari-extension:|Non-Error promise rejection captured|NetworkError when attempting|Failed to fetch|Load failed|AbortError|The user aborted|cancelled|NotAllowedError/i.test(m||'');
+function dexHash(s){ let h = 2166136261; for(let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h>>>0).toString(36); }
+function dexRecord(msg, src, stack){
+  try{ if(!PERSON || !PEOPLE[PERSON] || ['client','applicant'].includes(ROLE) || typeof SYNC==='undefined' || !SYNC.ready) return; msg = String(msg||'').slice(0, 400); if(!msg || dexNoise(msg) || dexNoise(src)) return;
+    const day = (typeof manilaDate==='function' ? manilaDate() : nowISO().slice(0,10)); const sig = dexHash(msg.replace(/\d+/g, '#') + '|' + String(src||'').replace(/:\d+(:\d+)?$/, ''));
+    const id = `ERR-${day}-${sig}-${PERSON}`; let r = ERRLOG.find(x=>x.id===id);
+    if(!r){ if(ERRLOG.filter(x=>x.by===PERSON && x.id.startsWith('ERR-'+day)).length >= 30) return;
+      r = {id, by:PERSON, sig, msg, src:String(src||'').slice(0, 200), stack:String(stack||'').slice(0, 1500), view:typeof CURRENT!=='undefined' ? CURRENT : '', build:typeof BUILD_ID!=='undefined' ? BUILD_ID : '', count:0, first:nowISO()}; ERRLOG.push(r); }
+    r.count++; r.last = nowISO(); r.view = typeof CURRENT!=='undefined' ? CURRENT : r.view;
+    clearTimeout(DEX_ERR.t); DEX_ERR.t = setTimeout(()=>{ try{ recordChange(); }catch(e){} }, 4000);
+  }catch(e){} }
+window.addEventListener('error', e=>dexRecord(e.message || e.error?.message, (e.filename||'').split('/').pop() + ':' + (e.lineno||0) + ':' + (e.colno||0), e.error?.stack));
+window.addEventListener('unhandledrejection', e=>{ const r = e.reason; dexRecord('Unhandled: ' + (r?.message || String(r)), '', r?.stack); });
+
+/* ---------- 🛠 Debugging Reports: Approve / Reject on each proposed fix (COO / CEO) ---------- */
+let CODEFIXES = [];
+COLL.codefixes = {get:()=>CODEFIXES, set:v=>CODEFIXES=v, aud:x=>x.aud||null};
+async function dexDecide(fix, approve){
+  if(!dexBoss()) return toast('Only the COO or the CEO can approve code fixes');
+  let note = '';
+  if(!approve){ note = prompt('Why not? (optional — Dex will note it)') || ''; }
+  else if(!confirm('Approve this fix? It will be merged and go live on the portal in about 1–2 minutes.')) return;
+  if(BACKEND.mode!=='live'){ toast('Demo mode — in the live portal this merges the fix on GitHub and Vercel deploys it'); return; }
+  try{ const d = await agentInvoke({action:'fix_decide', fix, approve, note}); if(d.error) return toast('⚠ ' + d.error); toast(approve ? '✅ Approved — Dex is merging it; he will post when it is live' : 'Rejected — nothing changed'); }
+  catch(e){ toast('⚠ ' + e.message); }
+}
+{ const _mt = msgText; msgText = function(m){ let h = _mt.apply(this, arguments);
+    if(m?.fix && m.by==='asst:debug' && /-new$/.test(m.id||'')){ const f = CODEFIXES.find(x=>x.id===m.fix); const st = f?.status || 'awaiting';
+      if(st==='awaiting' && dexBoss()) h += `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn primary" onclick="event.stopPropagation();dexDecide('${esc(m.fix)}',true)">✅ Approve & make live</button><button class="btn" onclick="event.stopPropagation();dexDecide('${esc(m.fix)}',false)">✕ Reject</button></div>`;
+      else if(f) h += `<div class="hint" style="margin-top:6px">Status: <b>${esc({awaiting:'Waiting for approval', merged:'Approved — deploying', live:'🟢 Live', rejected:'Rejected', failed:'Could not be merged'}[st] || st)}</b></div>`; }
+    return h; }; }
+
+/* demo mode: Dex needs the server agent (live portal) */
+{ const _sc = aicScan; aicScan = function(){ try{ if(!(typeof agentOn==='function' && agentOn()) && SYNC.ready && PEOPLE[PERSON]){
+      MESSAGES.filter(m=>m.by===PERSON && m.text && !m.dexSeen && Date.now() - Date.parse(m.at||0) < 60e3).forEach(m=>{ const c = CHATS.find(x=>x.id===m.chat); if(!c || c.agent!=='asst:debug') return; m.dexSeen = true;
+        const id = 'M-dex-demo-' + m.id; if(MESSAGES.some(x=>x.id===id)) return;
+        MESSAGES.push({id, chat:c.id, by:'asst:debug', kind:'assistant', text:'Hi! I’m Dex, the Debug Assistant. I work through the server agent (live portal): I read the portal’s error log and code, find the cause and prepare a fix that goes live only after the COO/CEO approves it. In this demo copy I can’t look at the code — tell your PM or JA what is not working.', at:nowISO(), files:[]}); recordChange(); }); } }catch(e){}
+    return _sc.apply(this, arguments); }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-dex', build:'2026-12-08 · 27', type:'feature', modules:['t82_dex'],
+  title:'Meet Dex — the Debug Assistant (and assistants that keep working on their own)',
+  text:'Something in the portal not working? Tell Dex (🤖 → Dex, or “Dex, …” in any chat). He checks the error log and the code, explains the cause and prepares the fix. A code fix goes live only after the COO or the CEO approves it in 🛠 Debugging Reports — then Dex confirms when it is live. Every morning he posts a Daily Debug Report there. And the assistants now pick up open requests on their own every hour, even when nobody messages them.',
+  steps:['🤖 → Dex → describe what is not working (page, what you clicked)', 'Dex finds the cause and prepares a fix', 'COO/CEO: tap ✅ Approve in 🛠 Debugging Reports'], audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

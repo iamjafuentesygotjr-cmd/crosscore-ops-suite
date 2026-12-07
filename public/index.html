@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-07 · 19';
+const BUILD_ID = '2026-12-07 · 20';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54193,6 +54193,81 @@ function conIntakeDemo(m){ const c = CHATS.find(x=>x.id===m.chat); const ag = St
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-for-everyone', build:'2026-12-07 · 19', type:'feature', modules:['t76_concerns'],
   title:'Everyone can message the AI assistants — and every concern is followed through', text:'Every employee and VA can now message Cora, their PM’s assistant or Jose directly (🤖 in the top bar, or Messages → AI Assistant Inbox → “Ask an AI assistant”). The assistant answers, does what it is allowed to do, logs requests that need follow-through (#number), brings in the PM, HR or the COO when a person has to act or approve, reminds them, and escalates to the COO if nobody answers. A request is only closed when the employee confirms it is fixed or the action is verified — never just because the assistant answered. If the problem comes back, just say so and it reopens with the full history.',
   steps:['Tap 🤖 in the top bar and choose an assistant', 'Write your question or concern', 'See your requests and their status at the top of the thread; PMs, HR and the execs see theirs in AI Commands → 📨 Employee requests'], audience:{groups:['all']}});
+
+/* ===== t77_plus.js — build 20: the assistants learn from corrections (👍 / 👎 + “what is right”), and the execs see what they learned =====
+   Server side (agentplus.sql): find_time (free times from meetings + leave), reply_client / message_applicant (posted only after “sige”),
+   save_lesson + cc_lesson_feedback / cc_lesson_review. Lessons and feedback are written by the database functions only. */
+let AILESSONS = [], AIFEEDBACK = [];
+const plusAud = r => uniq([r.by, cooKey(), Object.keys(PEOPLE).find(k=>PEOPLE[k]?.role==='ceo')].filter(Boolean));
+COLL.ailessons = {get:()=>AILESSONS, set:v=>AILESSONS=v, aud:plusAud};
+COLL.aifeedback = {get:()=>AIFEEDBACK, set:v=>AIFEEDBACK=v, aud:plusAud};
+
+(function(){ const st = document.createElement('style'); st.textContent = `
+.aifb{display:flex;gap:4px;align-items:center;margin:-2px 0 6px 44px;font-size:11.5px;color:var(--muted,#888)}
+.aifb button{border:1px solid transparent;background:none;border-radius:8px;padding:1px 6px;cursor:pointer;font-size:12px;opacity:.55;transition:opacity .15s,border-color .15s}
+.aifb button:hover{opacity:1;border-color:var(--line,#ddd)}.aifb .on{opacity:1;border-color:var(--line,#ddd)}
+.les-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line,#eee)}.les-row:first-child{border-top:0}`; document.head.appendChild(st); })();
+
+const plusMyFb = id => AIFEEDBACK.find(f=>f.msg===id && f.by===PERSON);
+function plusFbHTML(m){ const f = plusMyFb(m.id);
+  if(f) return `<div class="aifb">${f.good ? '👍 Thanks — noted' : `👎 Noted${f.lesson ? ' — the assistants will remember: “' + esc(String(f.note).slice(0, 90)) + '”' : ''}`}</div>`;
+  return `<div class="aifb" data-fb="${esc(m.id)}"><button title="Helpful" onclick="plusRate('${esc(m.id)}', true)">👍</button><button title="Wrong or not helpful — tell the assistant what is right" onclick="plusBad('${esc(m.id)}')">👎</button></div>`; }
+{ const _mb = msgBlock; msgBlock = function(m, prev){ const h = _mb.apply(this, arguments);
+    try{ if(isAssistantKey(m.by) && !m.sys && m.text && conCan() && !String(m.id).startsWith('M-aity')) return h + plusFbHTML(m); }catch(e){} return h; }; }
+{ const _sg = msgSig; msgSig = (m, prev) => _sg(m, prev) + (isAssistantKey(m.by) ? '|' + JSON.stringify(plusMyFb(m.id) || '') : ''); }
+
+function plusBad(id){
+  openModal('👎 What should the assistant do differently?', `<p class="hint" style="margin-top:0">Tell it what is wrong and what is right. It is saved as a lesson — <b>every assistant</b> follows it for you from your next message.</p>
+    <div class="field"><textarea id="plusNote" rows="3" placeholder="e.g. “Mali — si Tricia ang PM ko, hindi si Yam” or “Tagalog na lang ang sagot sa akin”"></textarea></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn ghost" onclick="plusRate('${esc(id)}', false, '');closeModal()">Just mark it wrong</button><button class="btn" onclick="plusRate('${esc(id)}', false, el('plusNote').value);closeModal()">Save lesson</button></div>`);
+  setTimeout(()=>el('plusNote')?.focus(), 50); }
+
+async function plusRate(id, good, note=''){
+  note = String(note||'').trim();
+  if(BACKEND.mode==='live'){ try{ await SYNC.flush?.(); const {data, error} = await BACKEND.sb.rpc('cc_lesson_feedback', {p_msg:id, p_good:good, p_note:note});
+      if(error) return toast('Could not save: ' + error.message); toast(good ? 'Thanks! 👍' : data?.lesson ? '🧠 Saved — the assistants will remember that' : 'Noted 👎'); SYNC.pull?.(); }catch(e){ toast('Could not save: ' + (e.message||e)); } }
+  else plusRateDemo(id, good, note);
+  RENDER.chat?.(true); }
+function plusRateDemo(id, good, note){ const m = MESSAGES.find(x=>x.id===id); if(!m) return; const now = nowISO(); let les = null;
+  if(!good && note.length >= 5){ const key = 'LES-demo-' + PERSON + '-' + note.toLowerCase().replace(/\s+/g, ' ').slice(0, 40);
+    les = AILESSONS.find(l=>l.id===key) || (AILESSONS.push({id:key, text:note.slice(0, 400), by:PERSON, agent:String(m.by).replace(/^asst:/, ''), how:'feedback', source:id, at:now, updatedAt:now, status:'active', scope:'me', suggestAll:false}), AILESSONS[AILESSONS.length-1]); }
+  AIFEEDBACK = AIFEEDBACK.filter(f=>!(f.msg===id && f.by===PERSON));
+  AIFEEDBACK.push({id:'AFB-' + id + '-' + PERSON, msg:id, chat:m.chat, agent:m.by, by:PERSON, good, note, answer:String(m.text||'').slice(0, 600), lesson:les?.id||null, at:now});
+  recordChange(); toast(good ? 'Thanks! 👍' : les ? '🧠 Saved — the assistants will remember that' : 'Noted 👎'); }
+
+async function plusReview(id, act){
+  if(BACKEND.mode==='live'){ const {error} = await BACKEND.sb.rpc('cc_lesson_review', {p_id:id, p_act:act}); if(error) return toast(error.message); SYNC.pull?.(); }
+  else { const l = AILESSONS.find(x=>x.id===id); if(!l) return; if(act==='all' && !aicIsExec()) return toast('Only the COO or CEO can do that');
+    Object.assign(l, act==='all' ? {scope:'all', status:'active', suggestAll:false, approvedBy:PERSON} : act==='retire' ? {status:'retired', retiredBy:PERSON} : {status:'active'}, {updatedAt:nowISO()}); recordChange(); }
+  toast(act==='all' ? '🧠 Now every assistant follows it' : act==='retire' ? 'Retired — the assistants stop using it' : 'Restored'); RENDER.aicmd?.(); }
+
+/* ---------- everyone: what the assistants remember for me (from the 🤖 picker) ---------- */
+function plusMine(){ const L = AILESSONS.filter(l=>l.by===PERSON && l.status==='active').sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+  openModal('🧠 What the assistants remember for you', `<p class="hint" style="margin-top:0">Corrections you gave the assistants. Every assistant follows these when it talks with you. Retire one if it no longer applies.</p>
+    ${L.length ? L.map(l=>`<div class="les-row"><div style="flex:1">${esc(l.text)}<div class="hint">${esc(mtDate(l.at))}${l.suggestAll ? ' · suggested for everyone (waiting for the COO)' : ''}</div></div><button class="btn sm ghost" onclick="plusReview('${esc(l.id)}','retire');closeModal();plusMine()">Retire</button></div>`).join('')
+      : '<div class="empty">Nothing yet. If an assistant gets something wrong, tell it what is right — or tap 👎 under its answer.</div>'}`); }
+{ const _ca = conAsk; conAsk = function(){ const r = _ca.apply(this, arguments); try{ const n = AILESSONS.filter(l=>l.by===PERSON && l.status==='active').length; const b = document.querySelector('.modal .modal-b, .modal-body, #modalBody') || [...document.querySelectorAll('.modal')].pop();
+      if(b && conCan()){ const d = document.createElement('div'); d.innerHTML = `<button class="btn ghost sm" style="margin-top:6px" onclick="closeModal();plusMine()">🧠 What the assistants remember for you${n ? ` (${n})` : ''}</button>`; b.appendChild(d); } }catch(e){} return r; }; }
+
+/* ---------- AI Commands → 🧠 What the assistants learned ---------- */
+{ const _r = RENDER.aicmd; RENDER.aicmd = function(){ _r.apply(this, arguments); const v = el('v-aicmd'); if(!v) return;
+    const exec = aicIsExec(); const L = AILESSONS.filter(l=>l.status!=='retired' && (exec || l.by===PERSON)).sort((a,b)=>(b.suggestAll - a.suggestAll) || String(b.updatedAt||b.at).localeCompare(String(a.updatedAt||a.at))).slice(0, 60);
+    const bad = exec ? AIFEEDBACK.filter(f=>!f.good).sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0, 8) : [];
+    if(!L.length && !bad.length && !exec) return;
+    const box = document.createElement('div'); box.className = 'card'; box.id = 'plusCard'; box.style.marginTop = '14px';
+    const row = l => `<div class="les-row"><div style="flex:1;min-width:0"><div>${esc(l.text)}</div><div class="hint">${l.scope==='all' ? '🌐 all assistants' : `for ${l.by===PERSON ? 'you' : esc(pname(l.by))}`}${l.suggestAll ? ' · <b>suggested for everyone</b>' : ''} · ${esc(l.how==='feedback' ? 'from 👎' : 'told in chat')} · ${esc(mtDate(l.updatedAt||l.at))}</div></div>
+      ${exec && l.scope!=='all' ? `<button class="btn sm" onclick="plusReview('${esc(l.id)}','all')">Apply to everyone</button>` : ''}<button class="btn sm ghost" onclick="plusReview('${esc(l.id)}','retire')">Retire</button></div>`;
+    box.innerHTML = `<div class="card-h"><h3>🧠 What the assistants learned</h3><span class="hint">corrections people gave the assistants — they follow these from the next message</span></div>
+      <div class="card-b">${L.length ? L.map(row).join('') : '<div class="empty">Nothing yet. Correct an assistant in the chat, or tap 👎 under its answer and say what is right.</div>'}
+      ${bad.length ? `<h4 style="margin:14px 0 6px">Recent 👎</h4>${bad.map(f=>`<div class="les-row"><div style="flex:1;min-width:0"><div class="hint">${esc(pname(f.by))} on ${esc(pname(f.agent))} · ${esc(mtDate(f.at))}</div><div>“${esc(String(f.answer).slice(0, 160))}”</div>${f.note ? `<div>➜ <b>${esc(f.note)}</b></div>` : ''}</div></div>`).join('')}` : ''}
+      <p class="hint" style="margin-top:8px">Personal lessons apply only to that person. ${exec ? 'Use “Apply to everyone” for rules all assistants should follow.' : 'Ask the COO if a rule should apply to everyone.'}</p></div>`;
+    el('plusCard')?.remove(); v.appendChild(box); }; }
+{ const _ar = SYNC.applyRemote; SYNC.applyRemote = function(ups){ const r = _ar.apply(this, arguments); try{ if((ups||[]).some(u=>['ailessons','aifeedback'].includes(u.collection))){ if(CURRENT==='aicmd') RENDER.aicmd(); if(CURRENT==='chat') RENDER.chat?.(true); } }catch(e){} return r; }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-plus', build:'2026-12-07 · 20', type:'feature', modules:['t77_plus'],
+  title:'Assistants now check schedules, answer clients & applicants (with your OK), and learn from corrections',
+  text:'Ask an assistant “kailan kami free ni Yam?” — it checks everyone’s meetings and leave in Ops Suite and suggests times when all are free (other people’s meeting titles stay private), and warns you if a time you pick is taken. PMs can have their assistant read the client’s portal comments and draft a reply; HR can have Cora message an applicant — nothing is sent until you reply “sige”. When an assistant gets something wrong, correct it in the chat or tap 👎 and say what is right: every assistant follows it for you from then on. The COO and CEO can apply a lesson to everyone in AI Commands → 🧠 What the assistants learned.',
+  steps:['Ask: “kailan free kami ni … this week?”', 'Ask your assistant to reply to the client’s comment, then say “sige”', 'Tap 👎 under a wrong answer and write what is right'], audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

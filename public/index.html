@@ -54280,12 +54280,23 @@ async function gmStatus(force){ if(BACKEND.mode!=='live') return {allowed:gmAllo
   try{ const {data, error} = await BACKEND.sb.rpc('cc_gmail_status'); if(error) throw error; GM.st = {...data, who:PERSON}; GM.at = Date.now(); return GM.st; }catch(e){ return {allowed:false, connected:false, error:e.message}; } }
 async function gmConnect(){
   if(BACKEND.mode!=='live') return toast('Connecting Gmail works on the live portal (not in demo mode)');
-  try{ const {data, error} = await BACKEND.sb.rpc('cc_gmail_begin'); if(error) return toast(error.message);
+  try{ const {data, error} = await BACKEND.sb.rpc('cc_gmail_begin', {p_back:location.origin + location.pathname}); if(error) return toast(error.message);
     const w = window.open(String(CC_CONFIG.SUPABASE_URL).replace(/\/$/, '') + '/functions/v1/cc-agent/gmail/start?state=' + encodeURIComponent(data), 'ccgmail', 'width=520,height=700');
     if(!w) toast('Please allow pop-ups for Ops Suite, then try again'); }catch(e){ toast('Could not start: ' + (e.message||e)); } }
 async function gmDisconnect(){ if(!confirm('Disconnect your Gmail? The assistants will not be able to send emails for you until you connect again.')) return;
   const {error} = await BACKEND.sb.rpc('cc_gmail_disconnect'); if(error) return toast(error.message); GM.st = null; toast('Gmail disconnected. (You can also remove “Ops Suite” at myaccount.google.com → Security → Third-party access.)'); }
-window.addEventListener('message', ev=>{ if(ev?.data && typeof ev.data==='object' && 'ccGmail' in ev.data){ GM.st = null; toast(ev.data.ccGmail ? '✉️ Gmail connected — your assistant can now send emails for you (after your “sige”)' : 'Gmail was not connected'); } });
+const GM_WHY = {setup:'Gmail sending is not set up on the server yet — the COO needs to add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to the cc-agent secrets (see the deploy guide, part A).',
+  cancelled:'Google sign-in was cancelled — nothing was changed.', expired:'That link expired (15 minutes) — please tap Connect your Gmail again.',
+  scope:'Please allow “Send email on your behalf” — try again and keep that box ticked.', norefresh:'Google did not give a lasting permission. Remove “Cross Core Ops Suite” at myaccount.google.com → Security → Third-party access, then connect again.', google:'Google refused'};
+function gmResult(r){ GM.st = null; if(r.gmail==='ok') return toast(`✉️ Gmail connected (${r.detail||''}) — your assistant can now send emails for you, always after your “sige”`);
+  openModal('✉️ Gmail was not connected', `<p>${esc(GM_WHY[r.why] || 'Something went wrong.')}${r.detail ? `<br><span class="hint">${esc(r.detail)}</span>` : ''}</p>`); }
+window.addEventListener('message', ev=>{ if(ev.origin===location.origin && ev?.data && typeof ev.data==='object' && ev.data.ccGmailResult) gmResult(ev.data.ccGmailResult); });
+/* the sign-in window comes back to the portal with ?gmail=… → tell the main window and close, or show it here */
+(function(){ try{ const q = new URLSearchParams(location.search); const g = q.get('gmail'); if(!g) return;
+  const r = {gmail:g, why:q.get('why')||'', detail:q.get('detail')||''};
+  if(window.opener && !window.opener.closed){ try{ window.opener.postMessage({ccGmailResult:r}, location.origin); }catch(e){} document.title = 'Gmail'; setTimeout(()=>window.close(), 300); }
+  history.replaceState(null, '', location.pathname + location.hash);
+  setTimeout(()=>{ try{ gmResult(r); }catch(e){} }, 1800); }catch(e){} })();
 
 /* the 🤖 picker: connect / see which Gmail is connected */
 { const _ca = conAsk; conAsk = function(){ const r = _ca.apply(this, arguments);

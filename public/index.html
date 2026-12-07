@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-07 · 21';
+const BUILD_ID = '2026-12-07 · 22';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -54310,12 +54310,16 @@ window.addEventListener('message', ev=>{ if(ev.origin===location.origin && ev?.d
 { const _r = RENDER.aicmd; RENDER.aicmd = function(){ _r.apply(this, arguments); const v = el('v-aicmd'); if(!v) return;
     const L = EMAILS.slice().sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0, 60); if(!L.length && !gmAllowedLocal()) return;
     const box = document.createElement('div'); box.className = 'card'; box.id = 'gmCard'; box.style.marginTop = '14px';
-    const badge = s => s==='sent' ? '<span class="badge b-approved">Sent</span>' : s==='failed' ? '<span class="badge b-missed">Not sent</span>' : '<span class="badge b-pending">Sending</span>';
+    const badge = s => s==='sent' ? '<span class="badge b-approved">Sent</span>' : s==='failed' ? '<span class="badge b-missed">Not sent</span>' : s==='scheduled' ? '<span class="badge b-scheduled">🕘 Scheduled</span>' : s==='cancelled' ? '<span class="badge b-draft">Cancelled</span>' : '<span class="badge b-pending">Sending</span>';
     box.innerHTML = `<div class="card-h"><h3>✉️ Sent emails</h3><span class="hint">emails the assistants sent from people’s own Gmail — each one confirmed with “sige”</span></div><div class="card-b">
       ${L.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>From</th><th>To</th><th>Subject</th><th>Status</th></tr></thead><tbody>${L.map(e=>`<tr style="cursor:pointer" onclick="gmView('${esc(e.id)}')">
-        <td class="hint" style="white-space:nowrap">${esc(mtDate(e.sentAt||e.at))}</td><td>${esc(pname(e.by))}<div class="hint">${esc(e.from||'')}</div></td><td style="max-width:220px">${esc((e.to||[]).join(', '))}</td><td style="max-width:260px">${esc(e.subject)}</td><td>${badge(e.status)}${e.error ? `<div class="hint">${esc(String(e.error).slice(0, 80))}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        <td class="hint" style="white-space:nowrap">${e.status==='scheduled' ? '🕘 ' + esc(mtDate(e.sendAt)) : esc(mtDate(e.sentAt||e.at))}</td><td>${esc(pname(e.by))}<div class="hint">${esc(e.from||'')}</div></td><td style="max-width:220px">${esc((e.to||[]).join(', '))}</td><td style="max-width:260px">${esc(e.subject)}</td><td>${badge(e.status)}${e.error ? `<div class="hint">${esc(String(e.error).slice(0, 80))}</div>` : ''}${e.status==='scheduled' && (e.by===PERSON || aicIsExec()) ? ` <button class="btn sm ghost" onclick="event.stopPropagation();gmCancel('${esc(e.id)}')">Cancel</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
         : '<div class="empty">No emails yet. Connect your Gmail (🤖 → ✉️ Connect your Gmail), then tell your assistant e.g. “email mo si … na …” and reply “sige” to the draft.</div>'}</div>`;
     el('gmCard')?.remove(); v.appendChild(box); }; }
+async function gmCancel(id){ if(!confirm('Cancel this scheduled email? It will not be sent.')) return;
+  if(BACKEND.mode==='live'){ const {error} = await BACKEND.sb.rpc('cc_email_cancel', {p_id:id}); if(error) return toast(error.message); SYNC.pull?.(); }
+  else { const e = EMAILS.find(x=>x.id===id); if(e && e.status==='scheduled'){ e.status = 'cancelled'; e.cancelledAt = nowISO(); recordChange(); } }
+  toast('Cancelled — it will not be sent'); RENDER.aicmd?.(); }
 function gmView(id){ const e = EMAILS.find(x=>x.id===id); if(!e) return;
   openModal('✉️ ' + (e.subject||'Email'), `<div class="hint">From ${esc(e.from||'')} · ${esc(mtDate(e.sentAt||e.at))}</div><div><b>To:</b> ${esc((e.to||[]).join(', '))}${(e.cc||[]).length ? `<br><b>Cc:</b> ${esc(e.cc.join(', '))}` : ''}</div>
     <pre style="white-space:pre-wrap;font:inherit;background:var(--soft,#f7f5f2);padding:12px;border-radius:10px;margin-top:10px">${esc(e.body||'')}</pre>${e.error ? `<p class="hint">⚠️ ${esc(e.error)}</p>` : ''}`); }
@@ -54325,10 +54329,10 @@ function gmView(id){ const e = EMAILS.find(x=>x.id===id); if(!e) return;
 { const _ac = agentCheck; agentCheck = async function(){ await _ac.apply(this, arguments); try{ const d = await agentInvoke({action:'status'}); const b = el('agentStatus'); if(b && !b.querySelector('.gm-st'))
       b.insertAdjacentHTML('beforeend', ` <span class="gm-st hint">· Gmail sending: ${d.gmail ? '<span class="badge b-approved">Ready</span>' : '<span class="badge b-draft">Not set up</span> (add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to the cc-agent secrets)'}</span>`); }catch(e){} }; }
 
-(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-email', build:'2026-12-07 · 21', type:'feature', modules:['t78_email'],
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-email', build:'2026-12-07 · 22', type:'feature', modules:['t78_email'],
   title:'Assistants can send email from your own Gmail (after your “sige”)',
-  text:'PMs, HR, Finance, the COO and the CEO can connect their Gmail once (🤖 → ✉️ Connect your Gmail — permission to send only; the assistant cannot read your inbox). Then just tell your assistant who to email and what to say — to staff, clients, applicants or any address. It shows you the full email first (from, to, subject, text) and sends it from your Gmail only when you reply “sige”. Every email is listed in AI Commands → ✉️ Sent emails.',
-  steps:['Tap 🤖 → “✉️ Connect your Gmail” and allow “Send email on your behalf”', 'Tell your assistant: “email mo si … na …”', 'Check the draft and reply “sige”'], audience:{groups:['all']}});
+  text:'PMs, HR, Finance, the COO and the CEO can connect their Gmail once (🤖 → ✉️ Connect your Gmail — permission to send only; the assistant cannot read your inbox). Then just tell your assistant who to email and what to say — to staff, clients, applicants or any address. It shows you the full email first (from, to, subject, text) and sends it from your Gmail only when you reply “sige”. Say when it should go out (“bukas 9am”) and it is scheduled — the server sends it at that time even if you are offline, and you can cancel it before then. Every email is listed in AI Commands → ✉️ Sent emails.',
+  steps:['Tap 🤖 → “✉️ Connect your Gmail” and allow “Send email on your behalf”', 'Tell your assistant: “email mo si … na …” — add a time to schedule it (“bukas 9am”)', 'Check the draft and reply “sige”'], audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

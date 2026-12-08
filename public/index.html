@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-09 · 35';
+const BUILD_ID = '2026-12-09 · 36';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -55483,10 +55483,14 @@ function ccFatal(where, e){
       if(!SYNC.ready) throw e;            // account problems (not linked, disabled…) still show on the sign-in page
       ccFatal('Opening the dashboard', e);
       try{ el('login').style.display = 'none'; }catch(x){}
-      try{ go('home'); }catch(x){ ccFatal('Opening Home', x); }
+      try{ go('dashboard'); }catch(x){ ccFatal('Opening Home', x); }
     } }; }
 window.addEventListener('error', ev=>{ if(Date.now() < CCF.until) ccFatal('Page error', ev.error || ev.message); });
 window.addEventListener('unhandledrejection', ev=>{ if(Date.now() < CCF.until && !/fetch|network|abort/i.test(String(ev.reason?.message || ev.reason))) ccFatal('Page error', ev.reason); });
+
+/* Dec 9: an announcement with no audience (posted by an assistant to everyone) crashed the portal for everyone — treat it as company-wide */
+{ const _aa = annAudience; annAudience = function(a){ if(a && (!a.target || typeof a.target!=='object')) a.target = {type:'all'}; try{ return _aa.call(this, a); }catch(e){ console.warn('announcement audience', a?.id, e); return []; } }; }
+setInterval(()=>{ try{ (typeof ANNOUNCEMENTS!=='undefined' ? ANNOUNCEMENTS : []).forEach(a=>{ if(a && (!a.target || typeof a.target!=='object')) a.target = {type:'all'}; }); }catch(e){} }, 2000);
 
 /* <<< OCT24 MODULES <<< */
 </script>

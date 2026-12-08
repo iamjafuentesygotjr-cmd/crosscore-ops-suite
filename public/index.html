@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-08 · 32';
+const BUILD_ID = '2026-12-08 · 33';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -55327,6 +55327,93 @@ if(typeof ADM_GO!=='undefined') ADM_GO.aiadopt = id=>{ go('aiadopt'); if(id && /
 
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-adopt', build:'2026-12-08 · 32', type:'feature', modules:['t87_aiadopt'],
   title:'AI Adoption dashboard — and friendlier assistants', text:'COO & CEO: “AI Adoption” shows who is really using their AI assistant, by department and feature, with trends, check-ins and Marcus’s daily, weekly and monthly reports (counts only — conversations stay private). Everyone: the assistants now talk more naturally and warmly, in your language.',
+  audience:{groups:['all']}});
+
+/* ===== t88_channels.js — build 33: WhatsApp and Slack chats in the portal, pictures for the assistants, Slack & WhatsApp settings.
+   • WhatsApp chats (“WhatsApp · …”): messages from outside show the sender's name with a WhatsApp tag; what a person types there is sent to
+     them on WhatsApp (their own decision). Talking to an assistant by name (“Lia, i-draft mo ng reply”) or “sige” / “cancel” stays inside the
+     portal and goes to the assistant. Sent / delivered / read / failed ticks on outgoing messages.
+   • Slack chats (“#ops · Slack”, “Slack · my assistant”): a copy of what was asked in Slack and the answers.
+   • A picture sent without text still goes to the server agent (it can read pictures now).
+   • Administration → Finance & Cora: Slack / WhatsApp status, switches, and who gets the WhatsApp inbox. ===== */
+const WA_CMD = /^\s*(sige|sige na|send|send it|ipadala|ipadala mo|go|cancel|wag|huwag|wag na|huwag na)\s*[.!]*\s*$/i;
+const waChat = c => !!(c && c.wa);
+const slackChat = c => !!(c && c.slack);
+const WA_GREEN = '#25D366';
+function waAv(m){ const nm = String(m.name || m.by.slice(3) || 'W'); const ini = (nm.replace(/[^A-Za-z ]/g, '').trim().split(/\s+/).map(x=>x[0]).join('').slice(0, 2) || '☎').toUpperCase();
+  return `<div class="av" style="background:${WA_GREEN};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;width:32px;height:32px;border-radius:50%;flex:0 0 32px" title="WhatsApp">${esc(ini)}</div>`; }
+function waTick(w){ if(!w) return ''; const st = w.status;
+  const t = st==='read' ? ['✓✓', '#34B7F1', 'Read'] : st==='delivered' ? ['✓✓', '#8a8f98', 'Delivered'] : st==='sent' ? ['✓', '#8a8f98', 'Sent on WhatsApp'] : st==='failed' ? ['⚠️', '#d33', 'Not sent: ' + (w.error || '')] : ['🕓', '#8a8f98', 'Sending…'];
+  return `<span title="${esc(t[2])}" style="color:${t[1]};font-weight:700;margin-right:4px">${t[0]}</span>${st==='failed' ? `<span style="color:#d33">not sent</span> ` : ''}`; }
+
+/* how messages look */
+{ const _mb = msgBlock; msgBlock = function(m, prev){ let h = _mb.apply(this, arguments); try{
+    if(String(m.by || '').startsWith('wa:')){
+      const nm = m.name || m.by.slice(3);
+      h = h.replace(/<div class="who"[^>]*>[^<]*/, `<div class="who">${esc(nm)} <span class="ai-chip" style="background:${WA_GREEN}22;color:#128C7E">WhatsApp</span>`);
+      h = h.replace(new RegExp(`(data-mid="${m.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">)[\\s\\S]*?(<div style="min-width:0">)`), `$1${waAv(m)}$2`);
+    }
+    if(m.wa) h = h.replace(/(<div class="when"[^>]*>)/, `$1${waTick(m.wa)}`);
+    if(m.via==='slack') h = h.replace(/(<div class="when"[^>]*>)/, `$1<span class="hint" style="margin-right:4px">via Slack ·</span>`);
+  }catch(e){} return h; }; }
+{ const _ms = msgSig; msgSig = (m, prev) => _ms(m, prev) + JSON.stringify([m.wa?.status || '', m.name || '']); }
+{ const _ca = chatAvatar; chatAvatar = function(c){ if(waChat(c)) return `<div class="av" style="background:${WA_GREEN};color:#fff;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;font-size:17px" title="WhatsApp">✆</div>`;
+    if(slackChat(c) && !c.ai) return `<div class="av" style="background:#4A154B;color:#fff;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;font-weight:800" title="Slack">#</div>`;
+    return _ca.apply(this, arguments); }; }
+
+/* a note on top of WhatsApp / Slack chats */
+function channelNote(c){
+  if(waChat(c)){ const last = c.waLastIn ? Date.parse(c.waLastIn) : 0; const open = last && Date.now() - last < 24*3600e3;
+    return `<div id="chNote" class="hint" style="margin:6px 10px;padding:8px 10px;border-radius:10px;background:${WA_GREEN}14;border:1px solid ${WA_GREEN}55;font-size:12.5px;line-height:1.45">
+      <b style="color:#128C7E">✆ WhatsApp · ${esc(c.waPhone || '')}</b>${c.waWho?.kind ? ` · ${esc(c.waWho.kind)}` : ''} — what you type here is <b>sent to them on WhatsApp</b>.
+      To ask the assistant instead, start with its name (e.g. “${esc(assistant?.(S().agentServer ? 'asst:' + (aicLeadFor?.(PERSON) || 'cora') : 'asst:cora')?.name || 'Cora')}, draft a reply”). Reply <b>sige</b> to send a draft, <b>cancel</b> to drop it.
+      ${open ? `<span style="color:#128C7E">Reply window open until ${esc(clock(new Date(last + 24*3600e3).toISOString()))}.</span>` : `<span style="color:#b26a00">They haven't messaged in 24 hours — WhatsApp only allows an approved template now.</span>`}</div>`; }
+  if(slackChat(c)) return `<div id="chNote" class="hint" style="margin:6px 10px;padding:8px 10px;border-radius:10px;background:#4A154B12;border:1px solid #4A154B44;font-size:12.5px">💬 <b>Slack</b> — a copy of what was asked in Slack${c.slack?.name ? ' (#' + esc(c.slack.name) + ')' : ''} and the assistant's answers. Reply in Slack to continue there.</div>`;
+  return '';
+}
+{ const _rc = RENDER.chat; RENDER.chat = function(){ const r = _rc.apply(this, arguments); try{ const c = CHATS.find(x=>x.id===CHAT_OPEN); el('chNote')?.remove();
+      const sc = el('chatScroll'); const h = channelNote(c); if(sc && h) sc.insertAdjacentHTML('beforebegin', h); }catch(e){} return r; }; }
+
+/* sending in a WhatsApp chat: free text → WhatsApp; “Name, …” or sige/cancel → the assistant */
+const waForAssistant = (m, c) => WA_CMD.test(m.text || '') || !!(typeof admCalled==='function' && admCalled(m, c)) || ((typeof aicAddressed==='function' && (aicAddressed(m, c) || []).length) > 0);
+async function waSend(m){
+  if(!String(m.text || '').trim()) return toast('Only text can be sent on WhatsApp from here for now — pictures and files stay in the portal');
+  try{ await SYNC.flush?.(); }catch(e){}
+  try{ const d = await agentInvoke({action:'wa_send', msg:m.id}); if(d && d.ok === false) toast('⚠️ Not sent on WhatsApp: ' + (d.error || 'unknown error')); }
+  catch(e){ toast('⚠️ Not sent on WhatsApp: ' + e.message); }
+}
+{ const _sc = sendChat; sendChat = async function(){ const n0 = MESSAGES.length; const cid = CHAT_OPEN; const r = await _sc.apply(this, arguments);
+    try{ const c = CHATS.find(x=>x.id===cid); if(waChat(c)){ const m = MESSAGES.slice(n0).find(x=>x.by===PERSON && x.chat===c.id); if(m && !waForAssistant(m, c)) waSend(m); } }catch(e){ console.warn('wa send', e); }
+    return r; }; }
+/* the server agent only sees WhatsApp-chat messages meant for it (by name, or sige / cancel) */
+if(typeof agentSend==='function'){ const _as = agentSend; agentSend = function(m){ const c = CHATS.find(x=>x.id===m.chat);
+    if(waChat(c) && !waForAssistant(m, c)){ AGENT.sent.add(m.id); return; } return _as.apply(this, arguments); }; }
+/* a picture sent without text still goes to the server agent (it reads pictures) */
+{ const _sc = aicScan; aicScan = function(){ try{ if(typeof agentOn==='function' && agentOn() && SYNC.ready && PEOPLE[PERSON] && !['client','applicant'].includes(PEOPLE[PERSON].role)){
+      MESSAGES.filter(m=>m.by===PERSON && !m.text && (m.files||[]).some(f=>/^image\//i.test(f.type||'') || /\.(png|jpe?g|gif|webp)$/i.test(f.name||'')) && !AGENT.sent.has(m.id) && !AGENT.legacy.has(m.id) && Date.now() - Date.parse(m.at||0) < 2*60e3)
+        .forEach(m=>{ const c = CHATS.find(x=>x.id===m.chat); if(!c || (c.kind==='dm' && !c.ai) || waChat(c)) return; agentSend(m); }); } }catch(e){ console.warn('agent pictures', e); }
+    return _sc.apply(this, arguments); }; }
+
+/* ---------- Administration → Finance & Cora: Slack & WhatsApp ---------- */
+function chSet(k, v){ let s = SETTINGS.find(x=>x.id==='global'); if(!s){ s = {...DEFAULT_SETTINGS}; SETTINGS.push(s); } s[k] = v; recordChange(); audit(`Changed ${k} (Slack / WhatsApp settings)`); }
+function chInboxToggle(k, on){ const L = new Set(S().waInbox || []); on ? L.add(k) : L.delete(k); chSet('waInbox', [...L]); }
+async function chCheck(){ const b = el('chStatus'); if(!b) return;
+  try{ const d = await agentInvoke({action:'status'});
+    b.innerHTML = `<span class="hint">Slack</span> ${d.slack ? '<span class="badge b-approved">Connected</span>' : '<span class="badge b-draft">Not set up</span>'} &nbsp; <span class="hint">WhatsApp</span> ${d.whatsapp ? '<span class="badge b-approved">Connected</span>' : '<span class="badge b-draft">Not set up</span>'}`; }
+  catch(e){ b.innerHTML = `<span class="hint">Slack / WhatsApp</span> <span class="badge b-draft">cc-agent not reachable</span> ${esc(e.message)}`; } }
+{ const _fc = financeAdminCard; financeAdminCard = function(){ const h = _fc.apply(this, arguments); if(BACKEND.mode!=='live' || !isExec()) return h; setTimeout(chCheck, 120);
+    const s = S(); const inbox = new Set(s.waInbox || []);
+    const staff = Object.keys(PEOPLE).filter(k=>{ const p = PEOPLE[k]; return p && !p.resigned && ['head','hr','pm'].includes(p.role); }).sort((a, b)=>pname(a).localeCompare(pname(b)));
+    return h.replace(/<\/div><\/div>\s*$/, `<div class="nav-label" style="padding:14px 0 6px">Slack & WhatsApp — the assistants outside the portal</div>
+      <div id="chStatus" class="info-item" style="margin-bottom:8px"><span class="hint">Slack / WhatsApp</span><span class="spinner" style="display:inline-block"></span></div>
+      <label style="display:flex;gap:8px;font-size:13px;margin:4px 0"><input type="checkbox" style="width:auto" ${s.slackOff ? '' : 'checked'} onchange="chSet('slackOff', !this.checked)"><span><b>Answer in Slack</b> — DMs to the Slack app and @mentions in internal channels (matched to Ops Suite logins by email; payroll/HR never shared there)</span></label>
+      <label style="display:flex;gap:8px;font-size:13px;margin:4px 0"><input type="checkbox" style="width:auto" ${s.waOff ? '' : 'checked'} onchange="chSet('waOff', !this.checked)"><span><b>Receive WhatsApp messages</b> in “WhatsApp · …” chats</span></label>
+      <label style="display:flex;gap:8px;font-size:13px;margin:4px 0 8px"><input type="checkbox" style="width:auto" ${s.waAutoDraft === false ? '' : 'checked'} onchange="chSet('waAutoDraft', this.checked)"><span><b>Assistant drafts WhatsApp replies</b> — nothing is sent until a person says “sige”</span></label>
+      <div class="hint" style="margin:2px 0 4px">WhatsApp inbox — besides the COO, the CEO, a client's PM and HR (for applicants), these people see new WhatsApp chats:</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-bottom:8px">${staff.map(k=>`<label style="font-size:12.5px;display:flex;gap:5px;align-items:center"><input type="checkbox" style="width:auto" ${inbox.has(k)?'checked':''} onchange="chInboxToggle('${k}', this.checked)">${esc(pname(k))}</label>`).join('') || '<span class="hint">—</span>'}</div>
+      <button class="btn" onclick="chCheck()">Check Slack & WhatsApp</button></div></div>`); }; }
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-channels', build:'2026-12-08 · 33', type:'feature', modules:['t88_channels'],
+  title:'Assistants read pictures, work in Slack and WhatsApp — each with their own personality', text:'Send a screenshot, receipt or document photo and the assistant reads it. Each assistant now has their own voice (Jose, Cora, Lia, Ella, Mara, Nora, Dex, Marcus) and answers in your language. When Slack is connected you can DM them or @mention them in internal channels. WhatsApp messages to the company number get their own chat with a reply drafted for you, and nothing is sent until you say “sige”.',
   audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */

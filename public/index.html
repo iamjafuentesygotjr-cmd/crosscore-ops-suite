@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-09 · 34';
+const BUILD_ID = '2026-12-09 · 35';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -55462,6 +55462,31 @@ function authClearDead(){
       authBanner(`Your session ended — please sign in again. Nothing you saved is lost. <button class="btn primary" onclick="authSignInAgain()">Sign in</button>`); }
     return ok; }; }
 async function authSignInAgain(){ try{ await SYNC.flush(true); }catch(e){} authClearDead(); try{ AUTHX.userOut = true; await BACKEND.sb.auth.signOut({scope:'local'}); }catch(e){} location.reload(); }
+
+/* ---------- if something breaks while opening the dashboard: stay signed in, and show what broke ---------- */
+const CCF = {until:0};
+function ccFatal(where, e){
+  try{ console.error(where, e);
+    let d = el('ccFatal');
+    if(!d){ d = document.createElement('div'); d.id = 'ccFatal';
+      d.style.cssText = 'position:fixed;left:50%;top:76px;transform:translateX(-50%);z-index:2147483000;width:min(920px,94vw);max-height:60vh;overflow:auto;background:#fff1f1;border:2px solid #d33;color:#6b0000;border-radius:12px;padding:12px 14px;font:12.5px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;box-shadow:0 12px 32px rgba(0,0,0,.25)';
+      document.body.appendChild(d); }
+    const line = `⚠️ ${where}: ${e?.message || e}\n${String(e?.stack || '').split('\n').slice(0, 7).join('\n')}`;
+    d.textContent = (d.dataset.n ? d.textContent.split('\n\n(Screenshot')[0] + '\n\n' : '') + line + '\n\n(Screenshot this box for Claude. You are still signed in. ✕ to close)';
+    d.dataset.n = '1'; d.onclick = ()=>d.remove();
+  }catch(x){}
+}
+{ const _lo = liveOpen; liveOpen = function(){
+    CCF.until = Date.now() + 45000;
+    try{ return _lo.apply(this, arguments); }
+    catch(e){
+      if(!SYNC.ready) throw e;            // account problems (not linked, disabled…) still show on the sign-in page
+      ccFatal('Opening the dashboard', e);
+      try{ el('login').style.display = 'none'; }catch(x){}
+      try{ go('home'); }catch(x){ ccFatal('Opening Home', x); }
+    } }; }
+window.addEventListener('error', ev=>{ if(Date.now() < CCF.until) ccFatal('Page error', ev.error || ev.message); });
+window.addEventListener('unhandledrejection', ev=>{ if(Date.now() < CCF.until && !/fetch|network|abort/i.test(String(ev.reason?.message || ev.reason))) ccFatal('Page error', ev.reason); });
 
 /* <<< OCT24 MODULES <<< */
 </script>

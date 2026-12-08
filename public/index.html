@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-08 · 31';
+const BUILD_ID = '2026-12-08 · 32';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -55094,6 +55094,239 @@ if(typeof conAgents==='function'){ const _ca = conAgents; conAgents = function()
 (window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-all', build:'2026-12-08 · 31', type:'feature', modules:['t86_access', 't82_dex'],
   title:'The whole AI team, for everyone — and 🛠 Debugging Reports is now JA and Yam',
   text:'Everyone can now see and message every assistant — Cora, Nora, Lia, Ella, Mara, Jose and Dex — from any page (🤖 AI Team). Each one still only shows or changes what you yourself are allowed to. Code fixes from Dex are now approved by JA or Yam in 🛠 Debugging Reports.',
+  audience:{groups:['all']}});
+
+/* ===== t87_aiadopt.js — build 32: 📊 AI Adoption (COO & CEO) =====
+   Who is really using their AI assistant, how, and whether adoption is growing — from recorded activity only:
+   messages people send to their assistants, questions to assistants in chats, Ask Cora / Ask Marcus questions and drafts,
+   and what they delegated (tasks, meetings, emails, requests). Assistant replies, AI-to-AI messages, reminders and background
+   jobs are NOT counted. Only counts, dates and feature names — never what anyone wrote.
+   Marcus is the analyst: ask him in his thread (“Who hasn't used their assistant this week?”). Every weekday morning he writes the
+   daily report (weekly on Mondays, monthly on the 1st), and people who rarely use their assistant get a friendly check-in from it;
+   after 2 check-ins their department head is told, after 3 the COO — as a coaching opportunity, not a performance verdict. */
+let AIUSAGE = [], AIFOLLOW = [], AIREPORTS = [];
+COLL.aiusage = {get:()=>AIUSAGE, set:v=>AIUSAGE=v, aud:x=>[x.by]};
+COLL.aifollow = {get:()=>AIFOLLOW, set:v=>AIFOLLOW=v, aud:x=>x.aud||null};
+COLL.aireports = {get:()=>AIREPORTS, set:v=>AIREPORTS=v, aud:x=>x.aud||null};
+const AD = {from:null, to:null, preset:'7d', dept:'', asst:'', pos:'', q:'', sort:'interactions', dir:-1, data:null, trend:null, busy:false, err:'', tab:'overview', at:0};
+const adExecs = () => uniq([cooKey(), Object.keys(PEOPLE).find(k=>PEOPLE[k]?.role==='ceo')]).filter(Boolean);
+const adCan = () => adExecs().includes(PERSON);
+const adDay = d => new Date(Date.parse(d) + 8*3600e3).toISOString().slice(0, 10);
+const adToday = () => adDay(new Date().toISOString());
+const adAdd = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n*864e5).toISOString().slice(0, 10);
+const AD_CLASSES = ['Highly Active', 'Regularly Active', 'Occasionally Active', 'Rarely Active', 'Inactive'];
+const AD_CLASS_COLOR = {'Highly Active':'#7A4A06', 'Regularly Active':'#B5651D', 'Occasionally Active':'#D99A3E', 'Rarely Active':'#EBC88E', 'Inactive':'#E7E2DA'};
+const AD_FEATURE_NAME = {'assistant chat':'Chat with their assistant', 'asked in a chat':'Asked an assistant in a group chat', 'Ask Cora panel':'Ask Cora panel', 'Ask Marcus chat':'Ask Marcus chat', 'marcus draft':'Ask Marcus drafts',
+  search_reports:'Reports lookup', team_status:'Team status', get_client:'Client info / SOP', search_files:'File search', search_messages:'Message search', find_time:'Find a free time', client_messages:'Client portal messages',
+  search_content:'Content Board lookup', voice_profile:'Client voice', check_access:'Access check', create_reminder:'Reminders', send_followup:'Follow-ups to people', ask_assistant:'AI-to-AI coordination', open_concern:'Requests',
+  create_task:'Create task', update_task:'Update task', approve_task:'Approve deliverable', schedule_meeting:'Schedule meeting', reassign_tasks:'Reassign tasks', comment_task:'Task comments', client_team:'Client team access',
+  update_client:'Client info update', applicant_update:'Applicant updates', post_announcement:'Announcements', request_attendance_fix:'Attendance corrections', update_voice:'Marcus voice samples', reply_client:'Client replies',
+  send_email:'Emails', email:'Emails', 'scheduled email':'Scheduled emails', escalate_concern:'Escalations', resolve_concern:'Resolved requests', update_concern:'Request updates', recall_memory:'Memory', open_followups:'Open follow-ups',
+  read_payroll:'Payroll lookup', read_hr_records:'HR records lookup', undo_action:'Undo', code_search:'Code search (Dex)', propose_fix:'Code fixes (Dex)', error_log:'Error log (Dex)', ai_usage:'AI usage (Marcus)'};
+const adF = k => AD_FEATURE_NAME[k] || String(k).replace(/_/g, ' ');
+
+/* ---------- Ask Marcus drafts are counted (one record per person per day, counts only) ---------- */
+function adCount(feature){ try{ if(!PEOPLE[PERSON] || ['client','applicant'].includes(ROLE)) return; const day = adToday(); const id = `AU-${day}-${PERSON}`;
+    let r = AIUSAGE.find(x=>x.id===id); if(!r){ r = {id, by:PERSON, day, counts:{}}; AIUSAGE.push(r); } r.counts[feature] = (r.counts[feature]||0) + 1; r.at = nowISO(); recordChange(); }catch(e){} }
+if(typeof aiStreamX==='function'){ const _sx = aiStreamX; aiStreamX = async function(){ const m = typeof mxfIsMarcus==='function' && mxfIsMarcus(); const r = await _sx.apply(this, arguments); if(m && r && r.text) adCount('marcus draft'); return r; }; }
+
+/* ---------- Marcus is the COO's and CEO's analyst (in their AI team list) ---------- */
+if(typeof conAgents==='function'){ const _ca = conAgents; conAgents = function(){ const L = _ca.apply(this, arguments); if(adCan() && !L.some(a=>a.id==='marcus')){ const at = L.findIndex(a=>a.id==='debug'); L.splice(at < 0 ? L.length : at, 0, {id:'marcus', name:'Marcus', what:'AI usage analyst — who is using their assistant, adoption by department, reports (and client writing)', self:true}); } return L; }; }
+if(typeof AX_PROFILES!=='undefined') AX_PROFILES.marcus = {designation:'AI Usage Analyst & Client Writing Assistant', team:'Office of the COO · Content & Engagement',
+  intro:'Marcus tracks how the whole company uses its AI assistants — who is active, which features help, which departments need support — and reports to the COO and the CEO. He also writes comments, replies and captions in each client’s voice.',
+  personality:'Observant, fair and encouraging — sees low usage as a chance to coach, not to blame.', style:'Numbers first, in plain words, then 2–4 practical recommendations.',
+  duties:['Daily, weekly and monthly AI adoption reports', 'Spots who rarely uses their assistant and arranges friendly check-ins', 'Compares departments and features', 'Client comments, replies and captions (Ask Marcus)'],
+  expertise:['AI adoption analytics', 'Coaching insights', 'Client voice'], help:['“Who hasn’t used their AI assistant this week?”', '“Show me adoption by department”', '“Compare this week with last week”', '“Which features is nobody using?”']};
+
+/* ---------- page ---------- */
+{ const at = NAV.findIndex(n=>n.id==='aicmd'); if(!NAV.some(n=>n.id==='aiadopt')) NAV.splice(at >= 0 ? at + 1 : NAV.length, 0, {id:'aiadopt', name:'AI Adoption', roles:['ceo','coo'], ico:I.task}); }
+if(!el('v-aiadopt')){ const v = document.createElement('div'); v.id = 'v-aiadopt'; v.className = 'view'; (el('v-aicmd')||el('v-dashboard'))?.after(v); }
+(function(){ const st = document.createElement('style'); st.textContent = `
+#v-aiadopt .ad-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px}#v-aiadopt .ad-filters select,#v-aiadopt .ad-filters input{width:auto;min-width:120px}
+#v-aiadopt .ad-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-bottom:14px}
+#v-aiadopt .ad-kpi{background:var(--surface,#fff);border:1px solid var(--line,#eee);border-radius:14px;padding:12px 14px}#v-aiadopt .ad-kpi b{display:block;font-size:24px;line-height:1.1;margin-top:4px}#v-aiadopt .ad-kpi small{color:var(--muted,#888);font-size:12px}
+#v-aiadopt .ad-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px;margin-bottom:12px}
+.ad-bars{display:flex;flex-direction:column;gap:6px}.ad-bar{display:grid;grid-template-columns:minmax(90px,38%) 1fr auto;gap:8px;align-items:center;font-size:12.5px}
+.ad-bar .tr{height:14px;background:transparent;border-radius:0 4px 4px 0;position:relative}.ad-bar .fl{height:14px;border-radius:0 4px 4px 0;background:#C27A1A;min-width:2px}
+.ad-bar .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ad-bar .vl{font-variant-numeric:tabular-nums;color:var(--ink-2,#444);font-weight:600}
+.ad-badge{display:inline-block;border-radius:99px;padding:2px 9px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.ad-tbl{width:100%;border-collapse:collapse;font-size:12.5px}.ad-tbl th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#888);padding:8px 6px;border-bottom:1px solid var(--line,#eee);cursor:pointer;white-space:nowrap}
+.ad-tbl td{padding:8px 6px;border-bottom:1px solid var(--line,#f0ece5);vertical-align:middle}.ad-tbl tr:hover td{background:rgba(194,122,26,.05)}.ad-tbl .num{text-align:right;font-variant-numeric:tabular-nums}
+.ad-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}.ad-note{font-size:12px;color:var(--muted,#888);margin:6px 0 0}
+.ad-tabs{display:flex;gap:6px;margin:0 0 12px;flex-wrap:wrap}.ad-tabs button{border:1px solid var(--line,#ddd);background:var(--surface,#fff);border-radius:99px;padding:6px 14px;font-weight:600;cursor:pointer}.ad-tabs button.on{background:#2a2216;color:#F8D57E;border-color:#2a2216}
+.ad-svg text{font:11px system-ui;fill:var(--muted,#777)}.ad-split{display:flex;height:18px;border-radius:5px;overflow:hidden;gap:2px;margin:6px 0}`; document.head.appendChild(st); })();
+
+/* ---------- data ---------- */
+function adRange(){ const t = adToday(); const p = AD.preset;
+  if(p==='today') return [t, t]; if(p==='7d') return [adAdd(t, -6), t]; if(p==='30d') return [adAdd(t, -29), t];
+  if(p==='week'){ const d = new Date(t + 'T00:00:00Z'); const dow = (d.getUTCDay() + 6) % 7; return [adAdd(t, -dow), t]; }
+  if(p==='lastweek'){ const d = new Date(t + 'T00:00:00Z'); const dow = (d.getUTCDay() + 6) % 7; return [adAdd(t, -dow - 7), adAdd(t, -dow - 1)]; }
+  if(p==='month') return [t.slice(0, 8) + '01', t]; if(p==='lastmonth'){ const f = new Date(t.slice(0, 8) + '01T00:00:00Z'); f.setUTCMonth(f.getUTCMonth() - 1); const fs = f.toISOString().slice(0, 10); return [fs, adAdd(t.slice(0, 8) + '01', -1)]; }
+  return [AD.from || adAdd(t, -6), AD.to || t]; }
+async function adLoad(force){
+  const [f, t] = adRange(); const tf = adAdd(t, -83) < f ? adAdd(t, -83) : f;
+  if(!force && AD.data && AD.key === f + t && Date.now() - AD.at < 60e3) return;
+  AD.busy = true; AD.err = ''; AD.key = f + t;
+  try{
+    if(BACKEND.mode==='live'){ const a = await BACKEND.sb.rpc('cc_ai_usage', {p_from:f, p_to:t}); if(a.error) throw new Error(a.error.message); AD.data = a.data;
+      const b = await BACKEND.sb.rpc('cc_ai_usage', {p_from:tf, p_to:t}); if(!b.error) AD.trend = b.data; }
+    else { AD.data = adLocal(f, t); AD.trend = adLocal(tf, t); }
+    AD.at = Date.now();
+  }catch(e){ AD.err = e.message || String(e); }
+  AD.busy = false; if(CURRENT==='aiadopt') RENDER.aiadopt();
+}
+/* demo copy: the same picture from the data in this browser */
+function adDeptOf(k){ const p = PEOPLE[k]||{}; const pos = String(p.sub||'').toLowerCase();
+  if(adExecs().includes(k)) return 'Executive'; if(p.role==='hr') return 'HR'; if(/market|sales|content|creative|graphic|design|video|social|copy/.test(pos)) return 'Marketing';
+  if(p.role==='manager' || /project manager/.test(pos)) return 'Project Management'; if(/financ|account|payroll|bookkeep/.test(pos)) return 'Finance'; return 'VAs & Client Operations'; }
+function adAsstOf(k){ if(k===cooKey()) return 'pa-coo'; if(k===Object.keys(PEOPLE).find(x=>PEOPLE[x]?.role==='ceo')) return 'cora'; const own = pmAssistants().find(a=>a.pm===k); if(own) return own.id;
+  const d = adDeptOf(k); if(d==='HR') return 'nora'; if(d==='Marketing'){ const m = pmAssistants().find(a=>a.pm==='kiara'); if(m) return m.id; }
+  const c = CLIENTS.find(c=>(c.team||[]).includes(k) && !(typeof isEnded==='function' && isEnded(c))); const pm = c && (c.pms||[c.mgr]).find(Boolean); const a = pm && pmAssistants().find(x=>x.pm===pm); return a ? a.id : 'cora'; }
+function adClass(active, wd, total, t){ if(!total) return 'Inactive'; const r = active / Math.max(wd, 1);
+  if(r >= t.highRatio && total / Math.max(wd, 1) >= t.highAvg) return 'Highly Active'; if(r >= t.regularRatio) return 'Regularly Active'; if(r >= t.occasionalRatio) return 'Occasionally Active'; return 'Rarely Active'; }
+const adThr = () => ({highRatio:0.8, highAvg:5, regularRatio:0.5, occasionalRatio:0.2, ...(S().aiUsageThresholds||{})});
+function adLocal(f, t){
+  const inR = iso => { const d = adDay(iso||''); return d >= f && d <= t; }; const ev = [];
+  const aiChat = new Set(CHATS.filter(c=>c.ai).map(c=>c.id));
+  MESSAGES.forEach(m=>{ if(aiChat.has(m.chat) && !isAssistantKey(m.by) && !m.sys && m.text && inR(m.at)) ev.push({k:m.by, day:adDay(m.at), kind:'chat', feature:'assistant chat'}); });
+  (typeof AGENTRUNS!=='undefined' ? AGENTRUNS : []).forEach(r=>{ if(r.sys || !inR(r.at)) return; if(!aiChat.has(r.chat) && r.status!=='silent') ev.push({k:r.by, day:adDay(r.at), kind:'ask', feature:'asked in a chat'});
+    (r.steps||[]).forEach(s=>{ if(!s.tool || ['post_message','confirm_action','propose_action'].includes(s.tool)) return; ev.push({k:r.by, day:adDay(r.at), kind:s.tool==='ask_assistant'?'coord':s.tool==='send_followup'?'followup':'tool', feature:s.tool}); }); });
+  (typeof AICHATS!=='undefined' ? AICHATS : []).forEach(c=>(c.msgs||[]).forEach(m=>{ if(m.role==='user' && m.at && inR(m.at)) ev.push({k:c.owner, day:adDay(m.at), kind:'chat', feature:c.assistant==='marcus'?'Ask Marcus chat':'Ask Cora panel'}); }));
+  AIUSAGE.forEach(u=>{ if(u.day>=f && u.day<=t) Object.entries(u.counts||{}).forEach(([fe, n])=>{ for(let i=0;i<Math.min(n,200);i++) ev.push({k:u.by, day:u.day, kind:'chat', feature:fe}); }); });
+  (typeof EMAILS!=='undefined' ? EMAILS : []).forEach(e=>{ if(inR(e.at)) ev.push({k:e.by, day:adDay(e.at), kind:'email', feature:e.sendAt?'scheduled email':'email', status:e.status}); });
+  (typeof CONCERNS!=='undefined' ? CONCERNS : []).forEach(c=>{ if(inR(c.at)) ev.push({k:c.by, day:adDay(c.at), kind:'request', feature:c.category||'other', status:c.status}); });
+  let wd = 0; for(let d=f; d<=t; d=adAdd(d,1)){ const w = new Date(d+'T00:00:00Z').getUTCDay(); if(w>0 && w<6) wd++; } wd = Math.max(wd, 1);
+  const thr = adThr(); const keys = Object.keys(PEOPLE).filter(k=>!['client','applicant'].includes(PEOPLE[k]?.role));
+  const people = keys.map(k=>{ const E = ev.filter(e=>e.k===k); const I = E.filter(e=>['chat','ask'].includes(e.kind)); const days = new Set(I.map(e=>e.day)); const fe = {};
+    E.forEach(e=>{ if(e.feature) fe[e.feature] = (fe[e.feature]||0) + 1; }); const daily = {}; I.forEach(e=>daily[e.day] = (daily[e.day]||0) + 1);
+    const em = E.filter(e=>e.kind==='email');
+    return {key:k, name:pname(k), role:PEOPLE[k]?.role, position:PEOPLE[k]?.sub||'', dept:adDeptOf(k), assistant:adAsstOf(k), interactions:I.length, active_days:days.size, avg_per_workday:+(I.length/wd).toFixed(2),
+      delegated:E.filter(e=>e.kind==='action').length, completed:0, pending:E.filter(e=>e.kind==='request' && !['Resolved','Completed'].includes(e.status)).length, requests:E.filter(e=>e.kind==='request').length,
+      followups:E.filter(e=>e.kind==='followup').length, coord:E.filter(e=>e.kind==='coord').length, emails:{prepared:em.length, scheduled:em.filter(e=>e.status==='scheduled'||e.feature==='scheduled email').length, sent:em.filter(e=>e.status==='sent').length},
+      features:Object.fromEntries(Object.entries(fe).sort((a,b)=>b[1]-a[1]).slice(0,6)), daily, last:[...days].sort().pop()||null, class:adClass(days.size, wd, I.length, thr)}; }).sort((a,b)=>b.interactions-a.interactions);
+  const daily = {}; ev.forEach(e=>{ const d = daily[e.day] = daily[e.day] || {day:e.day, interactions:0, users:new Set(), coord:0, delegated:0}; if(['chat','ask'].includes(e.kind)){ d.interactions++; d.users.add(e.k); } if(e.kind==='coord') d.coord++; if(e.kind==='action') d.delegated++; });
+  const fe = {}; ev.forEach(e=>{ if(e.feature) fe[e.feature] = (fe[e.feature]||0) + 1; });
+  return {from:f, to:t, workdays:wd, thresholds:thr, people, daily:Object.values(daily).sort((a,b)=>a.day.localeCompare(b.day)).map(d=>({...d, users:d.users.size})), features:fe, coord_total:ev.filter(e=>e.kind==='coord').length,
+    emails:{prepared:ev.filter(e=>e.kind==='email').length, scheduled:ev.filter(e=>e.kind==='email' && (e.status==='scheduled'||e.feature==='scheduled email')).length, sent:ev.filter(e=>e.kind==='email' && e.status==='sent').length, failed:ev.filter(e=>e.kind==='email' && e.status==='failed').length},
+    all_features:Object.keys(AD_FEATURE_NAME).filter(k=>!/Dex|Marcus\)|lookup$/.test(AD_FEATURE_NAME[k])), followups:AIFOLLOW.slice()};
+}
+
+/* ---------- small charts (one hue, labelled, hover titles; a table view is the people list) ---------- */
+function adBars(items, o={}){ const max = Math.max(o.max || 0, ...items.map(i=>i.value), 1);
+  return `<div class="ad-bars" role="list">${items.map(i=>`<div class="ad-bar" role="listitem" title="${esc(i.label)}: ${esc(i.title || i.value + (o.unit||''))}"><span class="lb">${esc(i.label)}</span><span class="tr"><span class="fl" style="display:block;width:${Math.max(0.5, 100*i.value/max)}%;background:${i.color||o.color||'#C27A1A'}"></span></span><span class="vl">${esc(i.text ?? (i.value + (o.unit||'')))}</span></div>`).join('') || '<div class="hint">No activity in this period yet.</div>'}</div>`; }
+function adLine(pts, o={}){ const W = 640, H = o.h || 170, P = {l:34, r:24, t:10, b:22}; if(!pts.length) return '<div class="hint">No activity in this period yet.</div>';
+  const max = Math.max(1, ...pts.map(p=>p.y)); const x = i => P.l + (pts.length===1 ? (W-P.l-P.r)/2 : i * (W-P.l-P.r) / (pts.length-1)); const y = v => H - P.b - v * (H-P.t-P.b) / max;
+  const ticks = [0, Math.round(max/2), max]; const every = Math.ceil(pts.length / 8);
+  return `<svg class="ad-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(o.label||'trend')}">${ticks.map(v=>`<line x1="${P.l}" x2="${W-P.r}" y1="${y(v)}" y2="${y(v)}" stroke="#ece6dc"/><text x="${P.l-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`).join('')}
+    <polyline fill="none" stroke="${o.color||'#C27A1A'}" stroke-width="2" stroke-linejoin="round" points="${pts.map((p,i)=>`${x(i)},${y(p.y)}`).join(' ')}"/>
+    ${pts.map((p,i)=>`<g><circle cx="${x(i)}" cy="${y(p.y)}" r="4" fill="${o.color||'#C27A1A'}" stroke="var(--surface,#fff)" stroke-width="2"/><circle cx="${x(i)}" cy="${y(p.y)}" r="12" fill="transparent"><title>${esc(p.x)}: ${p.y}${o.unit||''}</title></circle>${i % every === 0 || i===pts.length-1 ? `<text x="${x(i)}" y="${H-6}" text-anchor="middle">${esc(p.lab || p.x.slice(5))}</text>` : ''}</g>`).join('')}</svg>`; }
+const adBadge = c => `<span class="ad-badge" style="background:${AD_CLASS_COLOR[c]};color:${['Highly Active','Regularly Active'].includes(c)?'#fff':'#3b2a12'}">${esc(c)}</span>`;
+const adCard = (title, body, note) => `<div class="card"><div class="card-h"><h3>${title}</h3></div><div class="card-b">${body}${note?`<p class="ad-note">${note}</p>`:''}</div></div>`;
+
+/* ---------- render ---------- */
+RENDER.aiadopt = () => { const v = el('v-aiadopt'); if(!v) return;
+  if(!adCan()){ v.innerHTML = '<div class="empty">AI Adoption is for the COO and the CEO.</div>'; return; }
+  if(!AD.data && !AD.busy){ adLoad(); }
+  const d = AD.data; const [f, t] = adRange();
+  const P = d ? d.people.filter(p=>!adExecs().includes(p.key) || AD.dept==='Executive').filter(p=>(!AD.dept || p.dept===AD.dept) && (!AD.asst || p.assistant===AD.asst) && (!AD.pos || p.position===AD.pos) && (!AD.q || p.name.toLowerCase().includes(AD.q.toLowerCase()))) : [];
+  const depts = d ? uniq(d.people.map(p=>p.dept)).sort() : [], assts = d ? uniq(d.people.map(p=>p.assistant)) : [], poss = d ? uniq(d.people.map(p=>p.position).filter(Boolean)).sort() : [];
+  const active = P.filter(p=>p.interactions > 0).length, tot = (k)=>P.reduce((s,p)=>s + (k(p)||0), 0);
+  const filt = `<div class="ad-filters">
+    <select onchange="AD.preset=this.value;AD.data=null;RENDER.aiadopt()" aria-label="Period">${[['today','Today'],['7d','Last 7 days'],['week','This week'],['lastweek','Last week'],['30d','Last 30 days'],['month','This month'],['lastmonth','Last month'],['custom','Custom…']].map(([k,l])=>`<option value="${k}" ${AD.preset===k?'selected':''}>${l}</option>`).join('')}</select>
+    ${AD.preset==='custom' ? `<input type="date" value="${f}" onchange="AD.from=this.value;AD.data=null;RENDER.aiadopt()" aria-label="From"><input type="date" value="${t}" onchange="AD.to=this.value;AD.data=null;RENDER.aiadopt()" aria-label="To">` : ''}
+    <select onchange="AD.dept=this.value;RENDER.aiadopt()" aria-label="Department"><option value="">All departments</option>${depts.map(x=>`<option ${AD.dept===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
+    <select onchange="AD.asst=this.value;RENDER.aiadopt()" aria-label="Assistant"><option value="">All assistants</option>${assts.map(x=>`<option value="${esc(x)}" ${AD.asst===x?'selected':''}>${esc(assistant(x)?.name||x)}</option>`).join('')}</select>
+    <select onchange="AD.pos=this.value;RENDER.aiadopt()" aria-label="Position"><option value="">All positions</option>${poss.map(x=>`<option ${AD.pos===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
+    <input type="search" placeholder="Employee…" value="${esc(AD.q)}" oninput="AD.q=this.value;clearTimeout(AD.qt);AD.qt=setTimeout(RENDER.aiadopt,250)" aria-label="Employee">
+    <button class="btn" onclick="adLoad(true)">↻ Refresh</button><span class="hint">${f}${f!==t?' → '+t:''} · ${d?d.workdays:'…'} workday(s)${AD.at?` · updated ${new Date(AD.at).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}`:''}</span></div>`;
+  const tabs = `<div class="ad-tabs">${[['overview','Overview'],['people','People'],['followups','Check-ins'],['reports','Reports'],['settings','Settings']].map(([k,l])=>`<button class="${AD.tab===k?'on':''}" onclick="AD.tab='${k}';RENDER.aiadopt()">${l}</button>`).join('')}<button class="btn" style="margin-left:auto" onclick="fltPick('marcus')">💬 Ask Marcus</button></div>`;
+  let body = '';
+  if(AD.err) body = `<div class="card"><div class="card-b">⚠ ${esc(AD.err)} ${/cc_ai_usage/.test(AD.err)?'— run the build 32 SQL update first.':''}</div></div>`;
+  else if(!d) body = '<div class="card"><div class="card-b"><span class="spinner" style="display:inline-block"></span> Loading usage…</div></div>';
+  else if(AD.tab==='overview') body = adOverview(P, d, active, tot);
+  else if(AD.tab==='people') body = adPeople(P, d);
+  else if(AD.tab==='followups') body = adFollowups(d);
+  else if(AD.tab==='reports') body = adReports();
+  else body = adSettings(d);
+  v.innerHTML = `<div class="page-head"><div><h2>📊 AI Adoption</h2><p>Who is using their AI assistant, how, and whether it is growing — from recorded activity only (counts, never message content). Low usage is a coaching opportunity, not a verdict.</p></div></div>${filt}${tabs}${body}`;
+};
+function adOverview(P, d, active, tot){
+  const n = P.length || 1; const T = AD.trend || d;
+  const kpis = [['People with AI access', P.length], ['Active', `${active} <small>(${Math.round(100*active/n)}%)</small>`], ['Inactive', P.length - active], ['Interactions', tot(p=>p.interactions)],
+    ['Tasks delegated', tot(p=>p.delegated)], ['Completed', tot(p=>p.completed)], ['Pending / unresolved', tot(p=>p.pending)], ['Emails prepared · scheduled · sent', `${tot(p=>p.emails?.prepared)} · ${tot(p=>p.emails?.scheduled)} · ${tot(p=>p.emails?.sent)}`], ['AI-to-AI coordination', tot(p=>p.coord)], ['Follow-ups to people', tot(p=>p.followups)]];
+  // daily trend (selected period) and weekly comparison / adoption growth (last 12 weeks)
+  const days = []; for(let x=d.from; x<=d.to; x=adAdd(x,1)) days.push(x); const dm = Object.fromEntries((d.daily||[]).map(r=>[r.day, r]));
+  const wk = {}; const tp = (T.people||[]).filter(p=>P.some(q=>q.key===p.key));
+  (T.daily||[]).forEach(r=>{ const dt = new Date(r.day+'T00:00:00Z'); const mon = adAdd(r.day, -((dt.getUTCDay()+6)%7)); (wk[mon] = wk[mon] || {i:0, users:new Set(), co:0}).i += r.interactions; wk[mon].co += r.coord||0; });
+  tp.forEach(p=>Object.entries(p.daily||{}).forEach(([day, c])=>{ if(!c) return; const dt = new Date(day+'T00:00:00Z'); const mon = adAdd(day, -((dt.getUTCDay()+6)%7)); (wk[mon] = wk[mon] || {i:0, users:new Set(), co:0}).users.add(p.key); }));
+  const weeks = Object.keys(wk).sort().slice(-12);
+  const mo = {}; (T.daily||[]).forEach(r=>{ const m = r.day.slice(0,7); mo[m] = (mo[m]||0) + r.interactions; });
+  const deptA = uniq(P.map(p=>p.dept)).map(x=>{ const g = P.filter(p=>p.dept===x); const a = g.filter(p=>p.interactions>0).length; return {label:x, value:Math.round(100*a/g.length), text:`${Math.round(100*a/g.length)}% (${a}/${g.length})`}; }).sort((a,b)=>b.value-a.value);
+  const cls = AD_CLASSES.map(c=>({c, n:P.filter(p=>p.class===c).length}));
+  const feats = Object.entries(d.features||{}).sort((a,b)=>b[1]-a[1]); const unused = (d.all_features||[]).filter(k=>!(d.features||{})[k]);
+  return `<div class="ad-kpis">${kpis.map(([l,v])=>`<div class="ad-kpi"><small>${l}</small><b>${v}</b></div>`).join('')}</div>
+  <div class="ad-grid">
+    ${adCard('Daily usage', adLine(days.map(x=>({x, y:dm[x]?.interactions||0})), {label:'Interactions per day', unit:' interactions'}), 'Interactions per day (messages and questions people sent to the assistants).')}
+    ${adCard('Active vs inactive', `<div class="ad-split" role="img" aria-label="${active} active, ${P.length-active} inactive"><span style="flex:${active||0.0001};background:#C27A1A"></span><span style="flex:${(P.length-active)||0.0001};background:#E7E2DA"></span></div><div class="hint">● ${active} active (${Math.round(100*active/n)}%) · ○ ${P.length-active} inactive</div>
+      <h5 style="margin:14px 0 6px;font-size:12px">Activity level</h5>${adBars(cls.map(x=>({label:x.c, value:x.n, color:AD_CLASS_COLOR[x.c]})), {max:P.length})}`, `Levels use your thresholds (Settings) over ${d.workdays} workday(s).`)}
+    ${adCard('Adoption by department', adBars(deptA, {max:100, unit:'%'}), 'Share of people in each department who used an assistant at least once in this period.')}
+    ${adCard('Weekly usage (last 12 weeks)', adBars(weeks.map(w=>({label:'Week of ' + w.slice(5), value:wk[w].i})), {unit:''}), 'Interactions per week.')}
+    ${adCard('Adoption growth', adLine(weeks.map(w=>({x:w, lab:w.slice(5), y:Math.round(100*wk[w].users.size/n)})), {label:'Weekly active users %', unit:'% of people'}), 'Share of people who used an assistant each week.')}
+    ${adCard('Monthly comparison', adBars(Object.keys(mo).sort().slice(-6).map(m=>({label:m, value:mo[m]}))), '')}
+    ${adCard('Most active', adBars(P.filter(p=>p.interactions>0).slice(0,10).map(p=>({label:p.name, value:p.interactions}))), '')}
+    ${adCard('Delegation & completion', adBars([{label:'Delegated', value:tot(p=>p.delegated)}, {label:'Completed', value:tot(p=>p.completed)}, {label:'Pending / unresolved', value:tot(p=>p.pending)}]), tot(p=>p.delegated) ? `Completion rate: ${Math.round(100*tot(p=>p.completed)/Math.max(1,tot(p=>p.delegated)))}%` : '')}
+    ${adCard('Features used', adBars(feats.slice(0,12).map(([k,v])=>({label:adF(k), value:v}))) + (unused.length ? `<h5 style="margin:14px 0 6px;font-size:12px">Not used in this period</h5><div class="hint">${unused.map(adF).join(' · ')}</div>` : ''), '')}
+    ${adCard('AI-to-AI coordination', adBars(weeks.map(w=>({label:'Week of ' + w.slice(5), value:wk[w].co}))), `Total in this period: ${d.coord_total||0}. Assistants asking each other for help on someone's request.`)}
+    ${adCard('Emails through the assistants', adBars([{label:'Prepared', value:d.emails?.prepared||0}, {label:'Scheduled', value:d.emails?.scheduled||0}, {label:'Sent', value:d.emails?.sent||0}, {label:'Failed', value:d.emails?.failed||0}]), '')}
+  </div>`; }
+function adPeople(P, d){
+  const s = AD.sort, dir = AD.dir; const L = P.slice().sort((a,b)=>{ const va = s==='name'||s==='dept'||s==='class' ? String(a[s]) : s==='last' ? String(a.last||'') : +a[s]||0; const vb = s==='name'||s==='dept'||s==='class' ? String(b[s]) : s==='last' ? String(b.last||'') : +b[s]||0; return (va > vb ? 1 : va < vb ? -1 : 0) * dir; });
+  const th = (k, l, num) => `<th class="${num?'num':''}" onclick="AD.sort='${k}';AD.dir=AD.sort==='${k}'?-AD.dir:-1;RENDER.aiadopt()">${l}${AD.sort===k?(AD.dir<0?' ↓':' ↑'):''}</th>`;
+  const fu = k => AIFOLLOW.filter(x=>x.person===k);
+  return `<div class="card"><div class="card-b ad-wrap"><table class="ad-tbl"><thead><tr>${th('name','Employee')}${th('dept','Department')}<th>Assistant</th>${th('class','Activity')}${th('interactions','Interactions',1)}${th('active_days','Active days',1)}${th('avg_per_workday','Avg / workday',1)}${th('delegated','Delegated',1)}${th('completed','Done',1)}${th('pending','Pending',1)}${th('followups','Follow-ups',1)}<th>Top features</th>${th('last','Last activity')}<th class="num">Check-ins</th></tr></thead>
+    <tbody>${L.map(p=>`<tr onclick="adPerson('${esc(p.key)}')" style="cursor:pointer"><td><b>${esc(p.name)}</b><div class="hint">${esc(p.position||'')}</div></td><td>${esc(p.dept)}</td><td>${esc(assistant(p.assistant)?.name||p.assistant)}</td><td>${adBadge(p.class)}</td>
+      <td class="num">${p.interactions}</td><td class="num">${p.active_days}</td><td class="num">${p.avg_per_workday}</td><td class="num">${p.delegated}</td><td class="num">${p.completed}</td><td class="num">${p.pending}</td><td class="num">${p.followups + (p.coord||0)}</td>
+      <td>${esc(Object.keys(p.features||{}).slice(0,3).map(adF).join(', ')||'—')}</td><td>${esc(p.last ? dstr(p.last) : 'never')}</td><td class="num">${fu(p.key).filter(x=>x.kind==='check-in').length}</td></tr>`).join('') || '<tr><td colspan="14" class="hint">Nobody matches these filters.</td></tr>'}</tbody></table>
+    <p class="ad-note">Tap a person for their history. Counts only — what people wrote to their assistant stays private.</p></div></div>`; }
+function adPerson(k){ const p = AD.data?.people.find(x=>x.key===k); if(!p) return; const T = AD.trend?.people.find(x=>x.key===k) || p;
+  const days = []; for(let x=adAdd(adToday(), -29); x<=adToday(); x=adAdd(x,1)) days.push(x);
+  const fu = AIFOLLOW.filter(x=>x.person===k).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+  openModal(`${p.name} — AI usage`, `<div class="hint" style="margin-bottom:8px">${esc(p.position||'')} · ${esc(p.dept)} · assistant: <b>${esc(assistant(p.assistant)?.name||p.assistant)}</b> · ${adBadge(p.class)}</div>
+    ${adLine(days.map(x=>({x, y:(T.daily||{})[x]||0})), {label:'Interactions per day, last 30 days', h:150})}
+    <div class="ad-kpis" style="margin-top:10px">${[['Interactions', p.interactions], ['Active days', `${p.active_days}/${AD.data.workdays}`], ['Delegated', p.delegated], ['Completed', p.completed], ['Pending', p.pending], ['Last activity', p.last ? dstr(p.last) : 'never']].map(([l,v])=>`<div class="ad-kpi"><small>${l}</small><b style="font-size:18px">${v}</b></div>`).join('')}</div>
+    <h4 style="margin:10px 0 6px">Features used</h4>${adBars(Object.entries(p.features||{}).map(([f2,n])=>({label:adF(f2), value:n})))}
+    <h4 style="margin:14px 0 6px">Check-ins and escalations</h4>${fu.length ? fu.map(x=>`<div style="padding:6px 0;border-bottom:1px solid var(--line,#eee);font-size:13px">${esc(dtstr(x.at))} — ${x.kind==='check-in' ? `friendly check-in #${x.level} from ${esc(assistant(x.agent)?.name||x.agent)} ${x.responded ? '· ✅ they replied' : '· no reply yet'}` : `escalated to ${esc(pname(x.to))} (coaching)`}</div>`).join('') : '<div class="hint">None yet.</div>'}
+    <p class="ad-note">Low usage can mean they need a short demo, the assistant doesn't fit their work yet, or something isn't working — ask them, or ask Marcus.</p>
+    <div class="cf-acts" style="margin-top:12px"><button class="btn" onclick="closeModal()">Close</button><button class="btn primary" onclick="closeModal();fltPick('marcus')">💬 Ask Marcus about ${esc(p.name.split(' ')[0])}</button></div>`, true); }
+function adFollowups(d){ const L = AIFOLLOW.slice().sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0, 200);
+  return adCard('Friendly check-ins and escalations', `<div class="ad-wrap"><table class="ad-tbl"><thead><tr><th>When</th><th>Person</th><th>What</th><th>Result</th></tr></thead><tbody>${L.map(x=>`<tr><td>${esc(dtstr(x.at))}</td><td>${esc(pname(x.person))}</td><td>${x.kind==='check-in'?`Check-in #${x.level} from ${esc(assistant(x.agent)?.name||x.agent)} (arranged by Marcus)`:`Told ${esc(pname(x.to))} — coaching opportunity`}</td><td>${x.kind==='check-in'?(x.responded?'✅ replied':'— no reply yet'):'—'}</td></tr>`).join('') || '<tr><td colspan="4" class="hint">No check-ins yet. They start after the first full week of measuring, on weekday mornings.</td></tr>'}</tbody></table></div>`,
+    'People classed Rarely Active or Inactive over the last 7 days get a friendly message from their own assistant (at most once a week). After 2 check-ins their department head is told; after 3, the COO.'); }
+function adReports(){ const L = AIREPORTS.slice().sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+  return `<div class="card"><div class="card-h"><h3>Marcus's reports</h3><div style="display:flex;gap:6px;flex-wrap:wrap">${['daily','weekly','monthly'].map(p=>`<button class="btn" onclick="adGen('${p}')">Generate ${p}</button>`).join('')}</div></div><div class="card-b">
+    ${L.map(r=>`<details style="border-bottom:1px solid var(--line,#eee);padding:8px 0" id="air-${esc(r.id)}"><summary style="cursor:pointer"><b>${esc(r.period[0].toUpperCase()+r.period.slice(1))}</b> · ${esc(r.from)}${r.from!==r.to?' → '+esc(r.to):''} · <span class="hint">${esc(r.headline||'')}</span></summary><div style="white-space:pre-wrap;font-size:13px;line-height:1.55;margin-top:8px">${esc(r.text||'')}</div></details>`).join('') || '<div class="hint">The first daily report arrives tomorrow morning (weekly on Mondays, monthly on the 1st). You can also generate one now.</div>'}</div></div>`; }
+async function adGen(per){ if(BACKEND.mode!=='live') return toast('Demo mode — in the live portal Marcus writes the report now');
+  toast('Marcus is writing the ' + per + ' report…'); try{ const r = await agentInvoke({action:'ai_report', period:per}); if(r.error) return toast('⚠ ' + r.error); toast('✅ Report ready'); setTimeout(()=>RENDER.aiadopt(), 1500); }catch(e){ toast('⚠ ' + e.message); } }
+function adSettings(d){ const t = adThr(); const on = S().aiAdoptNudges !== false;
+  return adCard('Activity levels and check-ins', `<div class="grid cols-2">
+      <div class="field"><label>Highly Active: active on at least (% of workdays)</label><input id="adT1" type="number" min="0" max="100" value="${Math.round(t.highRatio*100)}"></div>
+      <div class="field"><label>…and at least (interactions per workday)</label><input id="adT2" type="number" min="0" step="0.5" value="${t.highAvg}"></div>
+      <div class="field"><label>Regularly Active: active on at least (% of workdays)</label><input id="adT3" type="number" min="0" max="100" value="${Math.round(t.regularRatio*100)}"></div>
+      <div class="field"><label>Occasionally Active: active on at least (% of workdays)</label><input id="adT4" type="number" min="0" max="100" value="${Math.round(t.occasionalRatio*100)}"></div></div>
+    <div class="hint">Below that (but some use) = Rarely Active; no use = Inactive.</div>
+    <label style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" id="adNudge" style="width:auto" ${on?'checked':''}> Friendly check-ins from the assistants to people who rarely use them (weekday mornings)</label>
+    <button class="btn primary" onclick="adSaveSettings()">Save</button>`, ''); }
+function adSaveSettings(){ let s = SETTINGS.find(x=>x.id==='global'); if(!s){ s = {...DEFAULT_SETTINGS}; SETTINGS.push(s); }
+  const n = id => +el(id).value; s.aiUsageThresholds = {highRatio:n('adT1')/100, highAvg:n('adT2'), regularRatio:n('adT3')/100, occasionalRatio:n('adT4')/100}; s.aiAdoptNudges = el('adNudge').checked;
+  recordChange(); toast('Saved'); AD.data = null; RENDER.aiadopt(); }
+setInterval(()=>{ if(CURRENT==='aiadopt' && document.visibilityState==='visible' && !AD.busy && Date.now() - AD.at > 60e3) adLoad(true); }, 15e3);   // near real time
+
+/* links: cc://aiadopt and cc://aiadopt/<report> open the dashboard */
+if(typeof ADM_GO!=='undefined') ADM_GO.aiadopt = id=>{ go('aiadopt'); if(id && /^AIR-/.test(id)){ AD.tab = 'reports'; setTimeout(()=>{ RENDER.aiadopt(); const n = el('air-' + id); if(n){ n.open = true; n.scrollIntoView({block:'center'}); } }, 120); } };
+{ const _mt = msgText; msgText = function(m){ let h = _mt.apply(this, arguments); if(!/cc:\/\/aiadopt/.test(h)) return h;
+    return h.replace(/cc:\/\/aiadopt(?:\/([A-Za-z0-9_.:~\-]+))?/g, (_, id)=>`<button class="aic-res" onclick="event.stopPropagation();admOpen('aiadopt','${String(id||'').replace(/'/g, '')}')">Open ↗</button>`); }; }
+
+(window.OPS_RELEASE = window.OPS_RELEASE || []).push({id:'ai-adopt', build:'2026-12-08 · 32', type:'feature', modules:['t87_aiadopt'],
+  title:'AI Adoption dashboard — and friendlier assistants', text:'COO & CEO: “AI Adoption” shows who is really using their AI assistant, by department and feature, with trends, check-ins and Marcus’s daily, weekly and monthly reports (counts only — conversations stay private). Everyone: the assistants now talk more naturally and warmly, in your language.',
   audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */

@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-09 · 43';
+const BUILD_ID = '2026-12-09 · 45';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -55549,22 +55549,37 @@ function aiTaggedIds(t){ t = String(t||'').toLowerCase(); if(t.indexOf('@')<0) r
   try{ pmAssistants().forEach(a=>{ const nm = String(a.name||'').split(/\s+/)[0].toLowerCase(); if(nm && !/'s$/.test(nm) && has(nm)) out.push(a.id);
     if(a.pm && new RegExp('@' + first(a.pm).toLowerCase() + "['’]s (assistant|ai)").test(t)) out.push(a.id); }); }catch(e){}
   return uniq(out); }
+/* build 44: assistants a message names without @ (the server then decides from context whether they are spoken TO) */
+function aiAgentWords(){ const L = [['pa-coo', ['jose', 'coo assistant']], ['cora', ['cora']], ['nora', ['nora', 'hr assistant']], ['debug', ['dex', 'debug assistant']], ['marcus', ['marcus']]];
+  try{ pmAssistants().forEach(a=>{ const w = []; const nm = String(a.name||'').split(/\s+/)[0].toLowerCase(); if(nm && !/'s$/.test(nm)) w.push(nm); if(a.pm){ w.push(first(a.pm).toLowerCase() + "'s assistant", first(a.pm).toLowerCase() + '’s assistant'); } L.push([a.id, w]); }); }catch(e){}
+  return L; }
+function aiNamedIds(t){ t = String(t||'').toLowerCase(); return uniq(aiAgentWords().filter(([k, ws])=>ws.some(w=>new RegExp('(^|[^a-z0-9_@])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z]|$)').test(t))).map(([k])=>k)); }
+/* clear forms of address (same rule as the server): “Nora, …”, “Hi Nora!”, “Nora pakicheck …”, “…, Nora?” — for the portal's own helpers when the server is off */
+const AI_ASK = 'can|could|would|will|please|pls|pakis?\\w*|pa-?\\w+|ano|anong|sino|kailan|saan|nasaan|paano|bakit|ilan|magkano|check|i-?check|help|tulungan|tulong|remind|find|hanap\\w*|send|ipadala|tingnan|gawa\\w*|create|make|set|add|file|i-?file|list|show|give|bigyan|draft|write|explain|what|who|when|where|why|how|is|are|do|does|did';
+function aiDirectIds(t){ t = String(t||'').trim().toLowerCase().replace(/^@/, ''); const out = [];
+  aiAgentWords().forEach(([k, ws])=>ws.forEach(w=>{ const W = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if(new RegExp('^\\W*(hi|hello|hey|uy|hoy|ok(ay)?|sige|good (morning|afternoon|evening)|magandang (umaga|hapon|gabi))?\\W*' + W + '\\s*[,:!?]').test(t) || new RegExp('^\\W*' + W + '\\s+(' + AI_ASK + ')\\b').test(t) || new RegExp(',\\s*' + W + '\\s*[?!.]*\\s*$').test(t)) out.push(k); }));
+  return uniq(out); }
 const AI_REPLY_WORD = /^\W*(sige|yes|yep|yup|go|go ahead|oo|opo|ok(ay)?|game|tuloy|gawin mo|do it|confirm(ed)?|approve(d)?|cancel|wag|huwag|no|hindi|stop)\b/i;
 const aiChatAllows = (c, k) => !Array.isArray(c?.agentsOnly) || c.agentsOnly.includes(k);
 /* may an assistant pick this message up at all? (its own thread, or explicitly @tagged where it is allowed) */
 function aiMayAnswer(m, c){ if(!m || !c) return false; if(c.ai) return aiChatAllows(c, String(c.agent||'').replace(/^asst:/, ''));
   const tg = aiTaggedIds(m.text).filter(k=>aiChatAllows(c, k)); return tg.length > 0; }
+/* worth asking the server? (@tag, or an assistant named — the server decides whether it is spoken to) */
+const aiWorthAsking = (m, c) => aiMayAnswer(m, c) || aiNamedIds(m?.text).some(k=>aiChatAllows(c, k));
+/* the portal's own helpers (server off): @tag or a clear form of address only */
+const aiLegacyMay = (m, c) => aiMayAnswer(m, c) || aiDirectIds(m?.text).some(k=>aiChatAllows(c, k));
 /* not tagged → never reaches the AI server (the server would refuse it anyway) */
 { const _as = agentSend; agentSend = async function(m){ const c = CHATS.find(x=>x.id===m?.chat);
-    if(c && !c.ai && !aiMayAnswer(m, c) && !AI_REPLY_WORD.test(String(m.text||''))){ AGENT.sent.add(m.id); return; }
+    if(c && !c.ai && !aiWorthAsking(m, c) && !AI_REPLY_WORD.test(String(m.text||''))){ AGENT.sent.add(m.id); return; }
     return _as.apply(this, arguments); }; }
 /* the older rule-based helpers follow the same rule */
 { const _cv = aicConverse; aicConverse = async function(m, agent, o){ const c = CHATS.find(x=>x.id===m?.chat);
-    if(c && !c.ai && !aiMayAnswer(m, c)) return; if(c && agent && !aiChatAllows(c, agent)) return; return _cv.apply(this, arguments); }; }
-{ const _am = aicAnswerMessage; aicAnswerMessage = async function(m){ const c = CHATS.find(x=>x.id===m?.chat); if(c && !c.ai && !aiMayAnswer(m, c)) return true; return _am.apply(this, arguments); }; }
+    if(c && !c.ai && !aiLegacyMay(m, c)) return; if(c && agent && !aiChatAllows(c, agent)) return; return _cv.apply(this, arguments); }; }
+{ const _am = aicAnswerMessage; aicAnswerMessage = async function(m){ const c = CHATS.find(x=>x.id===m?.chat); if(c && !c.ai && !aiLegacyMay(m, c)) return true; return _am.apply(this, arguments); }; }
 if(typeof joseWanted==='function'){ const _jw = joseWanted; joseWanted = function(m){ const c = CHATS.find(x=>x.id===m?.chat);
-    if(c && !c.ai && !(aiTaggedIds(m?.text).includes('pa-coo') && aiChatAllows(c, 'pa-coo'))) return false; return _jw.apply(this, arguments); }; }
-{ const _ad = aicAddressed; aicAddressed = function(m, c){ const r = _ad.apply(this, arguments); if(!c || c.ai) return r; const tg = aiTaggedIds(m?.text); return r.filter(a=>tg.includes(a) && aiChatAllows(c, a)); }; }
+    if(c && !c.ai && !((aiTaggedIds(m?.text).includes('pa-coo') || aiDirectIds(m?.text).includes('pa-coo')) && aiChatAllows(c, 'pa-coo'))) return false; return _jw.apply(this, arguments); }; }
+{ const _ad = aicAddressed; aicAddressed = function(m, c){ const r = _ad.apply(this, arguments); if(!c || c.ai) return r; const tg = uniq([...aiTaggedIds(m?.text), ...aiDirectIds(m?.text)]); return r.filter(a=>tg.includes(a) && aiChatAllows(c, a)); }; }
 
 /* 👀 seen receipts */
 let AISEEN = [];
@@ -55573,7 +55588,7 @@ function aiSeenInfo(mid){ const L = AISEEN.filter(s=>s.msg===mid).sort((a,b)=>St
   const c = CHATS.find(x=>x.id===L[0].chat);
   openModal('👀 Seen by', `<div style="display:flex;flex-direction:column;gap:10px">${L.map(s=>{ const a = assistant(s.agent);
       return `<div style="display:flex;gap:10px;align-items:center">${aiAva(s.agent, 32)}<div><b>${esc(a?.name||s.agent)}</b> <span class="hint">AI assistant</span><div class="hint">Seen ${esc(dstr(s.at))} at ${esc(clock(s.at))}${c?` · in ${esc(c.name || 'this chat')}`:''}</div></div></div>`; }).join('')}
-    <p class="hint" style="margin:4px 0 0">👀 means the assistant read this message. It does not mean it will reply — assistants answer only when you @tag them (or in your own thread with them).</p></div>`); }
+    <p class="hint" style="margin:4px 0 0">👀 means the assistant read this message. It does not mean it will reply — assistants answer only when someone talks to them (“Nora, …” or @Nora), or in your own thread with them.</p></div>`); }
 { const _rh = reactionsHTML; reactionsHTML = function(m){ const h = _rh.apply(this, arguments); const S = AISEEN.filter(s=>s.msg===m?.id); if(!S.length) return h;
     const names = uniq(S.map(s=>assistant(s.agent)?.name || s.agent)); const last = S.map(s=>s.at).sort().pop();
     const chip = `<button class="react ai-seen" title="Seen by ${esc(names.join(', '))} · ${esc(dstr(last) + ' ' + clock(last))}" onclick="event.stopPropagation();aiSeenInfo('${m.id}')">👀 <b>${esc(names.join(', '))}</b></button>`;
@@ -55581,7 +55596,41 @@ function aiSeenInfo(mid){ const L = AISEEN.filter(s=>s.msg===mid).sort((a,b)=>St
 { const st = document.createElement('style'); st.textContent = '.react.ai-seen{opacity:.75;font-size:11.5px}.react.ai-seen b{font-weight:600}.react.ai-seen:hover{opacity:1}'; document.head.appendChild(st); }
 { const _ar = SYNC.applyRemote; SYNC.applyRemote = function(ups){ const r = _ar.apply(this, arguments); try{ if((ups||[]).some(u=>u.collection==='aiseen') && CURRENT==='chat') RENDER.chat?.(true); }catch(e){} return r; }; }
 OPS_RELEASE.push({id:'ai-tag-only', build:'2026-12-09 · 43', type:'change', modules:['t92_aitag'],
-  title:'Assistants answer only when you @tag them — and show 👀 when they read', text:'In chats with people (DMs, group chats, client chats), an assistant now replies only when someone @tags it, for example “@Nora …”. Mentioning its name in a sentence never starts it, so conversations between people stay between people. In your own thread with an assistant, it answers as before. When an assistant reads a message, a small 👀 appears under it — tap it to see which assistant read it and when. The Support Ops GC is for Dex only.',
+  title:'Assistants answer only when you talk to them — and show 👀 when they read', text:'In chats with people (DMs, group chats, client chats), an assistant replies only when someone is talking TO it — “Nora, pakicheck…”, “@Nora …” or “Can someone ask Nora to check…”. When its name just comes up (“sabi ni Nora…”, “I’ll ask Nora later”), it stays silent, so conversations between people stay between people. If it is unclear, it does not interrupt. In your own thread with an assistant, it answers as before. When an assistant reads a message, a small 👀 appears under it — tap it to see which assistant read it and when. The Support Ops GC is for Dex only.',
+  audience:{groups:['all']}});
+
+/* ===== t93_voice.js — build 45: client voice profiles managed through chat (version, history, links) =====
+   The assistants change the same voice profile Ask Marcus uses (collection voices, live-synced), so Marcus's next draft follows it.
+   Here: “Open voice profile ↗” links, the version + change history in the profile, edits made in Ask Marcus are recorded too,
+   and the newest changes are given to Marcus first (they win over older samples). */
+ADM_GO.voice = cid=>{ if(typeof vcProfileModal==='function' && client(cid)) vcProfileModal(cid, 'profile'); else go('marcus'); };
+{ const _mt = msgText; msgText = function(m){ const h = _mt.apply(this, arguments); if(!/cc:\/\/voice/.test(h)) return h;
+    return h.replace(/cc:\/\/voice\/([A-Za-z0-9_.:~\-]+)/g, (_, id)=>`<button class="aic-res" onclick="event.stopPropagation();admOpen('voice','${String(id).replace(/'/g, '')}')">Open voice profile ↗</button>`); }; }
+const VC_FIELD_LABEL = {tone:'Tone', personality:'Personality', style:'Writing style', length:'Length', formality:'Formality', humor:'Humor', emoji:'Emoji', punctuation:'Punctuation', openings:'Openings',
+  endings:'Endings', language:'Language', phrases:'Phrases they use', avoid:'Never use', how:'How they respond', instructions:'Instructions', examples:'Approved samples', rejected:'Not aligned', sop:'SOP'};
+const vcShow = v => Array.isArray(v) ? v.join(' · ') : (v && typeof v==='object') ? Object.entries(v).filter(([,x])=>x!=null && x!=='').map(([k,x])=>`${k}: ${x}`).join(', ') : String(v ?? '');
+/* Marcus reads the newest changes first — they win over older samples */
+{ const _vp = vcPrompt; vcPrompt = function(cid, o){ const t = _vp.apply(this, arguments); const p = vcGet(cid);
+    const H = (p.history||[]).filter(h=>(h.changes||[]).some(c=>!['examples','rejected'].includes(c.field))).slice(-4).reverse(); if(!H.length) return t;
+    return t + `\nLATEST PROFILE CHANGES (newest first — these override anything older above, including older samples):\n` +
+      H.map(h=>`  • ${String(h.at||'').slice(0,10)}: ${(h.changes||[]).filter(c=>!['examples','rejected'].includes(c.field)).map(c=>`${VC_FIELD_LABEL[c.field.split('.')[0]]||c.field}${c.field.includes('.')?' ('+c.field.split('.')[1]+')':''} → ${coraTrim(vcShow(c.after), 160)}`).join('; ')}`).join('\n'); }; }
+/* version + history in the profile window */
+function vcHistoryHTML(cid){ const p = vcGet(cid); const H = [...(p.history||[])].reverse().slice(0, 30);
+  return `<details class="card" style="margin-top:14px" ${H.length?'':'open'}><summary style="padding:12px 16px;cursor:pointer"><b>🕘 Version ${p.version||1}</b> <span class="hint">· ${H.length} change${H.length===1?'':'s'} recorded</span></summary><div class="card-b">${H.length ? H.map(h=>`
+    <div style="border-top:1px solid var(--line);padding:8px 0"><div class="hint">v${h.v||'?'} · ${esc(dstr(h.at))} ${esc(clock(h.at))} · ${esc(pname(h.by)||h.by||'')}${String(h.via||'').startsWith('asst:') ? ' via ' + esc(assistant(h.via.slice(5))?.name || 'an assistant') + ' (chat)' : h.via==='portal' ? ' in Ask Marcus' : ''}${h.kind && h.kind!=='permanent' ? ' · ' + esc(h.kind) : ''}</div>
+    ${h.note?`<div style="font-size:13px;margin:2px 0">“${esc(coraTrim(h.note, 220))}”</div>`:''}
+    <ul style="margin:4px 0 0 18px;font-size:13px">${(h.changes||[]).map(c=>`<li><b>${esc(VC_FIELD_LABEL[c.field.split('.')[0]]||c.field)}${c.field.includes('.')?' ('+esc(c.field.split('.')[1])+')':''}</b> — ${esc(c.op||'edit')}${c.before!=null && c.after!=null ? `: <s class="hint">${esc(coraTrim(vcShow(c.before), 120))||'—'}</s> → ${esc(coraTrim(vcShow(c.after), 160))}` : ''}</li>`).join('')}</ul></div>`).join('') : '<p class="hint">No changes recorded yet. Changes made through an assistant or here in Ask Marcus will be listed with who, when and what.</p>'}</div></details>`; }
+{ const _pm = vcProfileModal; vcProfileModal = function(cid){ const r = _pm.apply(this, arguments); try{ const b = el('modalBody'); if(b && !b.querySelector('.vc-hist')){ const d = document.createElement('div'); d.className = 'vc-hist'; d.innerHTML = vcHistoryHTML(cid); b.appendChild(d); } }catch(e){} return r; }; }
+/* edits made in Ask Marcus are recorded in the same history */
+['vcSaveProfile', 'vcSaveSop', 'vcAddEx', 'vcExDel', 'vcExStrong', 'vcLearnApply'].forEach(fn=>{ if(typeof window[fn]!=='function') return; const _f = window[fn];
+  window[fn] = function(){ const cid = fn==='vcLearnApply' ? VC_LEARN?.cid : arguments[0]; const before = cid ? JSON.parse(JSON.stringify(vcGet(cid))) : null;
+    const out = _f.apply(this, arguments);
+    try{ const r = cid && vcRec(cid); if(r && before){ const ch = Object.keys(VC_FIELD_LABEL).filter(k=>JSON.stringify(before[k]??null)!==JSON.stringify(r[k]??null))
+        .map(k=>['examples','rejected'].includes(k) ? {field:k, op:'edit', before:(before[k]||[]).length + ' samples', after:(r[k]||[]).length + ' samples'} : {field:k, op:'edit', before:before[k], after:r[k]});
+      if(ch.length){ r.version = (r.version||0) + 1; (r.history = r.history||[]).push({v:r.version, at:nowISO(), by:PERSON, via:'portal', status:'saved', changes:ch}); if(r.history.length>100) r.history = r.history.slice(-100); recordChange(); } } }catch(e){}
+    return out; }; });
+OPS_RELEASE.push({id:'voice-chat', build:'2026-12-09 · 45', type:'feature', modules:['t93_voice'],
+  title:'Update a client’s voice through chat', text:'Tell your assistant how a client writes or wants to sound — “Update David’s voice: shorter, more conversational, avoid promotional words, use the attached examples” — and it updates the same voice profile Ask Marcus uses: tone, length, words to avoid, phrases, instructions, samples and more. It corrects old rules instead of piling up new ones, keeps everything you didn’t mention, checks the save, and tells you exactly what changed. Marcus follows it from the next draft. Every change has a version and a history (who, when, before → after); removing parts waits for your “sige”, and “undo” restores the previous version. PMs, heads, HR and the COO can change everything; VAs on the client can add approved or “not aligned” samples.',
   audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */

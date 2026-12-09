@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-09 · 41';
+const BUILD_ID = '2026-12-09 · 42';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -55514,6 +55514,29 @@ ADM_GO.hr201 = h201OpenAt;
 if(typeof h201Src!=='undefined') Object.assign(h201Src, {assistant:'Filed by Nora (AI assistant)', employee:'Sent by the employee through Nora'});
 OPS_RELEASE.push({id:'nora-201', build:'2026-12-09 · 41', type:'feature', modules:['t91_h201ai'],
   title:'Nora files 201 documents', text:'HR and company heads can send Nora files (PDF, Word, Excel, scans, photos) or Google Drive links in their private chat with her and say whose they are — or let her work it out from the file names and pictures. She files each one in the right employee’s 201 and folder, fixes misfiled records, checks what requirements are still missing, and says what went where. Deleting a record waits for your “sige”, and “undo” reverses her last change. Employees can send Nora their own requirements (NBI, SSS, IDs…); they go to their 201 for HR.',
+  audience:{groups:['hr','deptheads','execs']}});
+/* build 42: badges on 201 records (broken / no-access link, superseded version, document type) */
+{ const _row = h201FileRow; h201FileRow = function(f){ let h = _row.apply(this, arguments); const b = [];
+    if(f.kind==='link' && f.linkStatus && f.linkStatus!=='ok') b.push(`<span class="badge b-rejected" title="${esc(f.linkNote||'')}">${f.linkStatus==='no_access'?'🔒 Needs permission':'⚠ Broken link'}</span>`);
+    if(f.outdated) b.push(`<span class="badge b-draft" title="A newer version is on file">Superseded</span>`);
+    if(f.docType) b.push(`<span class="chip">${esc(f.docType)}</span>`);
+    return b.length ? h.replace('</b> ', '</b> ' + b.join(' ') + ' ') : h; }; }
+/* build 42: connect Google Drive (read-only) so Nora can read and check private Drive links — HR and heads */
+let GD = null;
+async function gdStatus(){ if(BACKEND.mode!=='live') return {allowed:false}; try{ const {data} = await BACKEND.sb.rpc('cc_gdrive_status'); GD = data; }catch(e){ GD = {allowed:false}; } return GD; }
+async function gdConnect(){
+  if(BACKEND.mode!=='live') return toast('Connecting Google Drive works on the live portal');
+  try{ const {data, error} = await BACKEND.sb.rpc('cc_gmail_begin', {p_back:location.origin + location.pathname}); if(error) return toast(error.message);
+    const w = window.open(String(CC_CONFIG.SUPABASE_URL).replace(/\/$/, '') + '/functions/v1/cc-agent/gmail/start?want=drive&state=' + encodeURIComponent(data), 'ccgmail', 'width=520,height=700');
+    if(!w) toast('Please allow pop-ups for Ops Suite, then try again'); else setTimeout(()=>{ GD = null; }, 5000); }catch(e){ toast('Could not start: ' + (e.message||e)); } }
+{ const _r = RENDER.hr201; RENDER.hr201 = function(){ const out = _r.apply(this, arguments);
+    try{ const head = document.querySelector('#v-hr201 .page-head > div:last-child'); if(head && !head.querySelector('.gd-btn') && h201Can()){
+        const b = document.createElement('button'); b.className = 'btn gd-btn'; b.title = 'Lets Nora read and check private Google Drive links in 201 Files (read-only)';
+        b.textContent = GD?.drive ? '📁 Google Drive connected' : '📁 Connect Google Drive'; b.onclick = gdConnect; head.prepend(b);
+        if(!GD) gdStatus().then(s=>{ if(s?.drive) b.textContent = '📁 Google Drive connected'; if(s && s.allowed===false) b.remove(); }); } }catch(e){}
+    return out; }; }
+OPS_RELEASE.push({id:'nora-201-read', build:'2026-12-09 · 42', type:'feature', modules:['t91_h201ai'],
+  title:'Nora reads documents and keeps 201 files complete', text:'Nora now reads what a document says — PDF, Word, Excel, PowerPoint, scans and photos, Google Docs, Sheets, Slides and Drive files — to find whose it is and what it is before filing it. She creates a new category when none fits, skips duplicates, keeps an older version on file as “superseded” when a newer one arrives, and records every change. Ask her “ano status ng 201 files?” for missing requirements, documents to review, possible misfiles and links that need fixing, or “check the links” to test every saved link. HR can tap “📁 Connect Google Drive” in 201 Files so she can read private Drive links (read-only).',
   audience:{groups:['hr','deptheads','execs']}});
 
 /* <<< OCT24 MODULES <<< */

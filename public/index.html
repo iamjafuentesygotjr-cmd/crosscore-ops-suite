@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-09 · 42';
+const BUILD_ID = '2026-12-09 · 43';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -55538,6 +55538,51 @@ async function gdConnect(){
 OPS_RELEASE.push({id:'nora-201-read', build:'2026-12-09 · 42', type:'feature', modules:['t91_h201ai'],
   title:'Nora reads documents and keeps 201 files complete', text:'Nora now reads what a document says — PDF, Word, Excel, PowerPoint, scans and photos, Google Docs, Sheets, Slides and Drive files — to find whose it is and what it is before filing it. She creates a new category when none fits, skips duplicates, keeps an older version on file as “superseded” when a newer one arrives, and records every change. Ask her “ano status ng 201 files?” for missing requirements, documents to review, possible misfiles and links that need fixing, or “check the links” to test every saved link. HR can tap “📁 Connect Google Drive” in 201 Files so she can read private Drive links (read-only).',
   audience:{groups:['hr','deptheads','execs']}});
+
+/* ===== t92_aitag.js — build 43: assistants only when @tagged · Support Ops = Dex only · 👀 seen receipts =====
+   The database enforces all of this (cc_agent_begin, cc_guard_ai_msg). The portal side: messages nobody @tagged an assistant in
+   are not even sent to the AI server (no cost, no reply), the older rule-based helpers stand down the same way, and the 👀
+   read receipts are shown under the messages an assistant actually read. */
+function aiTaggedIds(t){ t = String(t||'').toLowerCase(); if(t.indexOf('@')<0) return [];
+  const out = []; const has = nm => new RegExp('(^|[^a-z0-9_])@' + nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z]|$)').test(t);
+  [['pa-coo','jose'], ['cora','cora'], ['nora','nora'], ['debug','dex'], ['marcus','marcus']].forEach(([k, nm])=>{ if(has(nm)) out.push(k); });
+  try{ pmAssistants().forEach(a=>{ const nm = String(a.name||'').split(/\s+/)[0].toLowerCase(); if(nm && !/'s$/.test(nm) && has(nm)) out.push(a.id);
+    if(a.pm && new RegExp('@' + first(a.pm).toLowerCase() + "['’]s (assistant|ai)").test(t)) out.push(a.id); }); }catch(e){}
+  return uniq(out); }
+const AI_REPLY_WORD = /^\W*(sige|yes|yep|yup|go|go ahead|oo|opo|ok(ay)?|game|tuloy|gawin mo|do it|confirm(ed)?|approve(d)?|cancel|wag|huwag|no|hindi|stop)\b/i;
+const aiChatAllows = (c, k) => !Array.isArray(c?.agentsOnly) || c.agentsOnly.includes(k);
+/* may an assistant pick this message up at all? (its own thread, or explicitly @tagged where it is allowed) */
+function aiMayAnswer(m, c){ if(!m || !c) return false; if(c.ai) return aiChatAllows(c, String(c.agent||'').replace(/^asst:/, ''));
+  const tg = aiTaggedIds(m.text).filter(k=>aiChatAllows(c, k)); return tg.length > 0; }
+/* not tagged → never reaches the AI server (the server would refuse it anyway) */
+{ const _as = agentSend; agentSend = async function(m){ const c = CHATS.find(x=>x.id===m?.chat);
+    if(c && !c.ai && !aiMayAnswer(m, c) && !AI_REPLY_WORD.test(String(m.text||''))){ AGENT.sent.add(m.id); return; }
+    return _as.apply(this, arguments); }; }
+/* the older rule-based helpers follow the same rule */
+{ const _cv = aicConverse; aicConverse = async function(m, agent, o){ const c = CHATS.find(x=>x.id===m?.chat);
+    if(c && !c.ai && !aiMayAnswer(m, c)) return; if(c && agent && !aiChatAllows(c, agent)) return; return _cv.apply(this, arguments); }; }
+{ const _am = aicAnswerMessage; aicAnswerMessage = async function(m){ const c = CHATS.find(x=>x.id===m?.chat); if(c && !c.ai && !aiMayAnswer(m, c)) return true; return _am.apply(this, arguments); }; }
+if(typeof joseWanted==='function'){ const _jw = joseWanted; joseWanted = function(m){ const c = CHATS.find(x=>x.id===m?.chat);
+    if(c && !c.ai && !(aiTaggedIds(m?.text).includes('pa-coo') && aiChatAllows(c, 'pa-coo'))) return false; return _jw.apply(this, arguments); }; }
+{ const _ad = aicAddressed; aicAddressed = function(m, c){ const r = _ad.apply(this, arguments); if(!c || c.ai) return r; const tg = aiTaggedIds(m?.text); return r.filter(a=>tg.includes(a) && aiChatAllows(c, a)); }; }
+
+/* 👀 seen receipts */
+let AISEEN = [];
+COLL.aiseen = {get:()=>AISEEN, set:v=>AISEEN=v, scope:r=>r.chat};
+function aiSeenInfo(mid){ const L = AISEEN.filter(s=>s.msg===mid).sort((a,b)=>String(a.at).localeCompare(String(b.at))); if(!L.length) return;
+  const c = CHATS.find(x=>x.id===L[0].chat);
+  openModal('👀 Seen by', `<div style="display:flex;flex-direction:column;gap:10px">${L.map(s=>{ const a = assistant(s.agent);
+      return `<div style="display:flex;gap:10px;align-items:center">${aiAva(s.agent, 32)}<div><b>${esc(a?.name||s.agent)}</b> <span class="hint">AI assistant</span><div class="hint">Seen ${esc(dstr(s.at))} at ${esc(clock(s.at))}${c?` · in ${esc(c.name || 'this chat')}`:''}</div></div></div>`; }).join('')}
+    <p class="hint" style="margin:4px 0 0">👀 means the assistant read this message. It does not mean it will reply — assistants answer only when you @tag them (or in your own thread with them).</p></div>`); }
+{ const _rh = reactionsHTML; reactionsHTML = function(m){ const h = _rh.apply(this, arguments); const S = AISEEN.filter(s=>s.msg===m?.id); if(!S.length) return h;
+    const names = uniq(S.map(s=>assistant(s.agent)?.name || s.agent)); const last = S.map(s=>s.at).sort().pop();
+    const chip = `<button class="react ai-seen" title="Seen by ${esc(names.join(', '))} · ${esc(dstr(last) + ' ' + clock(last))}" onclick="event.stopPropagation();aiSeenInfo('${m.id}')">👀 <b>${esc(names.join(', '))}</b></button>`;
+    return h ? h.replace(/<\/div>\s*$/, chip + '</div>') : `<div class="reacts">${chip}</div>`; }; }
+{ const st = document.createElement('style'); st.textContent = '.react.ai-seen{opacity:.75;font-size:11.5px}.react.ai-seen b{font-weight:600}.react.ai-seen:hover{opacity:1}'; document.head.appendChild(st); }
+{ const _ar = SYNC.applyRemote; SYNC.applyRemote = function(ups){ const r = _ar.apply(this, arguments); try{ if((ups||[]).some(u=>u.collection==='aiseen') && CURRENT==='chat') RENDER.chat?.(true); }catch(e){} return r; }; }
+OPS_RELEASE.push({id:'ai-tag-only', build:'2026-12-09 · 43', type:'change', modules:['t92_aitag'],
+  title:'Assistants answer only when you @tag them — and show 👀 when they read', text:'In chats with people (DMs, group chats, client chats), an assistant now replies only when someone @tags it, for example “@Nora …”. Mentioning its name in a sentence never starts it, so conversations between people stay between people. In your own thread with an assistant, it answers as before. When an assistant reads a message, a small 👀 appears under it — tap it to see which assistant read it and when. The Support Ops GC is for Dex only.',
+  audience:{groups:['all']}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

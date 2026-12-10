@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-10 · 1';
+const BUILD_ID = '2026-12-11 · 2';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -56106,7 +56106,7 @@ function mx2ConvDecor(){
     : s==='leave' ? `${who} is <b>on leave</b> today.` : s==='offduty' ? `${who} is <b>off shift</b> — they’ll see it next shift.` : `${who} is <b>offline</b>.`;
   if(!n){ n = document.createElement('div'); n.id = 'mx2CNote'; n.setAttribute('role','status'); }
   const h = `<i style="background:${(MX2_ST[s]||{}).c||'#9CA3AF'}"></i><span>${txt}</span>`; if(n._h!==h){ n.innerHTML = h; n._h = h; n.className = 'mx2-cnote mx2-s-' + s; }
-  if(input && n.nextElementSibling!==input) input.parentNode.insertBefore(n, input);
+  const anchor = el('chatPane')?.querySelector('.fmt-bar') || input; if(anchor && n.nextElementSibling!==anchor) anchor.parentNode.insertBefore(n, anchor);
 }
 { const _rc = RENDER.chat; RENDER.chat = function(){ const r = _rc.apply(this, arguments);
     try{ document.body.classList.add('mx2'); if(CURRENT==='chat'){ mx2ConvDecor(); mx2Anchor(); } }catch(e){ mx2Log('chat', e); } return r; }; }
@@ -56325,9 +56325,9 @@ body.mx2 #v-chat#v-chat#v-chat #chatScroll{padding-bottom:30px!important;overflo
 body.mx2 #v-chat#v-chat#v-chat .mwrap{overflow-anchor:auto}
 body.mx2 #v-chat#v-chat#v-chat .msg{position:relative;font-family:var(--mx2-font);border-radius:12px;padding-top:6px;padding-bottom:2px}
 body.mx2 #v-chat#v-chat#v-chat .msg .who{font-size:13.5px;font-weight:700;color:var(--mx2-ink)}
-body.mx2 #v-chat#v-chat#v-chat .msg:not(.mine):not(.sys-msg):not(.call-msg) .bubble,body.mx2 #v-chat#v-chat#v-chat #thrPane .msg:not(.mine) .bubble{background:#fff!important;border:0!important;border-radius:4px 16px 16px 16px!important;box-shadow:0 1px 2px rgba(60,30,20,.07),0 6px 16px -12px rgba(60,30,20,.28)!important;color:#24231F!important;font-size:15px!important;line-height:1.55;padding:9px 14px!important}
+body.mx2 #v-chat#v-chat#v-chat .msg:not(.mine):not(.sys-msg):not(.call-msg) .bubble,body.mx2 #v-chat#v-chat#v-chat #thrPane .msg:not(.mine) .bubble{background:#fff!important;border:0!important;border-radius:4px 16px 16px 16px!important;box-shadow:0 1px 2px rgba(60,30,20,.07),0 6px 16px -12px rgba(60,30,20,.28)!important;color:#24231F!important;font-size:var(--mx2-fs,15px)!important;line-height:1.55;padding:9px 14px!important}
 [data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .msg:not(.mine):not(.sys-msg):not(.call-msg) .bubble,[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat #thrPane .msg:not(.mine) .bubble{background:#2A2723!important;color:#F2EEE6!important}
-body.mx2 #v-chat#v-chat#v-chat .msg.mine .bubble,body.mx2 #v-chat#v-chat#v-chat #thrPane .msg.mine .bubble{background:linear-gradient(135deg,color-mix(in srgb,var(--mx2-mine) 80%,#fff),var(--mx2-mine))!important;color:var(--mx2-mine-ink)!important;border:0!important;border-radius:16px 4px 16px 16px!important;font-size:15px!important;line-height:1.55;padding:9px 14px!important;box-shadow:0 6px 16px -12px rgba(120,30,50,.35)!important}
+body.mx2 #v-chat#v-chat#v-chat .msg.mine .bubble,body.mx2 #v-chat#v-chat#v-chat #thrPane .msg.mine .bubble{background:linear-gradient(135deg,color-mix(in srgb,var(--mx2-mine) 80%,#fff),var(--mx2-mine))!important;color:var(--mx2-mine-ink)!important;border:0!important;border-radius:16px 4px 16px 16px!important;font-size:var(--mx2-fs,15px)!important;line-height:1.55;padding:9px 14px!important;box-shadow:0 6px 16px -12px rgba(120,30,50,.35)!important}
 [data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bub="rose"] .msg.mine .bubble{background:linear-gradient(135deg,#5A2431,#46202A)!important;color:#FBE7EC!important}
 body.mx2 #v-chat#v-chat#v-chat .msg.mine .bubble a{color:inherit;text-decoration:underline}
 body.mx2 #v-chat#v-chat#v-chat .msg.mine{justify-content:flex-end}
@@ -56500,6 +56500,520 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
    text:'The bell has three tabs (All, Needs you, Mentions). Each item has a coloured tag: red Urgent, amber Needs you, blue Update, grey Quiet — clock-ins and reactions fold into one quiet line. Announcements that need acknowledging wait at the top with a “Read & acknowledge” button instead of covering the screen. AI assistants moved to the left rail so nothing floats over your conversations.',
    portals:['All portals'], depts:['All departments'], audience:{groups:['all']},
    steps:['Open the bell and try the Needs you tab.']}
+]);
+
+/* =====================================================================================================
+   BUILD 2026-12-11 · 1 — phones don't zoom or shift while typing · AI on the phone top bar · emoji picker, :shortcodes,
+   colours and backgrounds (Customize Messages)
+   ===================================================================================================== */
+/* iPhone/iPad Safari zooms the whole page in when you tap into a box with text smaller than 16 px — that zoom is what
+   pushed the conversation to the left and hid the top bar. Every box is 16 px on touch screens, and iOS is told not to
+   auto-zoom (pinch-zoom still works). */
+(function(){ try{ if(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints > 1)){
+    const m = document.querySelector('meta[name=viewport]'); if(m && !/maximum-scale/.test(m.content)) m.content = m.content.replace(/\s*$/, '') + ', maximum-scale=1'; } }catch(e){} })();
+
+/* the AI button on the phone top bar (the floating "AI Team" pill covered the bottom tabs) */
+if(typeof mbTop==='function'){ const _mt = mbTop; mbTop = function(){ const r = _mt.apply(this, arguments);
+    try{ const t = el('mTop'); if(t && typeof fltCan==='function' && fltCan() && !t.querySelector('.mx2-mbai')){ const s = t.querySelector('.mb-ib[onclick^="mbSearchBtn"]'); const n = typeof fltUnread==='function' ? fltUnread() : 0;
+        s?.insertAdjacentHTML('beforebegin', `<button type="button" class="mb-ib mx2-mbai" onclick="event.stopPropagation();mx2Ai(this)" aria-label="AI assistants${n?', '+n+' new':''}">${mx2I('spark',20)}${n?`<b class="mx2-mbai-n">${n>99?'99+':n}</b>`:''}</button>`); } }catch(e){ mx2Log('phone AI', e); }
+    return r; }; }
+
+/* ---------- emoji picker: frequently used, team picks, categories, skin tone ---------- */
+const MX2_TEAM = ['📌','📅','📝','🎬','📸','💡','⏰','🚀','✅','👀','🙌','💯'];
+const MX2_TONE_OK = new Set(['👍','👎','👌','✌️','🤟','🤙','👋','👏','🙌','🙏','💪','👊','✊','☝️','👉','👈','👆','👇','✍️','🤞','🫶','✋','🤝']);
+const MX2_TONES = [['','#F5C84C'],['\u{1F3FB}','#F1D1B5'],['\u{1F3FC}','#E0B48F'],['\u{1F3FD}','#C68E62'],['\u{1F3FE}','#A86F45'],['\u{1F3FF}','#6B4429']];
+const MX2_EN = {'😀':'grin smile happy','😃':'smiley happy','😄':'smile happy','😁':'beam grin','😆':'laughing','😅':'sweat smile phew','😂':'joy laugh lol','🤣':'rofl laugh','🙂':'slight smile','😉':'wink','😊':'blush smile happy','😇':'innocent angel','🥰':'love hearts','😍':'heart eyes love','🤩':'star struck wow','😘':'kiss','😋':'yum','😜':'wink tongue','🤪':'zany crazy','🤗':'hug hugs','🤭':'oops giggle','🤔':'thinking hmm','🤐':'zip quiet','😐':'neutral','😶':'speechless','😏':'smirk','😌':'relieved','😴':'sleep tired','😎':'cool sunglasses','🤓':'nerd','🥳':'party celebrate','😲':'astonished shocked','😳':'flushed','🥺':'pleading please','😢':'cry sad','😭':'sob crying','😤':'triumph huff','😡':'angry mad','🤯':'mind blown','😱':'scream','🫠':'melting','🥹':'holding tears grateful','😮':'wow surprised open mouth','😬':'grimace awkward','🙄':'eye roll','😪':'sleepy','🤒':'sick','🤧':'sneeze','🤠':'cowboy','👍':'thumbs up like yes ok','👎':'thumbs down no dislike','👌':'ok perfect','✌️':'peace victory','🤟':'love you','🤙':'call me shaka','👋':'wave hi hello bye','👏':'clap applause','🙌':'raised hands hooray','🙏':'pray thanks please','💪':'muscle strong flex','👊':'fist bump','✊':'fist','🤝':'handshake deal','👀':'eyes look','🫶':'heart hands','☝️':'point up','👉':'point right','👈':'point left','👆':'up','👇':'down','✍️':'writing','🤞':'fingers crossed luck','✋':'hand stop','❤️':'heart love red','🧡':'orange heart','💛':'yellow heart','💚':'green heart','💙':'blue heart','💜':'purple heart','🖤':'black heart','🤍':'white heart','💖':'sparkling heart','💕':'two hearts','💯':'hundred 100 perfect','✨':'sparkles','🔥':'fire hot lit','⭐':'star','🌟':'glowing star','💫':'dizzy','🎉':'tada party congrats celebrate','🎊':'confetti','🥂':'cheers toast','🍾':'champagne','🎂':'cake birthday','🎁':'gift present','🏆':'trophy win','🥇':'gold medal first','🎯':'target goal','🚀':'rocket launch ship','📈':'chart up growth','💰':'money','💡':'idea bulb','✅':'check done yes','☑️':'checkbox','❗':'exclamation important','❓':'question','⚠️':'warning','⏰':'alarm clock time','⏳':'hourglass wait','💻':'laptop computer','📱':'phone mobile','📧':'email mail','📝':'memo note write','📌':'pin pushpin','📎':'paperclip attach','📅':'calendar date','🗓️':'calendar spiral','📊':'chart bar stats','📣':'megaphone announce','📢':'loudspeaker','💬':'speech chat','🔗':'link','🔍':'search magnify','📷':'camera photo','📸':'camera flash photo','🎥':'movie camera video','🎬':'clapper film video','🎨':'art palette design','✂️':'scissors cut','🧾':'receipt','☕':'coffee','🌞':'sun','🌈':'rainbow','☀️':'sunny','🌙':'moon night','🌸':'blossom flower','🌺':'hibiscus flower','🌿':'herb plant','🍀':'clover luck','🌴':'palm beach','🌊':'wave ocean','🍕':'pizza','🍔':'burger','🍟':'fries','🍩':'donut','🍪':'cookie','🍫':'chocolate','🍎':'apple','🍉':'watermelon','🥤':'drink','🧋':'boba milk tea'};
+const mx2EmoName = e => MX2_EN[e] || (typeof EMOJI_NAMES!=='undefined' && EMOJI_NAMES[e]) || '';
+const mx2EmoKey = () => 'cc-emo-' + (PERSON||'anon');
+function mx2EmoUse(e){ try{ const m = JSON.parse(localStorage.getItem(mx2EmoKey())||'{}'); const base = [...e].filter(c=>!/[\u{1F3FB}-\u{1F3FF}]/u.test(c)).join(''); m[base] = (m[base]||0) + 1; localStorage.setItem(mx2EmoKey(), JSON.stringify(m)); }catch(err){} }
+function mx2EmoFreq(){ try{ const m = JSON.parse(localStorage.getItem(mx2EmoKey())||'{}'); const L = Object.entries(m).sort((a,b)=>b[1]-a[1]).map(x=>x[0]); return [...new Set([...L, ...EMOJI_QUICK, '🔥','✅','👀','💯'])].slice(0, 16); }catch(e){ return EMOJI_QUICK.slice(); } }
+const mx2ToneKey = () => 'cc-tone-' + (PERSON||'anon');
+const mx2Tone = () => { try{ return localStorage.getItem(mx2ToneKey()) || ''; }catch(e){ return ''; } };
+const mx2Toned = e => { const t = mx2Tone(); if(!t || !MX2_TONE_OK.has(e)) return e; return e.replace('️','') + t; };
+emojiOpen = function(btn, onPick, opts={}){
+  if(EMOJI_BOX){ const same = EMOJI_BOX._btn===btn; emojiClose(); if(same) return; }
+  const box = document.createElement('div'); box.className = 'emoji-box mx2-emo'; box._btn = btn; EMOJI_BOX = box; box.setAttribute('role','dialog'); box.setAttribute('aria-label','Emoji');
+  const cats = [['freq','🕘','Frequently used'],['team','📌','Team picks'], ...EMOJI_SETS.map(([n, list])=>[n, list.split(' ')[0], n])];
+  const listOf = k => k==='freq' ? mx2EmoFreq() : k==='team' ? MX2_TEAM : (EMOJI_SETS.find(s=>s[0]===k)?.[1]||'').split(' ').filter(Boolean);
+  const btnE = e => `<button type="button" data-e="${mx2Toned(e)}" title="${esc(mx2EmoName(e).split(' ')[0]||'')}" aria-label="${esc(mx2EmoName(e)||e)}">${mx2Toned(e)}</button>`;
+  const draw = q => { q = (q||'').trim().toLowerCase(); const g = box.querySelector('.mx2-emo-grid');
+    if(q){ const all = [...new Set([...Object.keys(MX2_EN), ...EMOJI_SETS.flatMap(s=>s[1].split(' '))])].filter(e=>e && mx2EmoName(e).includes(q));
+      g.innerHTML = `<div class="mx2-emo-h">Results</div><div class="mx2-emo-row">${all.map(btnE).join('') || '<span class="hint" style="padding:8px">No match</span>'}</div>`; return; }
+    g.innerHTML = cats.map(([k,,n])=>`<div class="mx2-emo-h" id="mx2emo-${k.replace(/\W/g,'')}">${esc(n)}</div><div class="mx2-emo-row">${listOf(k).map(btnE).join('')}</div>`).join(''); };
+  box.innerHTML = `${opts.quick?`<div class="emoji-quick mx2-emo-quick">${EMOJI_QUICK.map(e=>`<button type="button" data-e="${e}">${e}</button>`).join('')}</div>`:''}
+    <div class="mx2-emo-top"><input class="emoji-search mx2-emo-q" placeholder="Search emoji — thanks, party, done…" aria-label="Search emoji"></div>
+    <div class="mx2-emo-tabs" role="tablist">${cats.map(([k,ic,n])=>`<button type="button" data-cat="${k}" title="${esc(n)}" aria-label="${esc(n)}">${ic}</button>`).join('')}</div>
+    <div class="mx2-emo-grid emoji-grid"></div>
+    <div class="mx2-emo-foot"><span>Skin tone</span>${MX2_TONES.map(([t,c])=>`<button type="button" class="mx2-tone ${mx2Tone()===t?'on':''}" data-tone="${t}" style="background:${c}" aria-label="Skin tone ${t?MX2_TONES.findIndex(x=>x[0]===t):'default'}"></button>`).join('')}</div>`;
+  document.body.appendChild(box); draw('');
+  const r = btn.getBoundingClientRect(); const w = Math.min(340, innerWidth - 16); box.style.width = w + 'px'; const h = Math.min(400, box.offsetHeight||400); const vh = window.visualViewport ? window.visualViewport.height : innerHeight;
+  if(innerWidth < 520){ box.classList.add('mx2-emo-sheet'); }
+  else { box.style.left = Math.max(8, Math.min(innerWidth-w-8, r.left + (opts.alignRight ? r.width - w : 0)))+'px'; box.style.top = (r.top - h - 8 > 8 ? r.top - h - 8 : Math.min(vh - h - 8, r.bottom + 8))+'px'; }
+  box.querySelector('.mx2-emo-q').oninput = e => draw(e.target.value);
+  box.onclick = e => { const t = e.target.closest('button'); if(!t) return; e.stopPropagation();
+    if(t.dataset.cat){ box.querySelector('.mx2-emo-q').value = ''; draw(''); const h = box.querySelector('#mx2emo-'+t.dataset.cat.replace(/\W/g,'')); h?.scrollIntoView({block:'start'}); return; }
+    if(t.dataset.tone!==undefined){ try{ localStorage.setItem(mx2ToneKey(), t.dataset.tone); }catch(err){} box.querySelectorAll('.mx2-tone').forEach(x=>x.classList.toggle('on', x===t)); draw(box.querySelector('.mx2-emo-q').value); return; }
+    if(t.dataset.e){ mx2EmoUse(t.dataset.e); onPick(t.dataset.e); if(!opts.keepOpen) emojiClose(); } };
+  setTimeout(()=>document.addEventListener('mousedown', emojiOutside, true), 0);
+  if(!opts.quick && !mx2Touch()) setTimeout(()=>box.querySelector('.mx2-emo-q')?.focus(), 30);
+};
+/* reactions count towards "frequently used" too */
+{ const _tr = toggleReaction; toggleReaction = function(mid, e){ try{ mx2EmoUse(e); }catch(err){} return _tr.apply(this, arguments); }; }
+
+/* ---------- :shortcodes — type :fire for 🔥 ---------- */
+const MX2SC = {list:[], i:0, start:-1};
+function mx2ScBox(){ let b = el('mx2Sc'); if(!b){ b = document.createElement('div'); b.id = 'mx2Sc'; b.className = 'mx2-sc-box'; b.setAttribute('role','listbox'); b.setAttribute('aria-label','Emoji suggestions'); } return b; }
+function mx2ScClose(){ el('mx2Sc')?.remove(); MX2SC.list = []; }
+function mx2ScSuggest(inp){ try{
+  const upto = inp.value.slice(0, inp.selectionStart); const mt = upto.match(/(^|\s):([a-z0-9_]{2,20})$/i); if(!mt){ mx2ScClose(); return; }
+  const q = mt[2].toLowerCase(); const all = [...new Set([...Object.keys(MX2_EN), ...EMOJI_SETS.flatMap(s=>s[1].split(' '))])].filter(Boolean);
+  const L = all.filter(e=>mx2EmoName(e).split(' ').some(w=>w.startsWith(q))).slice(0, 8); if(!L.length){ mx2ScClose(); return; }
+  MX2SC.list = L; MX2SC.i = Math.min(MX2SC.i, L.length-1); MX2SC.start = upto.length - mt[2].length - 1;
+  const b = mx2ScBox(); b.innerHTML = L.map((e,i)=>`<button type="button" role="option" aria-selected="${i===MX2SC.i}" class="${i===MX2SC.i?'on':''}" onmousedown="event.preventDefault();mx2ScPick(${i})"><span>${mx2Toned(e)}</span><small>:${esc(mx2EmoName(e).split(' ').find(w=>w.startsWith(q))||'')}</small></button>`).join('');
+  const host = inp.closest('.chat-input, .thr-input') || inp.parentElement; if(b.parentElement!==host){ if(getComputedStyle(host).position==='static') host.style.position = 'relative'; host.appendChild(b); }
+}catch(e){ mx2Log('shortcode', e); } }
+function mx2ScPick(i){ const inp = MX2SC.inp || el('chatMsg'); const e = MX2SC.list[i]; if(!inp || !e) return; const before = inp.value.slice(0, MX2SC.start), after = inp.value.slice(inp.selectionStart); const ins = mx2Toned(e) + ' ';
+  inp.value = before + ins + after; const p = before.length + ins.length; try{ inp.setSelectionRange(p, p); }catch(err){} inp.focus(); mx2EmoUse(e); mx2ScClose(); inp.dispatchEvent(new Event('input')); }
+document.addEventListener('input', e=>{ const t = e.target; if(t && (t.id==='chatMsg' || t.id==='thrMsg')){ MX2SC.inp = t; mx2ScSuggest(t); } }, true);
+document.addEventListener('keydown', e=>{ const t = e.target; if(!t || !(t.id==='chatMsg' || t.id==='thrMsg') || !MX2SC.list.length || !el('mx2Sc')) return;
+  if(e.key==='ArrowDown' || e.key==='ArrowUp'){ e.preventDefault(); e.stopImmediatePropagation(); MX2SC.i = (MX2SC.i + (e.key==='ArrowDown'?1:-1) + MX2SC.list.length) % MX2SC.list.length; mx2ScSuggest(t); }
+  else if(e.key==='Enter' || e.key==='Tab'){ e.preventDefault(); e.stopImmediatePropagation(); mx2ScPick(MX2SC.i); }
+  else if(e.key==='Escape'){ e.preventDefault(); e.stopImmediatePropagation(); mx2ScClose(); } }, true);
+document.addEventListener('focusout', e=>{ if(e.target && (e.target.id==='chatMsg' || e.target.id==='thrMsg')) setTimeout(()=>{ if(document.activeElement!==e.target) mx2ScClose(); }, 150); }, true);
+
+/* ---------- colours & backgrounds: Customize Messages (follows you on every device) ---------- */
+MX2_BUB.splice(0, MX2_BUB.length, ['rose','Soft pink','#F4D9E0','#3A0F18'],['crimson','Crimson','#A3203A','#FFFFFF'],['forest','Forest','#17402F','#FFFFFF'],['amber','Amber','#F2B440','#17402F'],['navy','Navy','#24467A','#FFFFFF'],['cobalt','Cobalt','#2D63C8','#FFFFFF'],['teal','Teal','#1E6B7A','#FFFFFF'],['emerald','Emerald','#2E9E5B','#FFFFFF'],['tangerine','Tangerine','#C2410C','#FFFFFF'],['plum','Plum','#6B4FA0','#FFFFFF'],['pink','Rose','#C0447A','#FFFFFF']);
+const MX2_HL = [['amber','Amber','#FCE8B8','#7A5410'],['rose','Rose','#F8D9DF','#8A1C33'],['blue','Blue','#D9E6FB','#1D4C9E'],['mint','Mint','#D7EFE1','#1E6B43']];
+function mx2UI(){ const p = PREFS.find(x=>x.id===PERSON) || {}; return {size:15, density:'comfy', hl:'amber', bub:'rose', bg:'plain', ...(p.mx2ui||{})}; }
+function mx2UISave(k, v){ const p = myPrefs(); p.mx2ui = {...(p.mx2ui||{}), [k]:v}; recordChange(); mx2ApplyUI(); mx2PaneSkin(); const m = el('mx2Cust'); if(m) m.innerHTML = mx2CustBody(); }
+function mx2ApplyUI(){ const u = mx2UI(); const b = document.body; if(!b) return; b.style.setProperty('--mx2-fs', u.size + 'px'); b.dataset.mx2density = u.density;
+  const h = MX2_HL.find(x=>x[0]===u.hl) || MX2_HL[0]; b.style.setProperty('--mx2-hl-bg', h[2]); b.style.setProperty('--mx2-hl-ink', h[3]); }
+/* the conversation's own choice wins; otherwise your default */
+mx2PaneSkin = function(){ const pane = el('chatPane'); if(!pane) return; const p = PREFS.find(x=>x.id===PERSON) || {}; const id = CHAT_OPEN; const u = mx2UI();
+  pane.dataset.mx2bg = (p.bg||{})[id] || u.bg || 'plain'; const b = MX2_BUB.find(x=>x[0]===((p.bub||{})[id] || u.bub || 'rose')) || MX2_BUB[0];
+  pane.style.setProperty('--mx2-mine', b[2]); pane.style.setProperty('--mx2-mine-ink', b[3]); pane.dataset.mx2bub = b[0]; };
+function mx2CustBody(){ const u = mx2UI(); const seg = (k, L) => `<div class="mx2-seg">${L.map(([v,l])=>`<button type="button" class="${String(u[k])===String(v)?'on':''}" aria-pressed="${String(u[k])===String(v)}" onclick="mx2UISave('${k}', ${typeof v==='number'?v:`'${v}'`})">${l}</button>`).join('')}</div>`;
+  return `<div class="mx2-cust-l">
+      <div class="mx2-lbl">Text size</div>${seg('size', [[14,'S'],[15,'M'],[16,'L'],[17,'XL']])}
+      <div class="mx2-lbl">Spacing</div>${seg('density', [['comfy','Comfortable'],['compact','Compact']])}
+      <div class="mx2-lbl">Your bubbles</div><div class="mx2-bubs">${MX2_BUB.map(([k,l,c])=>`<button type="button" class="mx2-bubsw ${u.bub===k?'on':''}" aria-pressed="${u.bub===k}" aria-label="${l}" title="${l}" style="background:${c}" onclick="mx2UISave('bub','${k}')"></button>`).join('')}</div>
+      <div class="mx2-lbl">Highlight when you're tagged</div>${seg('hl', MX2_HL.map(x=>[x[0],x[1]]))}
+      <div class="mx2-lbl">Background for every conversation</div><div class="mx2-bgs">${MX2_BG.map(([k,l])=>`<button type="button" class="mx2-bgsw mx2-bg-${k} ${u.bg===k?'on':''}" aria-pressed="${u.bg===k}" onclick="mx2UISave('bg','${k}')"><span>${l}</span></button>`).join('')}</div>
+      <p class="hint" style="margin:10px 0 0">A conversation's own background &amp; colour (right-click or long-press it) wins over these.</p>
+    </div>
+    <div class="mx2-cust-r" aria-label="Preview"><div class="mx2-lbl">Preview</div>
+      <div class="mx2-prev" data-mx2bg="${u.bg}" style="--mx2-mine:${(MX2_BUB.find(x=>x[0]===u.bub)||MX2_BUB[0])[2]};--mx2-mine-ink:${(MX2_BUB.find(x=>x[0]===u.bub)||MX2_BUB[0])[3]}">
+        <div class="mx2-pm"><b>Erica Caber</b><span class="mx2-pb">Locker Day 1 post is queued for 9AM 🙏</span></div>
+        <div class="mx2-pm"><b>Tricia Caber</b><span class="mx2-pb">Roster is on each client page. <span class="mx2-ph">@${esc(first(PERSON))}</span> can you check?</span></div>
+        <div class="mx2-pm mine"><span class="mx2-pb">On it — checking now ✨</span></div>
+      </div></div>`; }
+function mx2Customize(){ openModal('Customize Messages', `<div id="mx2Cust" class="mx2-cust">${mx2CustBody()}</div><div class="cf-acts" style="margin-top:14px"><button class="btn" onclick="const p=myPrefs();delete p.mx2ui;recordChange();mx2ApplyUI();mx2PaneSkin();el('mx2Cust').innerHTML=mx2CustBody()">Reset</button><button class="btn primary" onclick="closeModal()">Done</button></div>`); }
+{ const _rc = RENDER.chat; RENDER.chat = function(){ const r = _rc.apply(this, arguments); try{ mx2ApplyUI(); }catch(e){} return r; }; }
+/* a Customize button beside New message */
+{ const _ml = mxListHTML; mxListHTML = function(){ let h = _ml.apply(this, arguments);
+    try{ h = h.replace('<button type="button" class="mx2-compose"', `<button type="button" class="mx2-compose mx2-cog" onclick="mx2Customize()" title="Customize Messages" aria-label="Customize Messages — colours, size, background">${mx2I('palette',18)}</button><button type="button" class="mx2-compose"`); }catch(e){} return h; }; }
+
+(function(){ const st = document.createElement('style'); st.id = 'mx2Css2'; st.textContent = `
+@media (hover:none) and (pointer:coarse){ html body input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),html body textarea,html body select,html body #v-chat#v-chat#v-chat textarea,html body #v-chat#v-chat#v-chat #chatMsg,html body #v-chat#v-chat#v-chat #chatQ,html body #v-chat#v-chat#v-chat .chat-search input,html body #thrMsg{font-size:16px!important} }
+@media (max-width:767px){ body .flt-launch{display:none!important} }
+.mx2-mbai{position:relative;color:#9A6B0A!important}.mx2-mbai-n{position:absolute;top:2px;right:0;min-width:16px;height:16px;border-radius:8px;background:#A3203A;color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;padding:0 4px}
+body.mx2 #v-chat#v-chat#v-chat .msg .bubble{font-size:var(--mx2-fs,15px)!important}
+body.mx2[data-mx2density="compact"] #v-chat#v-chat#v-chat .msg .bubble{padding:6px 11px!important;line-height:1.4!important}
+body.mx2[data-mx2density="compact"] #v-chat#v-chat#v-chat .msg{padding-top:2px}
+body.mx2[data-mx2density="compact"] #v-chat#v-chat#v-chat .msg .avatar{width:26px!important;height:26px!important;font-size:10px!important}
+body.mx2 #v-chat#v-chat#v-chat .mention,body.mx2 #v-chat#v-chat#v-chat #thrPane .mention{background:var(--mx2-hl-bg,#FCE8B8);color:var(--mx2-hl-ink,#7A5410)}
+.mx2-cog{background:var(--mx2-soft)!important;color:var(--mx2-ink2)!important}.mx2-cog:hover{background:#EFEAE2!important}
+.mx2-cust{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px;font-family:var(--mx2-font)}
+@media (max-width:700px){ .mx2-cust{grid-template-columns:1fr} }
+.mx2-cust .mx2-lbl{margin:14px 0 8px}.mx2-cust .mx2-lbl:first-child{margin-top:0}
+.mx2-seg{display:flex;gap:4px;padding:4px;background:var(--mx2-soft);border-radius:10px}
+.mx2-seg button{flex:1;min-height:36px;border:0;border-radius:8px;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--mx2-ink2);cursor:pointer}
+.mx2-seg button.on{background:var(--mx2-card);color:var(--mx2-ink);box-shadow:0 1px 2px rgba(20,20,20,.12)}
+.mx2-prev{border:1px solid var(--mx2-line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;min-height:220px;background:linear-gradient(170deg,#FFFFFF 0%,#FCF8F1 46%,#F8EEF1 100%)}
+.mx2-prev[data-mx2bg="sand"]{background:#F3EBDD}.mx2-prev[data-mx2bg="mint"]{background-color:#EAF2EC;background-image:radial-gradient(#CFE0D4 1.2px,transparent 1.2px);background-size:14px 14px}.mx2-prev[data-mx2bg="sky"]{background:#E6EEF8}.mx2-prev[data-mx2bg="blush"]{background:#F8E8EC}.mx2-prev[data-mx2bg="lilac"]{background:#EEE8F6}
+.mx2-prev[data-mx2bg="honey"]{background-color:#FBF3DF;background-image:linear-gradient(135deg,#F6E7BE 25%,transparent 25%,transparent 50%,#F6E7BE 50%,#F6E7BE 75%,transparent 75%);background-size:18px 18px}.mx2-prev[data-mx2bg="night"]{background:#1C2421}.mx2-prev[data-mx2bg="night"] b{color:#DDE7E1}
+.mx2-pm{display:flex;flex-direction:column;align-items:flex-start;gap:3px}.mx2-pm b{font-size:12.5px}.mx2-pm.mine{align-items:flex-end}
+.mx2-pb{background:#fff;border-radius:4px 14px 14px 14px;padding:8px 12px;font-size:var(--mx2-fs,15px);box-shadow:0 1px 2px rgba(60,30,20,.08);max-width:90%}
+.mx2-pm.mine .mx2-pb{background:var(--mx2-mine);color:var(--mx2-mine-ink);border-radius:14px 4px 14px 14px}
+body[data-mx2density="compact"] .mx2-pb{padding:5px 10px}
+.mx2-ph{background:var(--mx2-hl-bg,#FCE8B8);color:var(--mx2-hl-ink,#7A5410);border-radius:5px;padding:0 3px;font-weight:700}
+/* emoji picker */
+.mx2-emo{position:fixed;z-index:9700;display:flex;flex-direction:column;max-height:min(400px,70vh);width:340px;background:var(--mx2-card,#fff)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:1px solid var(--mx2-line);border-radius:16px;box-shadow:0 22px 48px -16px rgba(20,20,20,.42);overflow:hidden;font-family:var(--mx2-font);padding:0!important}
+.mx2-emo.mx2-emo-sheet{left:0!important;right:0;bottom:0;top:auto!important;width:100%!important;max-height:60vh;border-radius:20px 20px 0 0;padding-bottom:env(safe-area-inset-bottom)!important}
+.mx2-emo-quick{display:flex;justify-content:space-around;padding:8px;border-bottom:1px solid var(--mx2-line)}
+.mx2-emo-quick button{font-size:24px;width:40px;height:40px;border:0;background:none;border-radius:50%;cursor:pointer}
+.mx2-emo-top{padding:10px 10px 6px;flex:none}.mx2-emo .mx2-emo-q{margin:0!important;width:100%!important;max-width:100%!important;display:block}.mx2-emo .mx2-emo-tabs{flex:none;min-height:40px;align-items:center}.mx2-emo .mx2-emo-foot,.mx2-emo .mx2-emo-quick{flex:none}.mx2-emo-q{width:100%;box-sizing:border-box;height:36px;border:0;border-radius:10px;background:var(--mx2-soft);padding:0 12px;font:inherit;font-size:14px;outline:none}
+.mx2-emo-tabs{display:flex;gap:2px;padding:0 8px 6px;border-bottom:1px solid var(--mx2-line);overflow-x:auto}
+.mx2-emo-tabs button{flex:none;width:34px;height:32px;border:0;border-radius:8px;background:none;font-size:18px;cursor:pointer}.mx2-emo-tabs button:hover{background:var(--mx2-soft)}
+.mx2-emo-grid{flex:1;overflow:auto;padding:4px 8px 8px;overscroll-behavior:contain}
+.mx2-emo-h{font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--mx2-ink3);padding:10px 4px 4px;text-transform:uppercase}
+.mx2-emo-row{display:grid;grid-template-columns:repeat(8,minmax(0,1fr))}
+.mx2-emo-row button{height:38px;border:0;border-radius:9px;background:none;font-size:23px;cursor:pointer;padding:0}.mx2-emo-row button:hover{background:var(--mx2-soft)}
+.mx2-emo-foot{display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--mx2-line);font-size:12px;color:var(--mx2-ink2)}.mx2-emo-foot span{flex:1}
+.mx2-tone{width:18px;height:18px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}.mx2-tone.on{border-color:#141414}
+/* :shortcode list */
+.mx2-sc-box{position:absolute;left:8px;bottom:calc(100% + 6px);z-index:30;min-width:220px;background:var(--mx2-card,#fff);border:1px solid var(--mx2-line);border-radius:12px;box-shadow:0 16px 36px -14px rgba(20,20,20,.4);padding:4px;font-family:var(--mx2-font)}
+.mx2-sc-box button{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;border:0;border-radius:8px;background:none;font:inherit;font-size:13.5px;text-align:left;cursor:pointer;color:var(--mx2-ink)}
+.mx2-sc-box button span{font-size:20px}.mx2-sc-box button small{color:var(--mx2-ink2)}.mx2-sc-box button.on{background:var(--mx2-soft)}
+`; document.head.appendChild(st); })();
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
+  {build:'2026-12-11 · 1', headline:'Steady typing on phones, a new emoji picker, and your own colours', summary:'Typing on an iPhone no longer zooms or shifts the screen. Emojis are easier to find, :shortcodes work, and you can choose your bubble colour, text size, spacing, highlight and background for Messages.',
+   actions:['In Messages, tap the palette button next to New message to customize.', 'Type :fire (or any emoji name) in a message.']},
+  {build:'2026-12-11 · 1', id:'msgx-phone', type:'fix', title:'Typing on a phone no longer moves the screen', modules:['t94_msgx.js'],
+   text:'On iPhones, tapping the message box zoomed the page in a little, pushed everything to the left and hid the top bar. Every text box is now big enough that the phone doesn’t zoom, and the line that says someone is offline or in a meeting sits above the message box instead of splitting it. The floating AI button no longer covers the bottom tabs on phones — AI is a button in the top bar.',
+   portals:['All portals'], depts:['All departments'], audience:{groups:['all']}, steps:['Nothing to do.']},
+  {build:'2026-12-11 · 1', id:'msgx-emoji', type:'feature', title:'Emojis, colours and backgrounds', modules:['t94_msgx.js'],
+   text:'The emoji picker has search, categories, your frequently used emojis, team picks (📌 📅 🎬 📸 🚀) and skin tones. Type a colon and a word — :fire, :thanks, :party — for suggestions. Customize Messages (the palette button beside New message) sets your text size, spacing, bubble colour (11 colours), the highlight when you’re tagged, and a background for every conversation; a conversation’s own background still wins. Your choices follow you on every device.',
+   portals:['All portals'], depts:['All departments'], audience:{groups:['all']}, steps:['Open Messages and tap the palette button.', 'Pick a bubble colour and a background.']}
+]);
+
+/* =====================================================================================================
+   v1.0.75 (build 2026-12-11 · 2): shift ring on your photo, status menu with your shift, phone drawer,
+   dark stacked pop-ups (one at a time, the rest wait behind), clearer Messages list, list keeps its place
+   ===================================================================================================== */
+/* ---------- shift (time in / break / time out) ---------- */
+function mx2ShiftOK(){ try{ if(!PEOPLE[PERSON] || ['client','applicant'].includes(ROLE) || typeof attRec!=='function' || typeof workedMins!=='function') return false;
+    const md = typeof xWorkspaces==='function' ? xWorkspaces().find(w=>w.k==='myday') : null; return !!(md?.ok?.some(t=>t[0]==='attendance') || (typeof xAllowed==='function' && xAllowed('attendance'))); }catch(e){ return false; } }
+function mx2Shift(){ if(!mx2ShiftOK()) return null;
+  try{ const r = attRec(PERSON); const open = !!(r && r.in && !r.out); const ob = open ? (r.breaks||[]).find(b=>!b.e) : null;
+    const mins = r ? workedMins(r) : 0; const req = (typeof apCfg==='function' && +apCfg().requiredMins) || 480;
+    const sIn = open ? (attSessions(r).slice(-1)[0]?.in || r.in) : '';
+    const bm = ob ? Math.max(0, Math.round((Date.now() - (toMs(ob.s)||Date.now()))/60000)) : 0;
+    return {r, open, brk:!!ob, bm, mins, req, pct:Math.max(0, Math.min(1, mins/req)), since:sIn ? showT(sIn) : '', out:r?.out ? showT(r.out) : '', state: !open ? 'out' : ob ? 'break' : 'on'}; }catch(e){ mx2Log('shift', e); return null; } }
+const mx2HM = m => { m = Math.max(0, Math.round(m||0)); return Math.floor(m/60) + 'h ' + String(m%60).padStart(2,'0') + 'm'; };
+const mx2ShiftLabel = s => !s ? '' : s.state==='on' ? 'On shift' : s.state==='break' ? 'On break' : s.r?.out ? 'Timed out' : 'Not timed in';
+function mx2Ring(size, s, inner){ const sw = size >= 50 ? 4 : 3; const rr = size/2 - sw/2 - .5; const C = 2*Math.PI*rr; const p = s ? s.pct : 0;
+  return `<span class="mx2-ring mx2-ring-${s ? s.state : 'none'}" style="width:${size}px;height:${size}px" aria-hidden="true"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle class="mx2-ring-tr" cx="${size/2}" cy="${size/2}" r="${rr}" fill="none" stroke-width="${sw}"/><circle class="mx2-ring-pg" cx="${size/2}" cy="${size/2}" r="${rr}" fill="none" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C*(1-p)).toFixed(2)}" transform="rotate(-90 ${size/2} ${size/2})"/></svg><span class="mx2-ring-in">${inner}</span></span>`; }
+/* the shift card: status menu (laptop), drawer (phone) */
+function mx2ShiftCard(){ const s = mx2Shift(); if(!s) return '';
+  const sub = s.state==='on' ? `since ${esc(s.since)} · ${Math.round(s.pct*100)}% of ${mx2HM(s.req).replace(' 00m','h').replace('h h','h')}` : s.state==='break' ? `break · ${s.bm} min so far` : s.r?.out ? `timed out at ${esc(s.out)}` : 'Time in whenever you start working';
+  const btns = s.state==='on' ? `<button type="button" class="mx2-sc-b" data-mx2att="break" onclick="mx2Att('break')">☕ Start break</button><button type="button" class="mx2-sc-b mx2-sc-main" data-mx2att="out" onclick="mx2Att('out', this)">Time out</button>`
+    : s.state==='break' ? `<button type="button" class="mx2-sc-b mx2-sc-main" data-mx2att="endbreak" onclick="mx2Att('endbreak')">▶ End break</button><button type="button" class="mx2-sc-b" data-mx2att="out" onclick="mx2Att('out', this)">Time out</button>`
+    : `<button type="button" class="mx2-sc-b mx2-sc-main" data-mx2att="in" onclick="mx2Att('in')">▶ Time in</button><button type="button" class="mx2-sc-b" onclick="mx2CloseAll();(typeof mbOn==='function'&&mbOn()&&typeof mbOpenWs==='function')?mbOpenWs('myday','attendance'):go('attendance')">Time log</button>`;
+  return `<div class="mx2-shift mx2-shift-${s.state}"><div class="mx2-sh-top"><i></i><b>${esc(mx2ShiftLabel(s)).toUpperCase()}</b><span>${sub}</span></div>
+    <div class="mx2-sh-mid"><b class="mx2-shiftT" data-mx2t="1">${mx2HM(s.mins)}</b><span class="mx2-sh-bar"><i class="mx2-shiftP" style="width:${Math.round(s.pct*100)}%"></i></span></div>
+    <div class="mx2-sh-btns">${btns}</div></div>`; }
+const MX2A = {arm:null};
+function mx2Att(kind, btn){
+  if(kind==='out' && btn && !btn.classList.contains('mx2-sure')){ btn.classList.add('mx2-sure'); btn.dataset.lab = btn.textContent; btn.textContent = 'Tap again to time out'; clearTimeout(MX2A.arm); MX2A.arm = setTimeout(()=>{ if(btn.isConnected){ btn.classList.remove('mx2-sure'); btn.textContent = btn.dataset.lab || 'Time out'; } }, 3500); return; }
+  clearTimeout(MX2A.arm);
+  try{ attAct(kind, {}); }catch(e){ mx2Log('time', e); toast('That didn’t work — please try again from My Day › Time log.'); }
+  mx2ShiftRedraw(); }
+/* redraw everything that shows the shift (after time in/out, and once a minute) */
+function mx2ShiftRedraw(){
+  try{ if(el('xRail') && document.body.classList.contains('x-shell')) el('xRail').innerHTML = xRailHTML(); }catch(e){}
+  try{ if(typeof mbTop==='function' && document.body.classList.contains('m-phone')) mbTop(); }catch(e){}
+  try{ const p = el('mx2StPop'); if(p){ const c = p.querySelector('.mx2-shift'); if(c){ const t = document.createElement('div'); t.innerHTML = mx2ShiftCard(); if(t.firstElementChild) c.replaceWith(t.firstElementChild); else c.remove(); } } }catch(e){}
+  try{ if(el('mx2Drawer')) mx2DrawerDraw(); }catch(e){}
+  try{ document.querySelectorAll('.mx2-today').forEach(n=>{ const t = document.createElement('div'); t.innerHTML = mx2TodayHTML(); if(t.firstElementChild) n.replaceWith(t.firstElementChild); }); }catch(e){}
+  try{ mx2StripDraw(); }catch(e){} }
+if(typeof attRefresh==='function'){ const _ar = attRefresh; attRefresh = function(){ const r = _ar.apply(this, arguments); try{ mx2ShiftRedraw(); }catch(e){} return r; }; }
+/* the minute tick only changes numbers in place — nothing is re-drawn, nothing moves */
+setInterval(()=>{ try{ const s = mx2Shift(); if(!s) return; const C0 = document.querySelectorAll('.mx2-ring-pg');
+    document.querySelectorAll('.mx2-shiftT').forEach(n=>{ const v = n.dataset.mx2short ? mx2Short(s) : mx2HM(s.mins); if(n.textContent!==v) n.textContent = v; });
+    document.querySelectorAll('.mx2-shiftP').forEach(n=>{ n.style.width = Math.round(s.pct*100) + '%'; });
+    C0.forEach(c=>{ const d = +c.getAttribute('stroke-dasharray'); if(d) c.setAttribute('stroke-dashoffset', (d*(1-s.pct)).toFixed(2)); });
+  }catch(e){} }, 30000);
+const mx2Short = s => !s ? '' : s.state==='out' ? (s.r?.out ? 'Out' : 'Not in') : s.state==='break' ? 'Break' : mx2HM(s.mins).replace(/^0h /, '').replace(/ 00m$/, 'h');
+
+/* ---------- rail: the ring around your photo + time + status ---------- */
+{ const _xr = xRailHTML; xRailHTML = function(){ let h = _xr.apply(this, arguments);
+    try{ const s = mx2Shift(); const st = presStatus(PERSON) || 'online';
+      h = h.replace(/(<button type="button" class="xr-b xr-s xr-acc mx2-railme[^>]*>)([\s\S]*?)<\/button>/, (m, open, inner)=>{
+        const avh = (inner.match(/<span class="avatar[\s\S]*?<\/span>(?=\s*<span class="mx2-railst")/)||[])[0] || av(P(PERSON));
+        const lab = `<span class="mx2-railst">${esc(mx2MyShort())}</span>`;
+        if(!s) return open + avh + lab + '</button>';
+        return open.replace('mx2-railme', `mx2-railme mx2-hasring mx2-sh-${s.state}`).replace(/aria-label="([^"]*)"/, (q, a)=>`aria-label="${a} ${esc(mx2ShiftLabel(s))}${s.state==='on'?', '+mx2HM(s.mins)+' worked':''}."`)
+          + mx2Ring(44, s, avh) + `<b class="mx2-railtime mx2-shiftT" data-mx2short="1">${esc(mx2Short(s))}</b>` + lab + '</button>'; });
+    }catch(e){ mx2Log('rail ring', e); }
+    return h; }; }
+/* the status menu gets the shift card on top and a "clear the note after" choice */
+{ const _me = mx2Me; mx2Me = function(btn, o={}){ const had = !!el('mx2StPop'); const r = _me.apply(this, arguments);
+    try{ const d = el('mx2StPop'); if(!d || (had && !d.isConnected)) return r;
+      const card = mx2ShiftCard(); if(card) d.querySelector('.mx2-pop-h')?.insertAdjacentHTML('afterend', card);
+      const nt = d.querySelector('.mx2-note'); if(nt){ const m = mx2MyMan() || {}; MX2.noteFor = null;
+        nt.insertAdjacentHTML('afterend', `<div class="mx2-noteclr" role="group" aria-label="Clear the note after"><span>Clear after</span>${[[30,'30 min'],[60,'1 hour'],['today','Today'],[0,'Never']].map(([v,l])=>`<button type="button" data-v="${v}" onclick="mx2NoteFor(this)">${l}</button>`).join('')}</div>`);
+        const sv = nt.querySelector('button'); if(sv) sv.setAttribute('onclick', "mx2NoteSave()"); const inp = nt.querySelector('input'); if(inp) inp.setAttribute('onkeydown', "if(event.key==='Enter'){event.preventDefault();mx2NoteSave();}"); }
+      if(typeof mx2Place==='function' && btn) mx2Place(d, btn, o.side||'right');
+    }catch(e){ mx2Log('status menu', e); }
+    return r; }; }
+function mx2NoteFor(b){ const box = b.closest('.mx2-noteclr'); box?.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b)); MX2.noteFor = b.dataset.v; }
+function mx2NoteMins(v){ if(v==null || v==='') return null; if(v==='today'){ const d = new Date(); d.setHours(23,59,0,0); return Math.max(1, Math.round((d - Date.now())/60000)); } return +v; }
+function mx2NoteSave(src){ const inp = src || el('mx2Note') || el('mx2DNote'); const n = String(inp?.value||'').trim().slice(0,80); const mins = mx2NoteMins(MX2.noteFor);
+  try{ const m = mx2MyMan() || {st:'online', u:0, n:''}; m.n = n; if(mins!=null) m.u = mins>0 ? Date.now() + mins*60000 : 0;
+    if(m.st==='online' && !m.n) localStorage.removeItem(mx2StKey()); else localStorage.setItem(mx2StKey(), JSON.stringify(m)); }catch(e){}
+  MX2.noteFor = null; if(typeof presRetrack==='function') presRetrack(); el('mx2StPop')?.remove(); mx2RefreshStatus(); mx2ShiftRedraw();
+  toast(n ? 'Note saved' + (mins>0 ? ' — it clears ' + mx2Until(Date.now()+mins*60000) : '') : 'Note cleared'); }
+
+/* ---------- Today card at the top of the side panel ---------- */
+function mx2TodayHTML(){ try{ if(!PEOPLE[PERSON] || ROLE==='client') return '';
+    const s = mx2Shift(); const un = typeof totalUnread==='function' ? totalUnread() : 0; const nt = typeof myNotifs==='function' ? myNotifs().filter(n=>!n.read).length : 0;
+    let ap = null; try{ if(typeof xAllowed==='function' && xAllowed('approvals') && typeof approvalQueue==='function') ap = approvalQueue().length; }catch(e){}
+    const row = (ic, label, val, fn, cls='') => `<button type="button" class="mx2-td-r ${cls}" onclick="${fn}"><span class="mx2-td-i" aria-hidden="true">${ic}</span><span class="mx2-td-l">${label}</span><b>${val}</b></button>`;
+    return `<section class="mx2-today" aria-label="Today"><div class="mx2-td-h"><b>Today</b><span>${esc(new Date().toLocaleDateString([], {weekday:'short', month:'short', day:'numeric'}))}</span></div>
+      ${s ? row('⏱', esc(mx2ShiftLabel(s)), `<span class="mx2-shiftT">${mx2HM(s.mins)}</span>`, "mx2Me(document.querySelector('#xRail .mx2-railme')||this)", 'mx2-td-' + s.state) : ''}
+      ${row('💬', 'Unread messages', un, "go('chat')", un ? 'mx2-td-hot' : '')}
+      ${ap!=null ? row('✅', 'Waiting for your approval', ap, "go('approvals')", ap ? 'mx2-td-hot' : '') : ''}
+      ${row('🔔', 'Notifications', nt, "toggleDrawer()")}</section>`; }catch(e){ mx2Log('today', e); return ''; } }
+if(typeof xPanelHTML==='function'){ const _xp = xPanelHTML; xPanelHTML = function(){ let h = _xp.apply(this, arguments);
+    try{ if(!(XS.q||'').trim() && h.includes('<div class="xp-body">')) h = h.replace('<div class="xp-body">', '<div class="xp-body">' + mx2TodayHTML()); }catch(e){}
+    return h; }; }
+
+/* ---------- phone: ring on your photo, the drawer, the shift strip on Work ---------- */
+if(typeof mbTop==='function'){ const _mt2 = mbTop; mbTop = function(){ const r = _mt2.apply(this, arguments);
+    try{ const b = el('mTop')?.querySelector('.mb-me'); if(b){ const s = mx2Shift(); b.setAttribute('onclick', 'mx2Drawer(true)'); b.setAttribute('aria-label', 'You, your status' + (s ? ' and your shift' : '') + ' — open'); b.setAttribute('aria-haspopup', 'dialog');
+        if(s){ b.classList.add('mx2-mbring'); b.innerHTML = mx2Ring(40, s, av(P(PERSON))); } } }catch(e){ mx2Log('phone photo', e); }
+    return r; }; }
+function mx2Drawer(open){
+  if(!open){ const d = el('mx2Drawer'); if(!d) return; d.classList.remove('in'); el('mx2DScrim')?.classList.remove('in'); setTimeout(()=>{ if(!d.classList.contains('in')){ d.remove(); el('mx2DScrim')?.remove(); } }, 230); return; }
+  if(typeof mbSheet==='function' && typeof MB==='object' && MB.sheet) mbSheet(false);
+  if(!el('mx2Drawer')){ const sc = document.createElement('div'); sc.id = 'mx2DScrim'; sc.className = 'mx2-dscrim'; sc.onclick = ()=>mx2Drawer(false); document.body.appendChild(sc);
+    const d = document.createElement('aside'); d.id = 'mx2Drawer'; d.className = 'mx2-drawer'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', 'You, your status and your day'); document.body.appendChild(d);
+    let x0 = null; d.addEventListener('touchstart', e=>{ x0 = e.touches[0].clientX; }, {passive:true});
+    d.addEventListener('touchend', e=>{ if(x0!=null && e.changedTouches[0].clientX - x0 > 70 && !e.target.closest('input')) mx2Drawer(false); x0 = null; }, {passive:true}); }
+  mx2DrawerDraw(); requestAnimationFrame(()=>requestAnimationFrame(()=>{ el('mx2Drawer')?.classList.add('in'); el('mx2DScrim')?.classList.add('in'); }));
+}
+function mx2DrawerDraw(){ const d = el('mx2Drawer'); if(!d) return; const cur = (mx2MyMan()||{}).st || 'online'; const m = mx2MyMan() || {}; const s = mx2Shift();
+  const keepNote = el('mx2DNote') && document.activeElement===el('mx2DNote') ? el('mx2DNote').value : null; const sc = d.querySelector('.mx2-d-body')?.scrollTop || 0;
+  let favs = ''; try{ const L = xWorkspaces(); let F = (typeof xFavs==='function' && xFavs()) || []; if(!F.length && typeof xFavDefault==='function') F = xFavDefault(L) || [];
+    favs = F.map(k=>L.find(w=>w.k===k)).filter(Boolean).slice(0, 6).map(w=>{ const b = typeof xWsBadge==='function' ? xWsBadge(w) : 0; return `<button type="button" class="mx2-d-row" onclick="mx2Drawer(false);${typeof mbOpenWs==='function' ? `mbOpenWs('${w.k}')` : `xOpen('${w.k}')`}"><span class="mx2-d-ic">${typeof xIco==='function' ? xIco(w.ic, 16, 1.9) : ''}</span><span>${esc(w.n)}</span>${b?`<b class="mx2-d-n">${b>99?'99+':b}</b>`:''}</button>`; }).join(''); }catch(e){}
+  d.innerHTML = `<div class="mx2-d-head">${s ? mx2Ring(52, s, av(P(PERSON))) : `<span class="mx2-d-av">${av(P(PERSON))}</span>`}<span class="mx2-d-who"><b>${esc(pname(PERSON))}</b><small class="mx2-s-${presStatus(PERSON)||'online'}">● ${esc(mx2MyLabel())}${m.u ? ' ' + esc(mx2Until(m.u)) : ''}${m.n ? ' · “' + esc(m.n) + '”' : ''}</small></span><button type="button" class="mx2-d-x" onclick="mx2Drawer(false)" aria-label="Close">✕</button></div>
+    <div class="mx2-d-body">
+      ${mx2ShiftCard()}
+      <div class="mx2-d-t">Your status</div>
+      <div class="mx2-d-sts" role="radiogroup" aria-label="Your status">${MX2_PICK.map(k=>`<button type="button" role="radio" aria-checked="${cur===k}" class="${cur===k?'on':''}" onclick="mx2SetStatus('${k}'${['meeting','focus'].includes(k)?',60':''});mx2DrawerDraw()"><i style="background:${MX2_ST[k].c}"></i>${k==='online'?'Online':k==='afk'?'Away':k==='meeting'?'Meeting':k==='focus'?'Focusing':'Break'}</button>`).join('')}</div>
+      <label class="mx2-note mx2-d-note"><span class="mx2-sr">Status note</span><input id="mx2DNote" type="text" maxlength="80" placeholder="Add a note — e.g. Client call" value="${esc(keepNote!=null ? keepNote : (m.n||''))}" onkeydown="if(event.key==='Enter'){event.preventDefault();mx2NoteSave(this);mx2DrawerDraw();}"><button type="button" onclick="mx2NoteSave(el('mx2DNote'));mx2DrawerDraw()">Save</button></label>
+      <div class="mx2-noteclr" role="group" aria-label="Clear the note after"><span>Clear after</span>${[[30,'30 min'],[60,'1 hour'],['today','Today'],[0,'Never']].map(([v,l])=>`<button type="button" data-v="${v}" class="${String(MX2.noteFor)===String(v)?'on':''}" onclick="mx2NoteFor(this)">${l}</button>`).join('')}</div>
+      ${mx2TodayHTML().replace('class="mx2-today"', 'class="mx2-today mx2-d-today"').replace(/onclick="go\('chat'\)"/, `onclick="mx2Drawer(false);mbGo('chat')"`).replace(/onclick="go\('approvals'\)"/, `onclick="mx2Drawer(false);go('approvals')"`).replace(/onclick="toggleDrawer\(\)"/, `onclick="mx2Drawer(false);mbPane('activity')"`).replace(/onclick="mx2Me\([^"]*"/, 'onclick="void 0"')}
+      ${favs ? `<div class="mx2-d-t">★ Favourites</div><div class="mx2-d-list">${favs}</div>` : ''}
+      <div class="mx2-d-list mx2-d-foot">
+        <button type="button" class="mx2-d-row" onclick="mx2Drawer(false);typeof xProfile==='function'?xProfile():accountModal()"><span class="mx2-d-ic">${mx2I('users',16)}</span><span>My profile &amp; settings</span></button>
+        ${typeof pushSettings==='function' ? `<button type="button" class="mx2-d-row" onclick="mx2Drawer(false);pushSettings()"><span class="mx2-d-ic">${mx2I('mute',16)}</span><span>Notification settings</span></button>` : ''}
+        <button type="button" class="mx2-d-row mx2-d-out" onclick="mx2Drawer(false);signOut()"><span class="mx2-d-ic">⎋</span><span>Sign out</span></button>
+      </div></div>`;
+  const b = d.querySelector('.mx2-d-body'); if(b) b.scrollTop = sc;
+  if(keepNote!=null){ const i = el('mx2DNote'); if(i){ i.focus(); try{ i.setSelectionRange(i.value.length, i.value.length); }catch(e){} } } }
+function mx2CloseAll(){ el('mx2StPop')?.remove(); mx2Drawer(false); }
+document.addEventListener('keydown', e=>{ if(e.key==='Escape' && el('mx2Drawer')) mx2Drawer(false); });
+/* a slim shift line at the top of the phone Work list (it scrolls with the list — nothing is pinned over the page) */
+function mx2StripDraw(){ try{ const pane = el('mPane'); if(!pane || !document.body.classList.contains('m-phone') || typeof MB!=='object' || MB.pane!=='work'){ return; }
+    const s = mx2Shift(); let n = el('mx2Strip'); if(!s){ n?.remove(); return; }
+    const h = `<span class="mx2-st-dot"></span><b>${esc(mx2ShiftLabel(s))}</b>${s.state!=='out' ? ` · <span class="mx2-shiftT">${mx2HM(s.mins)}</span>` : ''}${s.state==='on' ? ` <small>since ${esc(s.since)}</small>` : ''}<span class="mx2-st-act">${s.state==='on' ? '☕ Break' : s.state==='break' ? '▶ End break' : '▶ Time in'}</span>`;
+    if(!n){ n = document.createElement('button'); n.type = 'button'; n.id = 'mx2Strip'; pane.prepend(n); }
+    else if(n.parentNode!==pane) pane.prepend(n);
+    n.className = 'mx2-strip mx2-strip-' + s.state; n.innerHTML = h; n.onclick = ()=>mx2Att(s.state==='on' ? 'break' : s.state==='break' ? 'endbreak' : 'in'); }catch(e){ mx2Log('strip', e); } }
+if(typeof mbPane==='function'){ const _mp = mbPane; mbPane = function(){ const r = _mp.apply(this, arguments); try{ mx2StripDraw(); }catch(e){} return r; }; }
+if(typeof mbApply==='function'){ const _ma = mbApply; mbApply = function(){ const r = _ma.apply(this, arguments); try{ mx2StripDraw(); if(!document.body.classList.contains('m-phone')) mx2Drawer(false); }catch(e){} return r; }; }
+
+/* ---------- pop-ups: one dark card at a time; new ones collect behind it ("+2 more · Show all") ---------- */
+const MX2T = {t:null, open:false, hover:false, ms:9000, cap:30};
+if(typeof MSGT==='object') MSGT.max = 60;   /* the stack decides what shows; nothing is thrown away early */
+function mx2TLevel(o){ return o.lv || (o.kind==='announcement' && /urgent/i.test(String(o.label||'')) ? 'urgent' : ['mention','approval','revision','submission','call','assignment'].includes(o.kind) ? 'needs' : o.kind==='message' && /private/i.test(String(o.label||'')) ? 'needs' : 'update'); }
+topToast = function(o){
+  try{ o = o || {}; const lv = mx2TLevel(o);
+    const me = mx2MyMan(); if(me && me.st==='focus' && lv!=='urgent') return null;   /* Focusing: only urgent pops up */
+    const s = msgToastStack(); s.classList.add('mx2-stack'); el('ncMore')?.remove();
+    const key = o.key || ('t' + Date.now() + Math.random());
+    let d = [...s.querySelectorAll('.msg-toast')].find(x=>x.dataset.key===key && !x.classList.contains('out'));
+    const count = d && o.count ? (+d.dataset.n||1) + 1 : 1;
+    const lead = o.ava ? `<div class="mt-av">${o.ava}</div>` : `<div class="mt-ico ${o.kind||''}">${(typeof TOAST_ICONS==='object' && TOAST_ICONS[o.kind]) || '🔔'}</div>`;
+    const html = `${lead}<div class="mt-body"><div class="mt-top"><b>${o.title||''}</b>${o.label?`<span class="mt-kind ${o.kind||''}">${o.label}</span>`:''}</div><div class="mt-text">${count>1?`<span class="mt-n">${count} new</span> `:''}${o.text||''}</div></div><button type="button" class="mt-x" title="Dismiss" aria-label="Dismiss this pop-up">✕</button>`;
+    if(!d){ d = document.createElement('div'); d.className = 'msg-toast'; d.dataset.key = key; s.appendChild(d); requestAnimationFrame(()=>requestAnimationFrame(()=>d.classList.add('in'))); }
+    else { s.appendChild(d); d.classList.remove('bump'); void d.offsetWidth; d.classList.add('bump'); }   /* the newest is always the one on top */
+    clearTimeout(d._t); d._t = null;
+    d.dataset.n = count; d.innerHTML = html; d.title = o.tip || 'Open'; d.dataset.lv = lv;
+    d.classList.remove('mx2-t-urgent','mx2-t-needs','mx2-t-update'); d.classList.add('mx2-t', 'mx2-t-' + lv);
+    d.onclick = e=>{ e.stopPropagation(); if(e.target.closest('.mt-x')){ msgToastClose(d); return; }
+      msgToastClose(d); MX2T.open = false; try{ if(o.onOpen) o.onOpen(); else if(o.link) followLink(o.link); }catch(err){ mx2Log('open pop-up', err); } };
+    d.onmouseenter = null; d.onmouseleave = ()=>mx2TArm();
+    const live = [...s.querySelectorAll('.msg-toast:not(.out)')]; if(live.length > MX2T.cap) live.slice(0, live.length - MX2T.cap).forEach(x=>msgToastClose(x));
+    mx2TSync(); mx2TArm(); return d;
+  }catch(e){ mx2Log('pop-up', e); return null; } };
+function mx2TLive(){ const s = el('msgToasts'); return s ? [...s.querySelectorAll('.msg-toast')].filter(x=>!x.classList.contains('out')) : []; }
+function mx2TSync(){ const s = el('msgToasts'); if(!s) return; const L = mx2TLive(); const n = L.length; if(n < 2) MX2T.open = false;
+  s.classList.toggle('mx2-open', MX2T.open); s.dataset.n = n;
+  L.forEach((d, i)=>{ const top = i===n-1; d.classList.toggle('mx2-top', top); d.classList.toggle('mx2-under', !top); d.classList.toggle('mx2-stacked', top && n>1 && !MX2T.open); d.style.order = String(n - i); clearTimeout(d._t); d._t = null;
+    d.setAttribute('aria-hidden', (!top && !MX2T.open) ? 'true' : 'false'); });
+  let c = el('mx2TMore');
+  if(n > 1){ if(!c){ c = document.createElement('button'); c.type = 'button'; c.id = 'mx2TMore'; c.className = 'mx2-tmore'; s.appendChild(c);
+      c.onclick = e=>{ e.stopPropagation(); MX2T.open = !MX2T.open; mx2TSync(); mx2TArm(); }; c.onmouseleave = ()=>mx2TArm(); }
+    else if(c.parentNode!==s || c.nextElementSibling) s.appendChild(c);
+    const names = [...new Set(L.slice(0, -1).reverse().map(d=>d.querySelector('.mt-top b')?.textContent.trim()).filter(Boolean))];
+    const who = names.slice(0, 2).join(', ') + (names.length > 2 ? '…' : '');
+    c.style.order = '999'; c.innerHTML = MX2T.open ? `Hide <span>· ${n} pop-ups</span>` : `+${n-1} more${who ? ` <span>· ${esc(who)}</span>` : ''} <b>Show all</b>`;
+    c.setAttribute('aria-expanded', String(MX2T.open)); c.setAttribute('aria-label', MX2T.open ? 'Hide the other pop-ups' : `${n-1} more pop-up${n-1===1?'':'s'}${who?' from '+who:''}. Show all`); }
+  else c?.remove(); }
+const mx2THover = () => { try{ return mx2TLive().some(d=>d.matches(':hover')) || !!el('mx2TMore')?.matches(':hover'); }catch(e){ return false; } };
+function mx2TArm(){ clearTimeout(MX2T.t); if(MX2T.open || !mx2TLive().length) return; MX2T.t = setTimeout(mx2TExpire, MX2T.ms); }
+function mx2TExpire(){ if(MX2T.open) return; if(mx2THover() && !mx2Touch()){ MX2T.t = setTimeout(mx2TExpire, 1500); return; } mx2TLive().forEach(d=>msgToastClose(d)); }
+if(typeof msgToastClose==='function'){ const _tc = msgToastClose; msgToastClose = function(d){ const r = _tc.apply(this, arguments); try{ mx2TSync(); setTimeout(mx2TSync, 300); if(!mx2TLive().length){ MX2T.open = false; el('mx2TMore')?.remove(); } else mx2TArm(); }catch(e){} return r; }; }
+/* a "+N more" chip never stays behind on its own */
+setInterval(()=>{ try{ if(el('mx2TMore') && mx2TLive().length < 2) mx2TSync(); }catch(e){} }, 1500);
+/* closing the expanded list: tap anywhere else */
+document.addEventListener('pointerdown', e=>{ if(MX2T.open && !e.target.closest?.('#msgToasts')){ MX2T.open = false; mx2TSync(); mx2TArm(); } }, true);
+/* one pop-up per message: the system alert for the same chat message (“Message from …”) no longer shows next to it */
+if(typeof liveToast==='function'){ liveToast = function(title, body, link){
+    try{ if(typeof MSGT==='object' && MSGT.suppress) return;
+      if(typeof REC_NO_TOAST!=='undefined' && REC_NO_TOAST) return; if(typeof RG!=='undefined' && RG && RG.mute) return;
+      const key = 'sys|' + (link ? JSON.stringify(link) : title);
+      if(link && link.view==='chat' && link.arg && mx2TLive().some(d=>(d.dataset.key||'').startsWith('m|' + link.arg + '|'))) return;   /* the message pop-up for that chat is already showing */
+      const k = link?.view==='announce' ? 'announcement' : 'system';
+      topToast({key, kind:k, title:esc(title), text:body, link, tip:'Open'}); }catch(e){ mx2Log('alert', e); } }; }
+
+/* ---------- Messages list: AI assistants become one row at the bottom; the list keeps its place ---------- */
+{ const _ml3 = mxListHTML; mxListHTML = function(){ let h = _ml3.apply(this, arguments);
+    try{ if(MP.filter==='ai') return h; const t = document.createElement('template'); t.innerHTML = h;
+      const hd = t.content.querySelector('.msx-sec[data-sec="ai"]'); if(!hd) return h; const g = t.content.querySelector('.msx-grp[data-sec="ai"]');
+      const n = +(hd.querySelector('.msx-sec-c')?.textContent||0) || (g ? g.querySelectorAll('[data-chat]').length : 0);
+      let un = 0; try{ CHATS.filter(c=>typeof aiThread==='function' && aiThread(c) && !c.archived && (c.members||[]).includes(PERSON)).forEach(c=>{ un += unreadIn(c.id)||0; }); }catch(e){}
+      hd.remove(); g?.remove();
+      const row = document.createElement('template'); row.innerHTML = `<button type="button" class="mx2-airow" onclick="chatFilter('ai')" aria-label="AI assistants — ${n} conversation${n===1?'':'s'}${un?', '+un+' unread':''}. Open"><span class="mx2-airow-i" aria-hidden="true">🤖</span><b>AI Assistants</b><span class="mx2-airow-c">${n} chat${n===1?'':'s'}</span>${un?`<b class="mx2-airow-u">${un>99?'99+':un}</b>`:''}<span class="mx2-airow-o">Open ›</span></button>`;
+      t.content.appendChild(row.content); return t.innerHTML; }catch(e){ mx2Log('ai row', e); return h; } }; }
+const MX2L = {st:0, key:null};
+const mx2LKey = () => [MP.filter, MX2.view||'', (typeof CHAT_Q==='string' ? CHAT_Q : '').trim()].join('|');
+function mx2LWatch(){ const l = el('chatList'); if(!l || l._mx2w) return; l._mx2w = 1; l.addEventListener('scroll', ()=>{ if(l.clientHeight > 0){ MX2L.st = l.scrollTop; MX2L.key = mx2LKey(); } }, {passive:true}); }
+const mx2PhoneList = () => document.body.classList.contains('m-phone') && CURRENT==='chat' && !document.body.classList.contains('chat-in-pane') && !!el('chatList') && el('chatList').offsetParent!==null;
+document.addEventListener('pointerdown', e=>{ try{ if(e.target.closest?.('#chatList .chat-item') && mx2PhoneList()){ MX2L.win = scrollY; MX2L.wkey = mx2LKey(); MX2L.lock = Date.now() + 900; } }catch(err){} }, true);
+window.addEventListener('scroll', ()=>{ try{ if(Date.now() < (MX2L.lock||0)) return; if(mx2PhoneList()){ MX2L.win = scrollY; MX2L.wkey = mx2LKey(); } }catch(e){} }, {passive:true});
+function mx2LRestore(){ const l = el('chatList'); if(!l) return; mx2LWatch();
+  try{ if(mx2PhoneList() && MX2L.win > 0 && MX2L.wkey===mx2LKey() && Math.abs(scrollY - MX2L.win) > 2) window.scrollTo(0, MX2L.win); }catch(e){}
+  if(l.clientHeight <= 0 || l.scrollHeight <= l.clientHeight + 2) return;
+  if(MX2L.key===mx2LKey() && MX2L.st > 0 && Math.abs(l.scrollTop - MX2L.st) > 2){ l.scrollTop = MX2L.st; }
+  const a = l.querySelector('.chat-item.on'); if(a){ const r = a.getBoundingClientRect(), R = l.getBoundingClientRect(); if(r.top < R.top) l.scrollTop -= (R.top - r.top) + 8; else if(r.bottom > R.bottom) l.scrollTop += (r.bottom - R.bottom) + 8; }
+  MX2L.st = l.scrollTop; MX2L.key = mx2LKey(); }
+{ const _rc3 = RENDER.chat; RENDER.chat = function(){ const l = el('chatList'); if(l && l.clientHeight > 0){ MX2L.st = l.scrollTop; MX2L.key = mx2LKey(); }
+    const r = _rc3.apply(this, arguments); try{ mx2LRestore(); requestAnimationFrame(mx2LRestore); }catch(e){} return r; }; }
+if(typeof chatMobApply==='function'){ const _cm = chatMobApply; chatMobApply = function(){ const r = _cm.apply(this, arguments); try{ requestAnimationFrame(mx2LRestore); setTimeout(mx2LRestore, 260); }catch(e){} return r; }; }
+if(typeof mpRedrawList==='function'){ const _mr = mpRedrawList; mpRedrawList = function(){ const r = _mr.apply(this, arguments); try{ mx2LWatch(); }catch(e){} return r; }; }
+
+/* ---------- styles for v1.0.75 ---------- */
+(function(){ const st = document.createElement('style'); st.id = 'mx2Css3'; st.textContent = `
+/* rail: a little wider, clearer labels */
+body.x-shell .app{grid-template-columns:72px 262px minmax(0,1fr)!important}
+body.x-shell.x-pclosed .app,body.x-shell.x-ovl .app{grid-template-columns:72px 0 minmax(0,1fr)!important}
+body.x-shell.x-ovl #xSide.sidebar{left:72px!important}
+body.x-shell.x-ovl:not(.x-pclosed) #xScrim{inset:0 0 0 72px!important}
+.rec-bar.rec-dock{left:72px}
+#xRail .xr-b{width:64px!important;font-size:11px!important}
+#xRail .xr-b > span:not(.mx2-ring):not(.avatar){font-size:11px!important;font-weight:600}
+#xRail .mx2-railst{max-width:64px!important;font-size:10.5px!important}
+/* ring around your photo */
+.mx2-ring{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.mx2-ring > svg{position:absolute;inset:0;overflow:visible}
+.mx2-ring-tr{stroke:rgba(255,255,255,.18)}
+.mx2-ring-pg{stroke:#4CC97F;transition:stroke-dashoffset .6s ease}
+.mx2-ring-break .mx2-ring-pg{stroke:#F2B440}.mx2-ring-out .mx2-ring-pg{stroke:#9CA3AF}
+.mx2-ring-in{position:absolute;inset:4px;display:flex;align-items:center;justify-content:center}
+.mx2-ring-in .avatar{width:100%!important;height:100%!important;font-size:12px!important;margin:0!important}
+#xRail .mx2-railme.mx2-hasring{min-height:84px!important;gap:2px!important;padding:6px 0!important}
+#xRail .mx2-railtime{font-size:12px;font-weight:800;color:#fff;line-height:1.1;margin-top:2px}
+#xRail .mx2-sh-break .mx2-railtime{color:#F2B440}#xRail .mx2-sh-out .mx2-railtime{color:#C9C3B8;font-weight:600}
+#mTop .mx2-mbring{width:44px;height:44px;padding:0!important;background:none!important;border:0!important;display:flex;align-items:center;justify-content:center}
+#mTop .mx2-mbring .mx2-ring-tr,#mx2Drawer .mx2-ring-tr{stroke:#DDE8E1}
+/* shift card (status menu + phone drawer) */
+.mx2-shift{margin:0 12px 10px;border-radius:14px;padding:11px 12px;background:#F2F7F4;border:1px solid #D7E9DE;font-family:var(--mx2-font)}
+.mx2-shift-break{background:#FDF6E6;border-color:#F1DDAE}.mx2-shift-out{background:#F6F4F0;border-color:#E7E1D6}
+.mx2-sh-top{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#5C5A55}.mx2-sh-top b{color:#1E7B45;letter-spacing:.06em;font-size:11px}
+.mx2-sh-top i{width:8px;height:8px;border-radius:50%;background:#2E9E5B;flex:none}.mx2-sh-top span{margin-left:auto;text-align:right}
+.mx2-shift-break .mx2-sh-top b{color:#8A5A0C}.mx2-shift-break .mx2-sh-top i{background:#E39A12}.mx2-shift-out .mx2-sh-top b{color:#6E6A62}.mx2-shift-out .mx2-sh-top i{background:#B9B3A8}
+.mx2-sh-mid{display:flex;align-items:center;gap:10px;margin-top:4px}.mx2-sh-mid > b{font-size:24px;font-weight:800;color:var(--mx2-ink);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.mx2-sh-bar{flex:1;height:6px;border-radius:3px;background:#DDE8E1;overflow:hidden}.mx2-sh-bar i{display:block;height:100%;border-radius:3px;background:#2E9E5B;transition:width .6s ease}
+.mx2-shift-break .mx2-sh-bar i{background:#E39A12}.mx2-shift-out .mx2-sh-mid > b{color:#8A867D}
+.mx2-sh-btns{display:flex;gap:8px;margin-top:9px}
+.mx2-sc-b{flex:1;min-height:38px;border-radius:10px;border:1px solid #D7E9DE;background:#fff;font:inherit;font-size:13px;font-weight:700;color:var(--mx2-ink);cursor:pointer}
+.mx2-sc-b.mx2-sc-main{background:#17402F;border-color:#17402F;color:#fff}.mx2-sc-b.mx2-sure{background:#A3203A!important;border-color:#A3203A!important;color:#fff!important}
+.mx2-noteclr{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:2px 12px 10px;font-size:12px;color:var(--mx2-ink3)}
+.mx2-noteclr button{border:1px solid var(--mx2-line);background:var(--mx2-card);border-radius:999px;padding:3px 9px;font:inherit;font-size:12px;color:var(--mx2-ink2);cursor:pointer;min-height:28px}
+.mx2-noteclr button.on{border-color:var(--mx2-ink);color:var(--mx2-ink);font-weight:700}
+/* Today card in the side panel */
+.mx2-today{margin:2px 8px 10px;padding:10px 10px 6px;border-radius:14px;background:linear-gradient(135deg,#FFFFFF,#FBF3E4);border:1px solid #F0E2C4;font-family:var(--mx2-font)}
+.mx2-td-h{display:flex;align-items:baseline;justify-content:space-between;padding:0 4px 4px}.mx2-td-h b{font-size:14px}.mx2-td-h span{font-size:11.5px;color:var(--mx2-ink3)}
+.mx2-td-r{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:6px 4px;border-radius:8px;font:inherit;font-size:12.5px;color:var(--mx2-ink);cursor:pointer;text-align:left}
+.mx2-td-r:hover{background:rgba(0,0,0,.04)}.mx2-td-i{width:22px;text-align:center;flex:none}.mx2-td-l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx2-td-r > b{font-variant-numeric:tabular-nums}.mx2-td-l small{color:var(--mx2-ink3);font-size:11.5px}.mx2-td-hot > b{color:#A3203A}.mx2-td-on > b{color:#1E7B45}.mx2-td-break > b{color:#8A5A0C}
+[data-theme="dark"] .mx2-today{background:#26231F;border-color:#3A342B}
+[data-theme="dark"] .mx2-shift{background:#1E2A24;border-color:#2C4237}[data-theme="dark"] .mx2-sc-b{background:#1F1D1A;color:#F2EEE6;border-color:#3A342B}
+/* phone drawer (slides in from the right, from your photo) */
+.mx2-dscrim{position:fixed;inset:0;background:rgba(20,18,14,.42);z-index:180;opacity:0;transition:opacity .2s;touch-action:none}
+.mx2-dscrim.in{opacity:1}
+.mx2-drawer{position:fixed;top:0;right:0;bottom:0;width:min(340px,88vw);z-index:181;background:#FFFDF9;border-radius:22px 0 0 22px;box-shadow:-10px 0 34px rgba(0,0,0,.22);transform:translateX(105%);transition:transform .22s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;font-family:var(--mx2-font);color:var(--mx2-ink);padding-top:env(safe-area-inset-top,0px)}
+.mx2-drawer.in{transform:none}
+.mx2-d-head{display:flex;align-items:center;gap:12px;padding:16px 14px 12px}
+.mx2-d-head .mx2-ring{width:52px;height:52px}.mx2-d-av .avatar{width:46px!important;height:46px!important}
+.mx2-d-who{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.mx2-d-who b{font-size:16px}.mx2-d-who small{font-size:12.5px;font-weight:700;color:#1E7B45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx2-d-who small.mx2-s-meeting{color:#5E44A8}.mx2-d-who small.mx2-s-focus{color:#C2410C}.mx2-d-who small.mx2-s-afk,.mx2-d-who small.mx2-s-away{color:#8A6A0C}.mx2-d-who small.mx2-s-break{color:#B45309}
+.mx2-d-x{width:40px;height:40px;border:0;background:var(--mx2-soft);border-radius:12px;font-size:15px;color:var(--mx2-ink2);flex:none}
+.mx2-d-body{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+.mx2-d-body .mx2-shift{margin:0 12px 12px}
+.mx2-d-t{font-size:11.5px;font-weight:800;letter-spacing:.07em;color:var(--mx2-ink3);padding:8px 16px 6px;text-transform:uppercase}
+.mx2-d-sts{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 10px}
+.mx2-d-sts button{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--mx2-line);background:#fff;font:inherit;font-size:13.5px;font-weight:600;color:var(--mx2-ink)}
+.mx2-d-sts button i{width:9px;height:9px;border-radius:50%}.mx2-d-sts button.on{border-color:var(--mx2-ink);box-shadow:inset 0 0 0 1px var(--mx2-ink);font-weight:800}
+.mx2-d-note{margin:0 12px 6px!important}
+.mx2-d-today{margin:4px 12px 8px}
+.mx2-d-list{display:flex;flex-direction:column;padding:0 8px}
+.mx2-d-row{display:flex;align-items:center;gap:12px;min-height:46px;padding:0 10px;border:0;background:none;border-radius:12px;font:inherit;font-size:15px;color:var(--mx2-ink);text-align:left}
+.mx2-d-row:active{background:var(--mx2-soft)}.mx2-d-ic{width:30px;height:30px;border-radius:9px;background:#FDF3E2;color:#9A6B0A;display:flex;align-items:center;justify-content:center;flex:none}
+.mx2-d-n{margin-left:auto;min-width:20px;height:20px;border-radius:10px;background:#F2B440;color:#17402F;font-size:11px;display:flex;align-items:center;justify-content:center;padding:0 5px}
+.mx2-d-foot{border-top:1px solid var(--mx2-line);margin-top:8px;padding-top:6px}.mx2-d-out{color:#A3203A}
+[data-theme="dark"] .mx2-drawer{background:#1C1A17}[data-theme="dark"] .mx2-d-sts button{background:#26231F}
+/* phone Work: the shift line */
+.mx2-strip{display:flex;align-items:center;gap:6px;width:100%;margin:4px 0 10px;padding:10px 12px;border-radius:12px;border:1px solid #BFE5CC;background:#E4F4EA;color:#17402F;font:inherit;font-size:13.5px;text-align:left;font-family:var(--mx2-font)}
+.mx2-strip small{color:#3F6B55;font-size:12px}.mx2-st-dot{width:8px;height:8px;border-radius:50%;background:#2E9E5B;flex:none}
+.mx2-st-act{margin-left:auto;background:#fff;border-radius:999px;padding:5px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.mx2-strip-break{background:#FDF1D8;border-color:#F1D28E;color:#6B4708}.mx2-strip-break .mx2-st-dot{background:#E39A12}
+.mx2-strip-out{background:#F6F4F0;border-color:#E7E1D6;color:#4A4740}.mx2-strip-out .mx2-st-dot{background:#B9B3A8}
+/* pop-ups: dark, solid, one at a time */
+html body #msgToasts.mx2-stack{display:flex!important;flex-direction:column!important;gap:10px!important;pointer-events:none}
+html body #msgToasts.mx2-stack .msg-toast.msg-toast{background:#1C1A17!important;color:#F4F1EA!important;border:1px solid #34302A!important;border-radius:20px!important;box-shadow:0 18px 40px -12px rgba(0,0,0,.55)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;font-family:var(--mx2-font);padding:12px 12px 12px 14px!important;align-items:center}
+@media (min-width:768px){ html body #msgToasts.mx2-stack{top:100px!important;bottom:auto!important;right:20px!important;left:auto!important;transform:none!important;width:min(380px,calc(100vw - 40px))!important} }
+html body #msgToasts.mx2-stack .msg-toast.mx2-under{display:none!important}
+html body #msgToasts.mx2-stack.mx2-open .msg-toast.mx2-under{display:flex!important}
+html body #msgToasts.mx2-stack .msg-toast.mx2-stacked{box-shadow:0 7px 0 -3px #3C3731,0 14px 0 -6px #5A544C,0 22px 44px -14px rgba(0,0,0,.6)!important;margin-bottom:12px}
+html body #msgToasts.mx2-stack.mx2-open{max-height:min(72vh,640px);overflow-y:auto;overscroll-behavior:contain;pointer-events:auto;padding:2px}
+html body #msgToasts.mx2-stack .msg-toast .mt-top b{color:#FFFFFF!important;font-weight:700}
+html body #msgToasts.mx2-stack .msg-toast .mt-text{color:#D9D3C8!important}
+html body #msgToasts.mx2-stack .msg-toast .mt-kind{background:rgba(255,255,255,.12)!important;color:#E9E4DA!important;border:0!important}
+html body #msgToasts.mx2-stack .msg-toast.mx2-t-needs .mt-kind{background:rgba(242,180,64,.2)!important;color:#F6C766!important}
+html body #msgToasts.mx2-stack .msg-toast.mx2-t-urgent{border-color:#7A1A2E!important}
+html body #msgToasts.mx2-stack .msg-toast.mx2-t-urgent .mt-kind{background:rgba(255,120,145,.2)!important;color:#FF9BAE!important}
+html body #msgToasts.mx2-stack .msg-toast.mx2-t-urgent::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:4px;border-radius:0 3px 3px 0;background:#FF6B86}
+html body #msgToasts.mx2-stack .msg-toast .mt-n{background:#F2B440!important;color:#1C1A17!important;border-radius:999px;padding:1px 7px;font-weight:800}
+html body #msgToasts.mx2-stack .msg-toast .mt-x{color:#BDB6AA!important;background:rgba(255,255,255,.08)!important;width:30px!important;height:30px!important;border-radius:10px!important;flex:none}
+html body #msgToasts.mx2-stack .msg-toast .mt-ico{background:rgba(255,255,255,.1)!important}
+html body #msgToasts.mx2-stack .msg-toast .mt-bar{display:none!important}
+html body #msgToasts.mx2-stack .msg-toast:hover{border-color:#5A544C!important}
+.mx2-tmore{pointer-events:auto;align-self:center;border:0;border-radius:999px;background:#1C1A17;color:#fff;font:inherit;font-family:var(--mx2-font);font-size:13px;font-weight:700;padding:8px 14px;box-shadow:0 8px 20px -8px rgba(0,0,0,.45);cursor:pointer;min-height:36px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx2-tmore span{color:#BDB6AA;font-weight:600}.mx2-tmore b{color:#F2B440;margin-left:4px}
+/* Messages list: darker text, the open chat stands out, nobody is greyed out */
+body.mx2 #v-chat#v-chat#v-chat .chat-item.mx2-faded{opacity:1!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-item .nm{font-size:14.5px;color:#1C1A17}
+body.mx2 #v-chat#v-chat#v-chat .chat-item .pv{font-size:13px;color:#45423C}
+body.mx2 #v-chat#v-chat#v-chat .chat-item .mx2-stl{color:#6E6A62}
+body.mx2 #v-chat#v-chat#v-chat .chat-item.on{background:#FFFFFF!important;box-shadow:inset 4px 0 0 var(--mx2-crimson),0 0 0 1.5px #EBC2CB,0 6px 16px -8px rgba(163,32,58,.35)!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-item.on .nm{font-weight:800}
+[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .chat-item .nm{color:#F2EEE6}[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .chat-item .pv{color:#CFC8BC}
+[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .chat-item.on{background:#2A2622!important}
+body.mx2 #v-chat#v-chat#v-chat #chatHead{box-shadow:inset 0 -2.5px 0 var(--mx2-crimson)!important}
+body.mx2 #v-chat#v-chat#v-chat #chatHead .mx2-hst,body.mx2 #v-chat#v-chat#v-chat #chatHead .chat-sub{color:#45423C}
+.mx2-airow{position:sticky;bottom:0;z-index:2;display:flex;align-items:center;gap:8px;width:100%;margin-top:10px;padding:10px 12px;border:0;border-top:1px solid var(--mx2-line);background:var(--msx-panel,#FBF8F2);font:inherit;font-family:var(--mx2-font);font-size:13.5px;color:var(--mx2-ink);cursor:pointer;text-align:left}
+.mx2-airow-i{width:30px;height:30px;border-radius:9px;background:var(--mx2-soft);display:flex;align-items:center;justify-content:center;flex:none}
+.mx2-airow-c{color:var(--mx2-ink3);font-size:12.5px}.mx2-airow-u{background:#A3203A;color:#fff;border-radius:9px;font-size:11px;padding:1px 7px}
+.mx2-airow-o{margin-left:auto;font-size:12px;background:var(--mx2-soft);border-radius:999px;padding:3px 10px;color:var(--mx2-ink2)}
+`; document.head.appendChild(st); })();
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
+  {build:'2026-12-11 · 2', headline:'Your shift on your photo, calmer pop-ups, a clearer Messages list', summary:'A ring around your photo shows how far into your shift you are — tap it for Break, Time out, your status and a note. Pop-ups are dark and show one at a time; new ones wait behind it. The open conversation stands out and the list stays where you left it.',
+   actions:['Tap your photo (bottom of the left rail, or top right on a phone).', 'Type a status note and pick when it clears.']},
+  {build:'2026-12-11 · 2', id:'msgx-shift', type:'feature', title:'Your shift and status in one place', modules:['t94_msgx.js'],
+   text:'Your photo on the left rail has a ring that fills as your shift goes on, with the time worked under it (amber on a break). Tapping it opens your status menu with the shift card on top: hours, Start break / End break and Time out (tap twice to time out). You can type a note — e.g. “Client call with MarketCrest” — and choose when it clears: 30 minutes, 1 hour, today or never. A Today card at the top of the side panel shows your time, unread messages, approvals waiting and notifications. On phones, tapping your photo slides in a drawer from the right with the same things, plus your favourites, settings and sign out; the Work tab starts with a slim shift line.',
+   portals:['All portals'], depts:['All departments'], audience:{groups:['all']}, steps:['Nothing to do.']},
+  {build:'2026-12-11 · 2', id:'msgx-popups', type:'fix', title:'Pop-ups: one at a time, solid and easy to read', modules:['t94_msgx.js'],
+   text:'Pop-ups were see-through, so the page showed through them, and one message could pop up twice (“Message from …” and “… mentioned you”). Pop-ups are now solid dark cards. Only the newest shows; others collect behind it with “+2 more · Show all”. Tap a pop-up to open that message, ✕ to dismiss it. Hovering keeps them up; otherwise they slip away after about 9 seconds and stay in Activity.',
+   portals:['All portals'], depts:['All departments'], audience:{groups:['all']}, steps:['Nothing to do.']},
+  {build:'2026-12-11 · 2', id:'msgx-list', type:'fix', title:'Messages list: clearer, and it keeps your place', modules:['t94_msgx.js'],
+   text:'Clicking a conversation lower down no longer throws the list back to the top. Names and previews are darker, people who are offline are no longer greyed out, and the open conversation is a white card with a red edge. AI assistant chats are one row at the bottom of the list (they also stay under the AI Assistants filter), so people and groups come first.',
+   portals:['All portals'], depts:['All departments'], audience:{groups:['all']}, steps:['Nothing to do.']}
 ]);
 /* <<< OCT24 MODULES <<< */
 </script>

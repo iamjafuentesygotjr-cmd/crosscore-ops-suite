@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-09 · 45';
+const BUILD_ID = '2026-12-10 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -55633,6 +55633,874 @@ OPS_RELEASE.push({id:'voice-chat', build:'2026-12-09 · 45', type:'feature', mod
   title:'Update a client’s voice through chat', text:'Tell your assistant how a client writes or wants to sound — “Update David’s voice: shorter, more conversational, avoid promotional words, use the attached examples” — and it updates the same voice profile Ask Marcus uses: tone, length, words to avoid, phrases, instructions, samples and more. It corrects old rules instead of piling up new ones, keeps everything you didn’t mention, checks the save, and tells you exactly what changed. Marcus follows it from the next draft. Every change has a version and a history (who, when, before → after); removing parts waits for your “sige”, and “undo” restores the previous version. PMs, heads, HR and the COO can change everything; VAs on the client can add approved or “not aligned” samples.',
   audience:{groups:['all']}});
 
+/* ===== t94_msgx.js — build 46: Messages redesign, status, calmer notifications (Dec 10 2026) =====
+   Wraps the final versions of existing functions (the portal's usual pattern); every wrapper falls back to the original
+   if anything throws. No new table or column: the new per-person settings live in the existing synced `prefs` record
+   (clr = "deleted for me" times, bg / bub = conversation background and bubble colour, saved = saved messages,
+   muteUntil = mute end times); your status lives in the live presence connection and on this device.
+
+   • Messages look: Plus Jakarta Sans, soft bubbles (yours on the right with a warm gradient, others white), messages from
+     the same person grouped, a gentle gradient behind the conversation, a hover toolbar (quick reactions, react, reply in
+     thread, forward, save, more) that floats inside the message — never over the message box.
+   • Long-press (phones) / right-click (laptops): on a message — reactions + actions; on a conversation — Pin, Mute (1 h /
+     8 h / tomorrow / a week / until I unmute), Mark as unread, Background & colour, Select, Delete for me.
+   • Select mode (conversations): tick several, then Read, Mute, Pin or Delete. Members (Details): tick people, then
+     Message, Mention or New group.
+   • Sidebar: your status at the top, Threads · Mentions · Saved · Drafts shortcuts, status under each person's name.
+   • @everyone, @here, @VAs and @PMs in group chats.
+   • Status: Online, Away from keyboard, In a meeting, Focusing, On a break (+ a note and an end time); Off shift and On
+     leave come from the time log and approved leave. Shown on avatars, in the sidebar, in the chat header and above the
+     message box; editable from the rail (your avatar) and from the top of Messages.
+   • AI moves to the rail (the floating "AI Team" button no longer covers the conversation).
+   • Notifications: four levels shown by colour only (Urgent · Needs you · Update · Quiet) — nothing blocks the screen;
+     announcements that need acknowledging wait at the top of the bell with a Read button.
+   • Steadiness: the typing line no longer changes the conversation's height; a conversation stays on the newest message
+     when the phone keyboard opens; nothing on the page moves while you type. */
+
+const MX2 = {sel:null, view:null, lp:null, bar:null, sheet:null, msel:null, toasted:new Set(), fontOk:false};
+const MX2_QUICK = ['👍','❤️','😂','😮','🙏','🎉','🔥'];
+const MX2_BG = [['plain','Plain','#FFFFFF'],['sand','Sand','#F3EBDD'],['mint','Mint dots','#EAF2EC'],['sky','Sky','#E6EEF8'],['blush','Blush','#F8E8EC'],['lilac','Lilac','#EEE8F6'],['honey','Honey stripes','#FBF3DF'],['night','Night','#1C2421']];
+const MX2_BUB = [['rose','Rose','#F4D9E0','#3A0F18'],['crimson','Crimson','#A3203A','#FFFFFF'],['forest','Forest','#17402F','#FFFFFF'],['navy','Navy','#24467A','#FFFFFF'],['plum','Plum','#6B4FA0','#FFFFFF'],['tangerine','Tangerine','#C2410C','#FFFFFF'],['teal','Teal','#1E6B7A','#FFFFFF'],['amber','Amber','#F2B440','#17402F']];
+const MX2I = {
+  smile:'<circle cx="12" cy="12" r="9"/><path d="M8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>',
+  thread:'<path d="M4 5h16v11H9l-5 4z"/>', fwd:'<path d="M14 5l7 7-7 7M21 12H8a5 5 0 0 0-5 5v2"/>',
+  save:'<path d="M6 3h12v18l-6-4-6 4z"/>', more:'<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
+  pin:'<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 16v5"/>', mute:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M3 3l18 18"/>',
+  unread:'<circle cx="12" cy="12" r="3"/><path d="M4 5h16v11H9l-5 4z"/>', check:'<path d="M5 12l5 5 9-10"/>',
+  sel:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>', at:'<circle cx="12" cy="12" r="4"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1"/>',
+  draft:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', x:'<path d="M6 6l12 12M18 6L6 18"/>', plus:'<path d="M12 5v14M5 12h14"/>',
+  chev:'<path d="M9 5l7 7-7 7"/>', back:'<path d="M15 5l-7 7 7 7"/>', spark:'<path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 4 6"/>',
+  brief:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V4h6v3"/>', chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+  palette:'<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16" cy="10" r="1.2"/><path d="M12 21a2.5 2.5 0 0 1 0-5h1.5a2 2 0 0 0 0-4"/>'
+};
+const mx2I = (k, s=18) => `<svg class="mx2-i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${MX2I[k]||''}</svg>`;
+const mx2Log = (w, e) => { try{ console.warn('[messages+]', w, e); }catch(_){} };
+const mx2Touch = () => { try{ return matchMedia('(hover: none)').matches || matchMedia('(pointer: coarse)').matches; }catch(e){ return false; } };
+const mx2Chat = id => CHATS.find(c=>c.id===id);
+const mx2Other = c => c && c.kind==='dm' ? (c.members||[]).find(k=>k!==PERSON) : null;
+function mx2P(){ const p = myPrefs(); p.clr = p.clr || {}; p.bg = p.bg || {}; p.bub = p.bub || {}; p.saved = Array.isArray(p.saved) ? p.saved : []; p.muteUntil = p.muteUntil || {}; return p; }
+const mx2Cleared = id => (PREFS.find(x=>x.id===PERSON)?.clr || {})[id] || '';
+
+/* ---------- font ---------- */
+function mx2Font(){ if(MX2.fontOk || document.getElementById('mx2Font')) return; MX2.fontOk = true;
+  try{ const l = document.createElement('link'); l.id = 'mx2Font'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500&display=swap'; document.head.appendChild(l); }catch(e){} }
+mx2Font();
+
+/* =====================================================================================================
+   STATUS
+   ===================================================================================================== */
+const MX2_ST = {
+  online:{l:'Online', c:'#22C55E', i:'●'}, away:{l:'Away — inactive', c:'#EAB308', i:'◐'}, afk:{l:'Away from keyboard', c:'#EAB308', i:'◐'},
+  meeting:{l:'In a meeting', c:'#7C5CC4', i:'📅'}, focus:{l:'Focusing', c:'#C2410C', i:'🔕'}, break:{l:'On a break', c:'#F59E0B', i:'☕'},
+  offduty:{l:'Off shift', c:'#9CA3AF', i:''}, leave:{l:'On leave', c:'#2D63C8', i:'🌴'}, offline:{l:'Offline', c:'#9CA3AF', i:''}};
+const MX2_PICK = ['online','afk','meeting','focus','break'];
+Object.assign(PRES_LABEL, {afk:'Away from keyboard', meeting:'In a meeting', focus:'Focusing', leave:'On leave'});
+const mx2StKey = () => 'cc-st-' + (PERSON||'anon');
+function mx2MyMan(){ try{ const o = JSON.parse(localStorage.getItem(mx2StKey())||'null'); if(!o || !o.st) return null; if(o.u && o.u < Date.now()){ localStorage.removeItem(mx2StKey()); return null; } return o; }catch(e){ return null; } }
+function mx2Man(k){ if(k===PERSON) return mx2MyMan(); const x = PRES.map[k]; if(!x || !x.st) return null; if(x.u && x.u < Date.now()) return null; return {st:x.st, u:x.u||0, n:x.n||''}; }
+function mx2OnLeave(k){ try{ if(typeof LEAVE2==='undefined' || typeof LV_ST==='undefined') return false; const t = typeof manilaDate==='function' ? manilaDate() : new Date().toISOString().slice(0,10);
+  return LEAVE2.some(r=>r.emp===k && r.status===LV_ST.OK && String(r.start||'').slice(0,10)<=t && String(r.end||r.start||'').slice(0,10)>=t); }catch(e){ return false; } }
+/* presence payload carries the chosen status */
+const mx2PresPayload = () => { const m = mx2MyMan(); return {...presPayload(), st:m?.st||'', u:m?.u||0, n:(m?.n||'').slice(0,80)}; };
+const mx2PresMine = () => { const m = mx2MyMan(); return {...presMine(), st:m?.st||'', u:m?.u||0, n:(m?.n||'').slice(0,80)}; };
+presRetrack = function(){ if(PRES.key) PRES.map[PRES.key] = mx2PresMine(); if(PRES.ch) PRES.ch.track(mx2PresPayload()).catch(()=>{}); presBeat(); presChanged(); };
+presBeat = function(hello){ if(PRES.bc && PRES.key){ PRES.map[PRES.key] = mx2PresMine(); const m = mx2MyMan(); PRES.bc.postMessage({k:PRES.key, idle:PRES.idle, hid:PRES.hid, pa:PRES.pa, la:PRES.lastAct, hello:!!hello, st:m?.st||'', u:m?.u||0, n:m?.n||''}); } };
+presStart = async function(){
+  if(!PEOPLE[PERSON] || ROLE==='client') return presStop();
+  if(PRES.key===PERSON && (PRES.ch || PRES.bc)) return;
+  presStop(); PRES.key = PERSON;
+  const pick = arr => { const live = (arr||[]).filter(x=>x.st); const s = live.sort((a,b)=>(b.at||0)-(a.at||0))[0]; return s ? {st:s.st, u:+s.u||0, n:s.n||''} : {}; };
+  if(BACKEND?.mode==='live'){
+    PRES.live = true;
+    const ch = BACKEND.sb.channel('cc-presence', {config:{presence:{key:PERSON}}}); PRES.ch = ch;
+    ch.on('presence', {event:'sync'}, ()=>{ const st = ch.presenceState(); const m = {};
+      Object.entries(st).forEach(([k, arr])=>{ m[k] = {at:Date.now(), idle:(arr||[]).every(x=>x.idle), act:(arr||[]).some(x=>!x.idle && !x.hid && !x.pa), la:Math.max(0, ...(arr||[]).map(x=>+x.la||0)), ...pick(arr)}; }); PRES.map = m; presNoteSeen(); presChanged(); });
+    ch.subscribe(async s=>{ if(s==='SUBSCRIBED') await ch.track(mx2PresPayload()); });
+  } else if('BroadcastChannel' in window){
+    PRES.live = false; PRES.bc = new BroadcastChannel('cc-presence');
+    PRES.bc.onmessage = e => { const d = e.data||{}; if(!d.k) return; if(d.gone) delete PRES.map[d.k]; else PRES.map[d.k] = {at:Date.now(), idle:!!d.idle, act:!d.idle && !d.hid && !d.pa, la:+d.la||0, st:d.st||'', u:+d.u||0, n:d.n||''}; presNoteSeen(); if(d.hello) presBeat(); presChanged(); };
+    presBeat(true);
+  }
+  PRES.map[PERSON] = mx2PresMine();
+};
+{ const _ps = presStatus; presStatus = function(k){
+    const s = _ps.apply(this, arguments); if(!s) return s;
+    try{ if(mx2OnLeave(k)) return 'leave';
+      if(s==='offline' || s==='offduty') return s;
+      const m = mx2Man(k); if(m && m.st!=='online' && MX2_ST[m.st]) return m.st; }catch(e){ mx2Log('status', e); }
+    return s; }; }
+{ const _pd = presDot; presDot = function(k){ const s = presStatus(k); if(s && !['online','away','break','offduty','offline'].includes(s)) return `<i class="pres-dot mx2-${s}" title="${esc(mx2StLabel(k))}"></i>`; return _pd.apply(this, arguments); }; }
+{ const _pc = presChip; presChip = function(k){ const s = presStatus(k); if(s && !['online','away','break','offduty','offline'].includes(s)) return `<span class="pres-chip mx2-${s}"><i></i>${esc(mx2StLabel(k))}</span>`; return _pc.apply(this, arguments); }; }
+function mx2Until(u){ if(!u) return ''; const d = new Date(u); const t = d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  const same = typeof manilaDate==='function' ? manilaDate(d)===manilaDate() : d.toDateString()===new Date().toDateString(); return same ? 'until ' + t : 'until ' + d.toLocaleDateString([], {weekday:'short'}) + ' ' + t; }
+function mx2StLabel(k, o={}){ const s = presStatus(k); if(!s) return ''; const m = mx2Man(k); let l = (MX2_ST[s]||{}).l || PRES_LABEL[s] || '';
+  if(m && m.st===s && m.u) l += ' ' + mx2Until(m.u);
+  if(s==='offline' || s==='offduty'){ const la = typeof presLastActive==='function' ? presLastActive(k) : 0; if(la && o.ago!==false) l += ' · ' + (typeof presAgo==='function' ? presAgo(la) : ''); }
+  return l; }
+function mx2StNote(k){ const m = mx2Man(k); return m && m.n && presStatus(k)===m.st ? m.n : ''; }
+function mx2SetStatus(st, mins, note){
+  try{ if(!st || st==='online'){ localStorage.removeItem(mx2StKey()); }
+    else { const prev = mx2MyMan() || {}; const u = mins===-1 ? 0 : mins ? Date.now() + mins*60000 : (st===prev.st ? prev.u : 0);
+      localStorage.setItem(mx2StKey(), JSON.stringify({st, u, n:(note!==undefined ? note : (st===prev.st ? prev.n : '')) || ''})); } }catch(e){}
+  if(typeof presRetrack==='function') presRetrack(); mx2RefreshStatus(); }
+function mx2SetNote(n){ const m = mx2MyMan(); if(!m){ try{ localStorage.setItem(mx2StKey(), JSON.stringify({st:'online', u:0, n:String(n||'').slice(0,80)})); }catch(e){} }
+  else { m.n = String(n||'').slice(0,80); try{ localStorage.setItem(mx2StKey(), JSON.stringify(m)); }catch(e){} }
+  if(typeof presRetrack==='function') presRetrack(); mx2RefreshStatus(); }
+function mx2RefreshStatus(){ try{ if(el('xRail') && typeof xRailHTML==='function' && document.body.classList.contains('x-shell')){ el('xRail').innerHTML = xRailHTML(); } }catch(e){}
+  try{ if(CURRENT==='chat') RENDER.chat(); }catch(e){} }
+/* an expired status clears itself */
+setInterval(()=>{ try{ const raw = localStorage.getItem(mx2StKey()); if(raw && !mx2MyMan()){ presRetrack(); mx2RefreshStatus(); } }catch(e){} }, 30000);
+/* "online" status manual value is stored as a note holder only */
+function mx2MyLabel(){ const s = presStatus(PERSON) || 'online'; return s==='online' ? 'Online' : (MX2_ST[s]||{}).l || 'Online'; }
+function mx2MyShort(){ const s = presStatus(PERSON) || 'online'; return {online:'Online', away:'Away', afk:'Away', meeting:'Meeting', focus:'Focusing', break:'Break', offduty:'Off shift', leave:'On leave', offline:'Online'}[s] || 'Online'; }
+
+/* the status menu (rail avatar, Messages header card) */
+function mx2Me(btn, o={}){
+  if(el('mx2StPop')){ el('mx2StPop').remove(); if(MX2.stBtn===btn) return; }
+  MX2.stBtn = btn; const cur = (mx2MyMan()||{}).st || 'online'; const m = mx2MyMan() || {};
+  const d = document.createElement('div'); d.id = 'mx2StPop'; d.className = 'mx2-pop mx2-stpop'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Set your status');
+  const auto = presStatus(PERSON); const autoNote = auto==='offduty' ? 'You’re timed out — others see “Off shift”.' : auto==='leave' ? 'You’re on approved leave today — others see “On leave”.' : auto==='away' ? 'No activity for 5 minutes — others see “Away”.' : '';
+  const durs = [[30,'30 min'],[60,'1 hour'],[120,'2 hours'],[-1,'Until I change it']];
+  d.innerHTML = `<div class="mx2-pop-h"><span class="mx2-me-av">${av(P(PERSON))}</span><span><b>${esc(pname(PERSON))}</b><small>${esc(mx2MyLabel())}${m.u ? ' ' + esc(mx2Until(m.u)) : ''}</small></span></div>
+    ${autoNote ? `<div class="mx2-pop-note">${esc(autoNote)}</div>` : ''}
+    <div class="mx2-pop-t">Set your status</div>
+    ${MX2_PICK.map(s=>`<button type="button" role="menuitemradio" aria-checked="${cur===s}" class="mx2-st ${cur===s?'on':''}" onclick="mx2StPick('${s}')"><i style="background:${MX2_ST[s].c}"></i><span>${s==='online'?'Online':esc(MX2_ST[s].l)}${s==='afk'?'<small>Also turns on by itself after 5 minutes idle</small>':s==='focus'?'<small>Pop-ups wait until you’re done</small>':''}</span>${cur===s?mx2I('check',15):''}</button>`).join('')}
+    <div class="mx2-durs" id="mx2Durs" ${['meeting','focus','afk','break'].includes(cur)?'':'hidden'}><span>For</span>${durs.map(([v,l])=>`<button type="button" onclick="mx2StDur(${v})">${l}</button>`).join('')}</div>
+    <label class="mx2-note"><span class="mx2-sr">Status note</span><input id="mx2Note" type="text" maxlength="80" placeholder="Add a note — e.g. Client call with Zach" value="${esc(m.n||'')}" onkeydown="if(event.key==='Enter'){event.preventDefault();mx2SetNote(this.value);el('mx2StPop')?.remove();}"><button type="button" onclick="mx2SetNote(el('mx2Note').value);el('mx2StPop')?.remove()">Save</button></label>
+    ${o.noProfile ? '' : `<div class="mx2-pop-sep"></div><button type="button" class="mx2-mi" onclick="el('mx2StPop')?.remove();xProfile()">${mx2I('users',16)}My profile &amp; settings</button>
+    ${typeof pushSettings==='function' ? `<button type="button" class="mx2-mi" onclick="el('mx2StPop')?.remove();pushSettings()">${mx2I('mute',16)}Notification settings</button>` : ''}`}`;
+  document.body.appendChild(d); mx2Place(d, btn, o.side||'right');
+  setTimeout(()=>{ const off = e => { if(!d.isConnected){ document.removeEventListener('pointerdown', off, true); return; } if(!d.contains(e.target) && e.target!==btn && !btn.contains(e.target)){ d.remove(); document.removeEventListener('pointerdown', off, true); } }; document.addEventListener('pointerdown', off, true); }, 0);
+}
+function mx2StPick(s){ if(['meeting','focus'].includes(s)){ mx2SetStatus(s, 60); } else mx2SetStatus(s);
+  const pop = el('mx2StPop'); if(!pop) return; const b = MX2.stBtn; pop.remove(); if(b && b.isConnected) mx2Me(b, {side:b.closest('#xRail')?'right':'below'}); else if(['meeting','focus','afk','break'].includes(s)){ const nb = document.querySelector('#xRail .xr-acc:not(.xr-so)') || document.querySelector('.mx2-mycard'); if(nb) mx2Me(nb, {side:nb.closest('#xRail')?'right':'below'}); } }
+function mx2StDur(v){ const m = mx2MyMan(); if(!m) return; mx2SetStatus(m.st, v); el('mx2StPop')?.remove(); toast(`Status: ${MX2_ST[m.st].l}${v>0?' for '+(v<60?v+' min':(v/60)+' hour'+(v>60?'s':'')):''}`); }
+function mx2Place(d, btn, side){
+  const r = btn.getBoundingClientRect(); const W = d.offsetWidth || 300, H = d.offsetHeight || 320; const vw = innerWidth, vh = (window.visualViewport?.height || innerHeight);
+  let x, y;
+  if(side==='right'){ x = r.right + 8; y = Math.min(r.top, vh - H - 8); if(x + W > vw - 8) x = Math.max(8, vw - W - 8); }
+  else { x = Math.min(Math.max(8, r.left), vw - W - 8); y = r.bottom + 6; if(y + H > vh - 8) y = Math.max(8, r.top - H - 6); }
+  if(vw < 520){ d.classList.add('mx2-sheetish'); return; }
+  d.style.left = Math.max(8, x) + 'px'; d.style.top = Math.max(8, y) + 'px'; }
+
+/* rail: AI button + avatar shows your status and opens the status menu */
+if(typeof xRailHTML==='function'){ const _xr = xRailHTML; xRailHTML = function(){
+    let h = _xr.apply(this, arguments);
+    try{
+      const ai = typeof fltCan==='function' && fltCan() ? `<button type="button" class="xr-b mx2-ai" onclick="event.stopPropagation();mx2Ai(this)" title="AI assistants" aria-label="AI assistants${typeof fltUnread==='function'&&fltUnread()?', '+fltUnread()+' new':''}">${mx2I('spark',18)}<span>AI</span>${typeof fltUnread==='function'&&fltUnread()?`<b class="xr-n">${fltUnread()>99?'99+':fltUnread()}</b>`:''}</button>` : '';
+      if(ai && h.includes('<span class="xr-sp"></span>')) h = h.replace('<span class="xr-sp"></span>', ai + '<span class="xr-sp"></span>');
+      const s = presStatus(PERSON) || 'online'; const lab = mx2MyShort();
+      h = h.replace(/<button type="button" class="xr-b xr-s xr-acc" onclick="xProfile\(\)"[^>]*>/, `<button type="button" class="xr-b xr-s xr-acc mx2-railme mx2-s-${s}" onclick="mx2Me(this)" title="${esc(pname(PERSON))} — ${esc(mx2MyLabel())}. Change your status" aria-label="Your status: ${esc(mx2MyLabel())}. Change status or open your profile" aria-haspopup="dialog">`)
+           .replace(/(<button type="button" class="xr-b xr-s xr-acc mx2-railme[^>]*>[\s\S]*?)<span>Profile<\/span>/, `$1<span class="mx2-railst">${esc(lab)}</span>`);
+    }catch(e){ mx2Log('rail', e); }
+    return h; }; }
+function mx2Ai(btn){ try{ if(typeof fltToggleList!=='function') return; FLT.list = !FLT.list; fltListDraw(); const L = el('fltList'); if(L && FLT.list){ L.classList.add('mx2-fromrail'); const r = btn.getBoundingClientRect(); L.style.setProperty('--mx2-ail', (r.right + 10) + 'px'); L.style.setProperty('--mx2-ait', Math.max(10, Math.min(r.top - 40, innerHeight - Math.min(L.offsetHeight||420, innerHeight*0.7) - 10)) + 'px');
+      setTimeout(()=>{ const off = e => { if(!L.isConnected || !FLT.list){ document.removeEventListener('pointerdown', off, true); return; } if(!L.contains(e.target) && !btn.contains(e.target)){ FLT.list = false; fltListDraw(); document.removeEventListener('pointerdown', off, true); } }; document.addEventListener('pointerdown', off, true); }, 0); } }catch(e){ mx2Log('ai', e); } }
+
+/* =====================================================================================================
+   SIDEBAR (conversation list)
+   ===================================================================================================== */
+function mx2ShortsHTML(){
+  let th = 0, men = 0; try{ th = mx2Threads().filter(x=>x.unread).length; men = mx2Mentions().filter(x=>x.unread).length; }catch(e){}
+  const dr = Object.keys(typeof mxDraftAll==='function' ? mxDraftAll() : {}).filter(id=>typeof mxDraft==='function' && mxDraft(id) && mx2Chat(id)).length;
+  const sv = mx2P().saved.filter(id=>MESSAGES.some(m=>m.id===id)).length;
+  const b = (k, ic, l, n, hot) => `<button type="button" class="mx2-sc ${MX2.view===k?'on':''}" onclick="mx2View('${k}')" aria-pressed="${MX2.view===k}">${mx2I(ic,16)}<span>${l}</span>${n?`<b class="${hot?'hot':''}">${n}</b>`:''}</button>`;
+  return `<div class="mx2-shorts" role="toolbar" aria-label="Shortcuts">${b('threads','thread','Threads',th,true)}${b('mentions','at','Mentions',men,true)}${b('saved','save','Saved',sv)}${b('drafts','draft','Drafts',dr)}</div>`;
+}
+function mx2MyCardHTML(){ const s = presStatus(PERSON) || 'online'; const m = mx2MyMan();
+  return `<button type="button" class="mx2-mycard mx2-s-${s}" onclick="mx2Me(this,{side:'below'})" aria-haspopup="dialog" aria-label="Your status: ${esc(mx2MyLabel())}. Change it">
+    <span class="mx2-me-av">${av(P(PERSON))}</span><span class="mx2-mc-t"><b>${esc(first(PERSON))}</b><small><i style="background:${(MX2_ST[s]||MX2_ST.online).c}"></i>${esc(mx2MyLabel())}${m&&m.u?' '+esc(mx2Until(m.u)):''}${m&&m.n?' · '+esc(m.n):''}</small></span>${mx2I('chev',14)}</button>`; }
+function mx2Compose(btn){ mx2CloseMenus(); const d = document.createElement('div'); d.id = 'mx2Menu'; d.className = 'mx2-pop mx2-menu'; d.setAttribute('role','menu'); d.setAttribute('aria-label','New');
+  /* the same buttons the (now hidden) page header offers this person */
+  const B = [...document.querySelectorAll('#v-chat > .page-head button')].filter(x=>/new/i.test(x.textContent));
+  d.innerHTML = B.length ? B.map((x,i)=>`<button type="button" role="menuitem" class="mx2-mi" data-i="${i}">${mx2I(/group/i.test(x.textContent)?'users':'chat',17)}${esc(x.textContent.replace(/^\s*\+\s*/,'').trim())}</button>`).join('')
+    : `<button type="button" role="menuitem" class="mx2-mi" data-dm="1">${mx2I('chat',17)}New private message</button>`;
+  d.addEventListener('click', e=>{ const t = e.target.closest('button'); if(!t) return; mx2CloseMenus(); if(t.dataset.dm) return newDMModal(); B[+t.dataset.i]?.click(); });
+  const r = btn.getBoundingClientRect(); mx2ShowMenu(d, {x:r.right - 240, y:r.bottom + 6}); }
+function mx2SelBarHTML(){ const n = MX2.sel ? MX2.sel.size : 0;
+  return `<div class="mx2-selbar" role="toolbar" aria-label="Selected conversations"><div class="mx2-selbar-h"><b>${n} selected</b><button type="button" onclick="mx2SelDone()">Done</button></div>
+    <div class="mx2-selbar-a"><button type="button" ${n?'':'disabled'} onclick="mx2Bulk('read')">${mx2I('check',14)}Read</button><button type="button" ${n?'':'disabled'} onclick="mx2Bulk('mute')">${mx2I('mute',14)}Mute</button><button type="button" ${n?'':'disabled'} onclick="mx2Bulk('pin')">${mx2I('pin',14)}Pin</button><button type="button" class="danger" ${n?'':'disabled'} onclick="mx2Bulk('delete')">${mx2I('trash',14)}Delete</button></div></div>`; }
+/* status line under each person's name, "deleted for me" conversations hidden, selection ticks */
+function mx2DecorateList(h){
+  const t = document.createElement('template'); t.innerHTML = h;
+  t.content.querySelectorAll('.chat-item[data-chat]').forEach(n=>{
+    const id = n.dataset.chat; const c = mx2Chat(id); if(!c) return;
+    const clr = mx2Cleared(id); if(clr){ const last = typeof mxLastAt==='function' ? mxLastAt(c) : ''; if(!last || String(last) <= clr){ n.remove(); return; } }
+    const o = mx2Other(c);
+    if(o && PEOPLE[o]){ const s = presStatus(o); if(s && s!=='online'){ const pv = n.querySelector('.pv'); const line = document.createElement('div'); line.className = 'mx2-stl mx2-s-' + s;
+        const note = mx2StNote(o); line.innerHTML = `${(MX2_ST[s]||{}).i ? `<span aria-hidden="true">${MX2_ST[s].i}</span> ` : ''}${esc(mx2StLabel(o))}${note?' · <i>'+esc(note)+'</i>':''}`;
+        if(pv) pv.after(line); else n.querySelector('.nm')?.after(line);
+        if(s==='offduty' || s==='offline' || s==='leave') n.classList.add('mx2-faded'); } }
+    const p = PREFS.find(x=>x.id===PERSON); if(p?.mute?.[id] && !n.querySelector('.mx2-mutei')){ const nm = n.querySelector('.nm'); nm?.insertAdjacentHTML('beforeend', `<span class="mx2-mutei" title="Muted${p.muteUntil?.[id]?' '+mx2Until(p.muteUntil[id]):''}">${mx2I('mute',13)}</span>`); }
+    if(MX2.sel){ n.classList.add('mx2-selmode'); if(MX2.sel.has(id)) n.classList.add('mx2-picked'); n.setAttribute('aria-pressed', MX2.sel.has(id)); }
+  });
+  t.content.querySelectorAll('.msx-grp').forEach(g=>{ if(!g.querySelector('.chat-item')){ const prev = g.previousElementSibling; if(prev?.classList.contains('msx-sec')) prev.remove(); g.remove(); } });
+  return t.innerHTML;
+}
+if(typeof mxListHTML==='function'){ const _ml = mxListHTML; mxListHTML = function(){
+    let h = _ml.apply(this, arguments);
+    try{ mx2MuteSweep(); h = mx2DecorateList(h);
+      const top = (MX2.sel ? mx2SelBarHTML() : `<div class="mx2-toprow">${mx2MyCardHTML()}<button type="button" class="mx2-compose" onclick="mx2Compose(this)" title="New message" aria-label="New message or group" aria-haspopup="menu">${mx2I('draft',18)}</button></div>` + mx2ShortsHTML());
+      if(MX2.view) return top + mx2ViewHTML();
+      return top + h; }catch(e){ mx2Log('list', e); return h; } }; }
+
+/* mute with an end time */
+function mx2MuteSweep(){ const p = PREFS.find(x=>x.id===PERSON); if(!p || !p.muteUntil) return; let ch = false;
+  Object.entries(p.muteUntil).forEach(([id, u])=>{ if(u && u < Date.now()){ delete p.muteUntil[id]; if(p.mute) { p.mute = {...p.mute}; delete p.mute[id]; } ch = true; } });
+  if(ch) setTimeout(()=>{ try{ recordChange(); }catch(e){} }, 0); }
+function mx2Mute(id, mins){ const p = mx2P(); p.mute = {...(p.mute||{})}; p.muteUntil = {...p.muteUntil};
+  if(mins===0){ delete p.mute[id]; delete p.muteUntil[id]; toast('Notifications on'); }
+  else { p.mute[id] = true; if(mins>0) p.muteUntil[id] = Date.now() + mins*60000; else delete p.muteUntil[id]; toast(mins>0 ? 'Muted ' + mx2Until(p.muteUntil[id]) : 'Muted until you unmute'); }
+  recordChange(); mx2Redraw(); }
+function mx2MinsTomorrow(){ const d = new Date(); d.setDate(d.getDate()+1); d.setHours(8,0,0,0); return Math.round((d - Date.now())/60000); }
+function mx2Unread(id){ const c = mx2Chat(id); if(!c) return; const M = MESSAGES.filter(m=>m.chat===id && !m.thread && m.by!==PERSON).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  const last = M[M.length-1]; const p = myPrefs(); p.lastRead = {...p.lastRead}; if(last){ p.lastRead[id] = new Date(Date.parse(last.at) - 1000).toISOString(); } recordChange(); toast('Marked as unread'); mx2Redraw(); }
+function mx2Read(id){ const p = myPrefs(); p.lastRead = {...p.lastRead, [id]:nowISO()}; }
+function mx2Delete(ids, ask=true){ ids = [].concat(ids).filter(Boolean); if(!ids.length) return;
+  const one = ids.length===1 ? chatTitle(mx2Chat(ids[0])||{}) : ids.length + ' conversations';
+  if(ask && !confirm(`Delete ${one} for you?\n\nIt disappears from your list and its earlier messages are hidden for you. Everyone else keeps it. It comes back if someone sends a new message.`)) return;
+  const p = mx2P(); p.clr = {...p.clr}; const now = nowISO(); ids.forEach(id=>{ p.clr[id] = now; mx2Read(id); }); recordChange();
+  if(ids.includes(CHAT_OPEN)){ CHAT_OPEN = null; }
+  toast(ids.length===1 ? 'Conversation deleted for you' : ids.length + ' conversations deleted for you'); mx2Redraw(true); }
+/* "deleted for me": earlier messages stay hidden for you */
+if(typeof chatWinList==='function'){ const _cw = chatWinList; chatWinList = function(id){ const L = _cw.apply(this, arguments); const c = mx2Cleared(id); return c ? L.filter(m=>String(m.at||'') > c) : L; }; }
+function mx2Redraw(full){ try{ if(CURRENT==='chat'){ if(full || !el('chatList')) RENDER.chat(true); else if(typeof mpRedrawList==='function') mpRedrawList(); else RENDER.chat(); } }catch(e){ mx2Log('redraw', e); } }
+
+/* the conversation menu: right-click (laptops) / long-press (phones, tablets) / the ⋯ on a row */
+function mx2ConvMenu(id, at){
+  const c = mx2Chat(id); if(!c) return; mx2CloseMenus();
+  const p = PREFS.find(x=>x.id===PERSON) || {}; const pinned = (typeof myPins==='function' ? myPins() : []).includes(id); const muted = !!p.mute?.[id];
+  const d = document.createElement('div'); d.id = 'mx2Menu'; d.className = 'mx2-pop mx2-menu'; d.setAttribute('role', 'menu'); d.setAttribute('aria-label', chatTitle(c) + ' options');
+  const muteRow = muted ? `<button type="button" role="menuitem" class="mx2-mi" onclick="mx2Mute('${id}',0);mx2CloseMenus()">${mx2I('mute',17)}Unmute${p.muteUntil?.[id]?` <small>${esc(mx2Until(p.muteUntil[id]))}</small>`:''}</button>`
+    : `<button type="button" role="menuitem" class="mx2-mi" aria-haspopup="true" onclick="el('mx2MuteSub').hidden=!el('mx2MuteSub').hidden">${mx2I('mute',17)}<span style="flex:1">Mute</span>${mx2I('chev',14)}</button>
+       <div class="mx2-sub" id="mx2MuteSub" hidden>${[[60,'1 hour'],[480,'8 hours'],[mx2MinsTomorrow(),'Until tomorrow'],[10080,'1 week'],[-1,'Until I unmute']].map(([m,l])=>`<button type="button" role="menuitem" onclick="mx2Mute('${id}',${m});mx2CloseMenus()">${l}</button>`).join('')}</div>`;
+  d.innerHTML = `<div class="mx2-menu-h">${esc(chatTitle(c))}</div>
+    <button type="button" role="menuitem" class="mx2-mi" onclick="togglePin('${id}');mx2CloseMenus()">${mx2I('pin',17)}${pinned?'Unpin':'Pin to top'}</button>
+    ${muteRow}
+    ${unreadIn(id) ? `<button type="button" role="menuitem" class="mx2-mi" onclick="mx2Read('${id}');recordChange();mx2Redraw();mx2CloseMenus()">${mx2I('check',17)}Mark as read</button>` : `<button type="button" role="menuitem" class="mx2-mi" onclick="mx2Unread('${id}');mx2CloseMenus()">${mx2I('unread',17)}Mark as unread</button>`}
+    <button type="button" role="menuitem" class="mx2-mi" onclick="mx2CloseMenus();mx2BgModal('${id}')">${mx2I('palette',17)}Background &amp; colour</button>
+    <button type="button" role="menuitem" class="mx2-mi" onclick="mx2CloseMenus();mx2SelStart('${id}')">${mx2I('sel',17)}Select</button>
+    <div class="mx2-pop-sep"></div>
+    <button type="button" role="menuitem" class="mx2-mi danger" onclick="mx2CloseMenus();mx2Delete('${id}')">${mx2I('trash',17)}Delete for me</button>`;
+  mx2ShowMenu(d, at);
+}
+function mx2ShowMenu(d, at){
+  document.body.appendChild(d);
+  if(innerWidth < 640 || at?.sheet){ d.classList.add('mx2-sheet'); const s = document.createElement('div'); s.id = 'mx2Scrim'; s.className = 'mx2-scrim'; s._t = Date.now(); s.onclick = () => { if(Date.now() - s._t < 600) return; mx2CloseMenus(); }; document.body.appendChild(s); requestAnimationFrame(()=>{ d.classList.add('in'); s.classList.add('in'); }); }
+  else { const W = d.offsetWidth || 260, H = d.offsetHeight || 340; let x = at?.x ?? 100, y = at?.y ?? 100; if(x + W > innerWidth - 8) x = innerWidth - W - 8; if(y + H > innerHeight - 8) y = Math.max(8, innerHeight - H - 8); d.style.left = x + 'px'; d.style.top = y + 'px'; }
+  const t0 = Date.now(); setTimeout(()=>{ d.querySelector('button')?.focus({preventScroll:true}); const off = e => { if(!d.isConnected){ document.removeEventListener('pointerdown', off, true); return; } if(Date.now() - t0 < 600) return; if(!d.contains(e.target) && e.target.id!=='mx2Scrim'){ mx2CloseMenus(); document.removeEventListener('pointerdown', off, true); } }; document.addEventListener('pointerdown', off, true); }, 0);
+  d.addEventListener('keydown', e=>{ if(e.key==='Escape'){ e.preventDefault(); mx2CloseMenus(); } if(e.key==='ArrowDown' || e.key==='ArrowUp'){ e.preventDefault(); const B = [...d.querySelectorAll('button:not([disabled])')].filter(b=>b.offsetParent); const i = B.indexOf(document.activeElement); const n = B[(i + (e.key==='ArrowDown'?1:-1) + B.length) % B.length]; n?.focus(); } });
+}
+function mx2CloseMenus(){ ['mx2Menu','mx2Scrim','mx2Sheet'].forEach(i=>el(i)?.remove()); document.querySelectorAll('.mx2-lp').forEach(n=>n.classList.remove('mx2-lp')); }
+
+/* background & bubble colour (only you see it) */
+function mx2BgModal(id){ const c = mx2Chat(id); if(!c) return; const p = mx2P(); const bg = p.bg[id] || 'plain', bub = p.bub[id] || 'rose';
+  openModal('Background & colour', `<p class="hint" style="margin:0 0 12px">For <b>${esc(chatTitle(c))}</b> — only you see it.</p>
+    <div class="mx2-lbl">Background</div><div class="mx2-bgs">${MX2_BG.map(([k,l])=>`<button type="button" class="mx2-bgsw mx2-bg-${k} ${bg===k?'on':''}" aria-pressed="${bg===k}" onclick="mx2SetBg('${id}','${k}')"><span>${l}</span></button>`).join('')}</div>
+    <div class="mx2-lbl" style="margin-top:16px">Your bubbles</div><div class="mx2-bubs">${MX2_BUB.map(([k,l,col])=>`<button type="button" class="mx2-bubsw ${bub===k?'on':''}" aria-pressed="${bub===k}" aria-label="${l}" title="${l}" style="background:${col}" onclick="mx2SetBub('${id}','${k}')"></button>`).join('')}</div>
+    <div class="cf-acts" style="margin-top:18px"><button class="btn" onclick="mx2SetBg('${id}','plain',true);mx2SetBub('${id}','rose',true);closeModal()">Reset</button><button class="btn primary" onclick="closeModal()">Done</button></div>`); }
+function mx2SetBg(id, k, quiet){ const p = mx2P(); p.bg = {...p.bg}; if(k==='plain') delete p.bg[id]; else p.bg[id] = k; recordChange(); mx2PaneSkin(); if(!quiet) document.querySelectorAll('.mx2-bgsw').forEach(b=>{ const on = b.classList.contains('mx2-bg-'+k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
+function mx2SetBub(id, k, quiet){ const p = mx2P(); p.bub = {...p.bub}; if(k==='rose') delete p.bub[id]; else p.bub[id] = k; recordChange(); mx2PaneSkin(); if(!quiet) document.querySelectorAll('.mx2-bubsw').forEach(b=>{ const on = b.title===(MX2_BUB.find(x=>x[0]===k)||[])[1]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
+function mx2PaneSkin(){ const pane = el('chatPane'); if(!pane) return; const p = PREFS.find(x=>x.id===PERSON) || {}; const id = CHAT_OPEN;
+  pane.dataset.mx2bg = (p.bg||{})[id] || 'plain'; const b = MX2_BUB.find(x=>x[0]===((p.bub||{})[id]||'rose')) || MX2_BUB[0];
+  pane.style.setProperty('--mx2-mine', b[2]); pane.style.setProperty('--mx2-mine-ink', b[3]); pane.dataset.mx2bub = b[0]; }
+
+/* select mode */
+function mx2SelStart(id){ MX2.sel = new Set(id ? [id] : []); MX2.view = null; mx2Redraw(); }
+function mx2SelDone(){ MX2.sel = null; mx2Redraw(); }
+function mx2SelToggle(id){ if(!MX2.sel) return; if(MX2.sel.has(id)) MX2.sel.delete(id); else MX2.sel.add(id); mx2Redraw(); }
+function mx2Bulk(a){ const ids = [...(MX2.sel||[])]; if(!ids.length) return;
+  if(a==='read'){ ids.forEach(mx2Read); recordChange(); toast(ids.length + ' marked as read'); }
+  else if(a==='mute'){ const p = mx2P(); p.mute = {...(p.mute||{})}; ids.forEach(id=>p.mute[id] = true); recordChange(); toast(ids.length + ' muted'); }
+  else if(a==='pin'){ const p = myPrefs(); const cur = myPins(); p.pins = uniq([...cur, ...ids]); recordChange(); try{ buildNav(); }catch(e){} toast(ids.length + ' pinned'); }
+  else if(a==='delete'){ mx2Delete(ids); MX2.sel = null; return; }
+  MX2.sel = null; mx2Redraw(); }
+
+/* list gestures: click (select mode), right-click, long-press, ⋯ */
+function mx2LpStart(e, target, fire){
+  if(MX2.lp) clearTimeout(MX2.lp.t);
+  const pt = e.touches ? e.touches[0] : e; const sx = pt.clientX, sy = pt.clientY;
+  const lp = {x:sx, y:sy, fired:false, target}; MX2.lp = lp;
+  lp.t = setTimeout(()=>{ lp.fired = true; target.classList.add('mx2-lp'); try{ navigator.vibrate?.(12); }catch(_){} fire({x:sx, y:sy}); }, 480);
+  const move = ev => { const q = ev.touches ? ev.touches[0] : ev; if(Math.hypot(q.clientX - sx, q.clientY - sy) > 10) cancel(); };
+  const cancel = () => { clearTimeout(lp.t); target.removeEventListener('touchmove', move); target.removeEventListener('pointermove', move); };
+  target.addEventListener('touchmove', move, {passive:true}); target.addEventListener('pointermove', move, {passive:true});
+  const end = ev => { if(lp.fired && ev && ev.cancelable && ev.type==='touchend'){ try{ ev.preventDefault(); }catch(_){} } cancel(); target.removeEventListener('touchend', end); target.removeEventListener('touchcancel', end); target.removeEventListener('pointerup', end); };
+  target.addEventListener('touchend', end); target.addEventListener('touchcancel', end); target.addEventListener('pointerup', end);
+}
+document.addEventListener('contextmenu', e=>{
+  const row = e.target.closest?.('#chatList .chat-item[data-chat]');
+  if(row){ e.preventDefault(); if(MX2.lp?.fired) return; mx2ConvMenu(row.dataset.chat, {x:e.clientX, y:e.clientY}); return; }
+  const msg = e.target.closest?.('#v-chat #chatScroll .msg[data-mid], #thrPane .msg[data-mid]');
+  if(msg && !e.target.closest('a,img,video,textarea,input')){ if(window.getSelection && String(getSelection()).trim()) return; e.preventDefault(); if(MX2.lp?.fired) return; mx2MsgSheet(msg.dataset.mid, {x:e.clientX, y:e.clientY}); }
+}, true);
+document.addEventListener('touchstart', e=>{
+  if(e.touches.length !== 1) return;
+  const row = e.target.closest?.('#chatList .chat-item[data-chat]');
+  if(row){ mx2LpStart(e, row, at=>mx2ConvMenu(row.dataset.chat, {...at, sheet:true})); return; }
+  const msg = e.target.closest?.('#v-chat #chatScroll .msg[data-mid], #thrPane .msg[data-mid]');
+  if(msg && !e.target.closest('a,button,video,textarea,input,.reacts,.bubble')) mx2LpStart(e, msg, at=>mx2MsgSheet(msg.dataset.mid, {...at, sheet:true}));
+}, {passive:true, capture:true});
+document.addEventListener('click', e=>{
+  if(MX2.lp?.fired){ const t = MX2.lp.target; if(t && t.contains(e.target)){ e.preventDefault(); e.stopPropagation(); MX2.lp = null; return; } MX2.lp = null; }
+  const row = e.target.closest?.('#chatList .chat-item[data-chat]');
+  if(row && MX2.sel){ e.preventDefault(); e.stopPropagation(); mx2SelToggle(row.dataset.chat); }
+}, true);
+/* ⋯ button on rows (laptops) */
+document.addEventListener('mouseover', e=>{ const row = e.target.closest?.('#chatList .chat-item[data-chat]'); if(!row || MX2.sel || mx2Touch() || row.querySelector('.mx2-rowmore')) return;
+  const b = document.createElement('span'); b.className = 'mx2-rowmore'; b.setAttribute('role','button'); b.tabIndex = 0; b.title = 'More options'; b.setAttribute('aria-label', 'More options'); b.innerHTML = mx2I('more', 16);
+  b.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); const r = b.getBoundingClientRect(); mx2ConvMenu(row.dataset.chat, {x:r.left, y:r.bottom + 4}); };
+  b.onkeydown = ev => { if(ev.key==='Enter' || ev.key===' '){ ev.preventDefault(); b.onclick(ev); } };
+  row.appendChild(b); }, {passive:true});
+
+/* =====================================================================================================
+   SHORTCUT VIEWS — Threads · Mentions · Saved · Drafts
+   ===================================================================================================== */
+function mx2Threads(){ const out = []; const mineChats = new Set(CHATS.filter(c=>(c.members||[]).includes(PERSON)).map(c=>c.id));
+  const roots = MESSAGES.filter(m=>!m.thread && mineChats.has(m.chat) && !mx2Cleared(m.chat));
+  roots.forEach(r=>{ const R = threadReplies(r.id); if(!R.length) return; const inIt = r.by===PERSON || R.some(x=>x.by===PERSON) || (r.mentions||[]).includes(PERSON) || R.some(x=>(x.mentions||[]).includes(PERSON)); if(!inIt) return;
+    const last = R[R.length-1]; const lr = (myPrefs().thrRead||{})[r.id] || ''; out.push({root:r, last, n:R.length, unread:last.by!==PERSON && String(last.at) > lr, at:last.at}); });
+  return out.sort((a,b)=>String(b.at).localeCompare(String(a.at))); }
+function mx2Mentions(){ const lr = myPrefs().lastRead || {};
+  return MESSAGES.filter(m=>m.by!==PERSON && (m.mentions||[]).includes(PERSON) && CHATS.some(c=>c.id===m.chat && (c.members||[]).includes(PERSON)))
+    .map(m=>({m, unread:String(m.at) > (lr[m.chat]||'')})).sort((a,b)=>String(b.m.at).localeCompare(String(a.m.at))).slice(0, 80); }
+function mx2View(k){ MX2.view = MX2.view===k ? null : k; MX2.sel = null; mx2Redraw(); }
+function mx2Snip(t, n=120){ return esc(String(t||'').replace(/\s+/g,' ').slice(0, n)); }
+function mx2ViewHTML(){
+  const k = MX2.view; const back = `<div class="mx2-vh"><button type="button" class="mx2-ib" onclick="mx2View('${k}')" aria-label="Back to conversations">${mx2I('back',17)}</button><b>${{threads:'Threads',mentions:'Mentions',saved:'Saved messages',drafts:'Drafts'}[k]}</b></div>`;
+  let rows = '';
+  if(k==='threads'){ rows = mx2Threads().slice(0, 60).map(x=>{ const c = mx2Chat(x.root.chat);
+      return `<button type="button" class="mx2-vr ${x.unread?'un':''}" onclick="mx2OpenThread('${x.root.id}')"><span class="mx2-vr-c">${esc(c?chatTitle(c):'')}</span><span class="mx2-vr-t"><b>${esc(pname(x.root.by))}</b> ${mx2Snip(x.root.text, 90)}</span><span class="mx2-vr-m">${mx2I('thread',13)} ${x.n} ${x.n===1?'reply':'replies'} · last ${esc(first(x.last.by))} ${esc(typeof shortWhen==='function'?shortWhen(x.last.at):'')}</span></button>`; }).join(''); }
+  else if(k==='mentions'){ rows = mx2Mentions().map(({m, unread})=>{ const c = mx2Chat(m.chat);
+      return `<button type="button" class="mx2-vr ${unread?'un':''}" onclick="mx2JumpTo('${m.chat}','${m.id}')"><span class="mx2-vr-c">${esc(c?chatTitle(c):'')}</span><span class="mx2-vr-t"><b>${esc(pname(m.by))}</b> ${mx2Snip(m.text)}</span><span class="mx2-vr-m">${esc(typeof shortWhen==='function'?shortWhen(m.at):'')}</span></button>`; }).join(''); }
+  else if(k==='saved'){ rows = mx2P().saved.map(id=>MESSAGES.find(m=>m.id===id)).filter(Boolean).reverse().map(m=>{ const c = mx2Chat(m.chat);
+      return `<div class="mx2-vr"><button type="button" class="mx2-vr-b" onclick="mx2JumpTo('${m.chat}','${m.id}')"><span class="mx2-vr-c">${esc(c?chatTitle(c):'')}</span><span class="mx2-vr-t"><b>${esc(pname(m.by))}</b> ${mx2Snip(m.text)}</span></button><button type="button" class="mx2-ib" title="Remove from saved" aria-label="Remove from saved" onclick="mx2Save('${m.id}')">${mx2I('x',15)}</button></div>`; }).join(''); }
+  else if(k==='drafts'){ const D = typeof mxDraftAll==='function' ? mxDraftAll() : {}; rows = Object.keys(D).filter(id=>mx2Chat(id) && mxDraft(id)).map(id=>`<button type="button" class="mx2-vr" onclick="mx2View('drafts');CHAT_OPEN='${id}';RENDER.chat(true)"><span class="mx2-vr-c">${esc(chatTitle(mx2Chat(id)))}</span><span class="mx2-vr-t"><span class="msx-draft">Draft:</span> ${mx2Snip(mxDraft(id))}</span></button>`).join(''); }
+  const empty = {threads:'Threads you start, reply to or are tagged in show up here.', mentions:'When someone tags you, it shows up here.', saved:'Save a message from its ⋯ menu (or long-press on a phone) to find it here.', drafts:'Unsent messages wait here.'}[k];
+  return back + `<div class="mx2-vlist">${rows || `<div class="mx2-vempty">${empty}</div>`}</div>`;
+}
+function mx2OpenThread(rid){ const r = MESSAGES.find(m=>m.id===rid); if(!r) return; const p = myPrefs(); p.thrRead = {...(p.thrRead||{}), [rid]:nowISO()}; recordChange(); MX2.view = null; openThread(rid); }
+function mx2JumpTo(chat, id){ MX2.view = null; if(typeof mxJump==='function') mxJump(chat, id); else { CHAT_OPEN = chat; RENDER.chat(true); } }
+
+/* =====================================================================================================
+   MESSAGES — grouping, hover toolbar, long-press sheet, save
+   ===================================================================================================== */
+{ const _mc = msgCore; msgCore = function(m, prev, o){
+    let h = _mc.apply(this, arguments);
+    try{ if(m && prev && !m.sys && !m.kind && !prev.sys && !prev.kind && prev.by===m.by && !o?.noGroup && dstr(prev.at)===dstr(m.at) && Math.abs(Date.parse(m.at) - Date.parse(prev.at)) < 5*60000)
+        h = h.replace(/class="msg /, 'class="msg mx2-cont ');
+      if(m && mx2P().saved.includes(m.id)) h = h.replace(/class="msg /, 'class="msg mx2-saved ');
+    }catch(e){ mx2Log('group', e); }
+    return h; }; }
+if(typeof msgSig==='function'){ const _ms = msgSig; msgSig = function(m, prev){ let s = _ms.apply(this, arguments); try{ s += '|g' + (prev && prev.by===m.by ? Math.abs(Date.parse(m.at) - Date.parse(prev.at)) < 5*60000 ? 1 : 0 : 0) + (mx2P().saved.includes(m.id) ? 's' : ''); }catch(e){} return s; }; }
+
+function mx2Save(mid){ const p = mx2P(); p.saved = p.saved.includes(mid) ? p.saved.filter(x=>x!==mid) : [...p.saved, mid].slice(-300); const on = p.saved.includes(mid); recordChange(); toast(on ? 'Saved — find it under Saved' : 'Removed from saved');
+  const c = mx2Chat(MESSAGES.find(m=>m.id===mid)?.chat); try{ if(c && CURRENT==='chat') updateMessages(c); }catch(e){} if(MX2.view==='saved' || el('chatList')) mx2Redraw(); }
+function mx2MsgBtns(mid){ const w = el('mw-'+mid)?.querySelector('.msg') || document.querySelector(`#thrPane .msg[data-mid="${mid}"]`); const W = w?.querySelector('.when'); const out = {};
+  if(!W) return out; W.querySelectorAll('button').forEach(b=>{ const oc = b.getAttribute('onclick')||''; const t = (b.textContent||'').trim();
+    if(b.classList.contains('react-add')) out.react = b; else if(b.classList.contains('thr-btn') || /openThread/.test(oc)) out.thread = b; else if(/fwdModal/.test(oc)) out.fwd = b; else (out.other = out.other || []).push(b); });
+  return out; }
+/* one floating toolbar, moved into whichever message the pointer is over */
+function mx2Bar(msg){
+  if(mx2Touch() || !msg || msg.classList.contains('sys-msg') || msg.classList.contains('call-msg')) return;
+  const mid = msg.dataset.mid; if(!mid) return; let b = MX2.bar;
+  if(b && b.parentNode===msg) return;
+  if(!b){ b = document.createElement('div'); b.className = 'mx2-bar'; b.setAttribute('role','toolbar'); b.setAttribute('aria-label','Message actions'); MX2.bar = b;
+    b.addEventListener('click', e=>{ const t = e.target.closest('button'); if(!t) return; e.stopPropagation(); const id = b.dataset.mid; const B = mx2MsgBtns(id);
+      const a = t.dataset.a; if(a==='q') toggleReaction(id, t.dataset.e); else if(a==='react'){ if(B.react) emojiOpen(t, x=>toggleReaction(id, x), {quick:true, alignRight:true}); }
+      else if(a==='thread') B.thread?.click(); else if(a==='fwd') B.fwd?.click(); else if(a==='save') mx2Save(id); else if(a==='more'){ const r = t.getBoundingClientRect(); mx2MsgSheet(id, {x:r.left - 180, y:r.bottom + 4}); } }); }
+  const B = mx2MsgBtns(mid); const ro = !B.react && !B.thread;
+  b.dataset.mid = mid;
+  b.innerHTML = (ro ? '' : MX2_QUICK.slice(0,3).map(e=>`<button type="button" data-a="q" data-e="${e}" title="React ${e}" aria-label="React ${e}">${e}</button>`).join('') + `<button type="button" data-a="react" title="Add a reaction" aria-label="Add a reaction">${mx2I('smile',17)}</button>`)
+    + (B.thread ? `<button type="button" data-a="thread" title="Reply in thread" aria-label="Reply in thread" class="mx2-hot">${mx2I('thread',17)}</button>` : '')
+    + (B.fwd ? `<button type="button" data-a="fwd" title="Forward" aria-label="Forward">${mx2I('fwd',17)}</button>` : '')
+    + `<button type="button" data-a="save" title="${mx2P().saved.includes(mid)?'Remove from saved':'Save for later'}" aria-label="${mx2P().saved.includes(mid)?'Remove from saved':'Save for later'}" class="${mx2P().saved.includes(mid)?'on':''}">${mx2I('save',17)}</button>`
+    + `<button type="button" data-a="more" title="More" aria-label="More actions" aria-haspopup="menu">${mx2I('more',17)}</button>`;
+  msg.appendChild(b);
+  /* never off the top of the conversation */
+  const sc = msg.closest('#chatScroll, .thr-scroll'); b.classList.toggle('below', !!sc && (msg.getBoundingClientRect().top - sc.getBoundingClientRect().top) < 26);
+}
+document.addEventListener('mouseover', e=>{ const msg = e.target.closest?.('#v-chat #chatScroll .msg[data-mid], #thrPane .msg[data-mid]'); if(msg) mx2Bar(msg); }, {passive:true});
+document.addEventListener('focusin', e=>{ const msg = e.target.closest?.('#v-chat #chatScroll .msg[data-mid], #thrPane .msg[data-mid]'); if(msg && !e.target.closest('.mx2-bar')) mx2Bar(msg); });
+
+/* message actions: long-press (phones) / right-click / ⋯ */
+function mx2MsgSheet(mid, at){
+  const m = MESSAGES.find(x=>x.id===mid); if(!m) return; mx2CloseMenus(); const B = mx2MsgBtns(mid); const c = mx2Chat(m.chat); const ro = chatReadOnly(c);
+  const d = document.createElement('div'); d.id = 'mx2Menu'; d.className = 'mx2-pop mx2-menu mx2-msgmenu'; d.setAttribute('role','menu'); d.setAttribute('aria-label','Message actions');
+  const others = (B.other||[]).map((b,i)=>`<button type="button" role="menuitem" class="mx2-mi" data-o="${i}">${esc((b.textContent||'').trim() || b.title || 'Action')}</button>`).join('');
+  d.innerHTML = (ro || !B.react ? '' : `<div class="mx2-qr" role="group" aria-label="Quick reactions">${MX2_QUICK.map(e=>`<button type="button" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}<button type="button" class="mx2-qr-more" data-more="1" aria-label="More emojis">${mx2I('plus',18)}</button></div>`)
+    + (B.thread ? `<button type="button" role="menuitem" class="mx2-mi" data-a="thread">${mx2I('thread',17)}<b>Reply in thread</b></button>` : '')
+    + (B.fwd ? `<button type="button" role="menuitem" class="mx2-mi" data-a="fwd">${mx2I('fwd',17)}Forward</button>` : '')
+    + (m.text ? `<button type="button" role="menuitem" class="mx2-mi" data-a="copy">${mx2I('copy',17)}Copy text</button>` : '')
+    + `<button type="button" role="menuitem" class="mx2-mi" data-a="save">${mx2I('save',17)}${mx2P().saved.includes(mid)?'Remove from saved':'Save for later'}</button>`
+    + (!m.thread && typeof mxMarkUnread==='function' && m.by!==PERSON ? `<button type="button" role="menuitem" class="mx2-mi" data-a="unread">${mx2I('unread',17)}Mark unread from here</button>` : '')
+    + (others ? `<div class="mx2-pop-sep"></div>${others}` : '');
+  d.addEventListener('click', e=>{ const t = e.target.closest('button'); if(!t) return; e.stopPropagation();
+    if(t.dataset.e){ toggleReaction(mid, t.dataset.e); mx2CloseMenus(); return; }
+    if(t.dataset.more){ mx2CloseMenus(); const bub = document.querySelector(`.msg[data-mid="${mid}"] .bubble`); if(MX2.rxOpen) MX2.rxOpen(mid, bub); else emojiOpen(bub || document.body, x=>toggleReaction(mid, x), {}); return; }
+    if(t.dataset.o!==undefined){ const ob = (mx2MsgBtns(mid).other||[])[+t.dataset.o]; mx2CloseMenus(); ob?.click(); return; }
+    const a = t.dataset.a; mx2CloseMenus(); const BB = mx2MsgBtns(mid);
+    if(a==='thread') BB.thread ? BB.thread.click() : openThread(mid); else if(a==='fwd') BB.fwd?.click(); else if(a==='save') mx2Save(mid);
+    else if(a==='copy'){ try{ navigator.clipboard.writeText(m.text||''); toast('Copied'); }catch(err){ toast('Copy isn’t available here'); } }
+    else if(a==='unread'){ try{ const prevAt = new Date(Date.parse(m.at) - 1000).toISOString(); mxMarkUnread(m.chat, prevAt); }catch(err){ mx2Unread(m.chat); } } });
+  mx2ShowMenu(d, at);
+}
+
+/* the existing long-press on a bubble opens the same action sheet (reactions + actions); double-click keeps the full picker */
+if(typeof rxOpen==='function'){ const _rx = rxOpen; MX2.rxOpen = _rx; rxOpen = function(mid, bubble){
+    try{ if(typeof RX_LP!=='undefined' && RX_LP && RX_LP.fired && mx2Touch()){ RX_LP.b?.classList.remove('rx-hold'); return mx2MsgSheet(mid, {sheet:true}); } }catch(e){ mx2Log('long-press', e); }
+    return _rx.apply(this, arguments); }; }
+
+/* =====================================================================================================
+   MENTIONS — @everyone · @here · @VAs · @PMs
+   ===================================================================================================== */
+const MX2_GRP = [['everyone','Everyone','Everyone in this conversation'],['here','here','Only the people online now'],['VAs','VAs','The VAs in this conversation'],['PMs','PMs','The project managers in this conversation']];
+function mx2GrpKeys(c, g){ const M = (c.members||[]).filter(k=>k!==PERSON && PEOPLE[k]);
+  if(g==='everyone' || g==='all') return M; if(g==='here') return M.filter(k=>['online','afk','meeting','focus','break','away'].includes(presStatus(k)||''));
+  if(g==='VAs') return M.filter(k=>PEOPLE[k].role==='employee'); if(g==='PMs') return M.filter(k=>PEOPLE[k].role==='manager'); return []; }
+{ const _fm = findMentions; findMentions = function(t, c){ let L = _fm.apply(this, arguments) || [];
+    try{ if(c && c.kind!=='dm'){ const add = []; if(/(^|\s)@(everyone|all)(?![\w])/i.test(t)) add.push(...mx2GrpKeys(c,'everyone')); if(/(^|\s)@here(?![\w])/i.test(t)) add.push(...mx2GrpKeys(c,'here'));
+        if(/(^|\s)@VAs(?![\w])/i.test(t)) add.push(...mx2GrpKeys(c,'VAs')); if(/(^|\s)@PMs(?![\w])/i.test(t)) add.push(...mx2GrpKeys(c,'PMs')); L = uniq([...L, ...add]); } }catch(e){ mx2Log('mentions', e); }
+    return L; }; }
+{ const _mt = msgText; msgText = function(m){ let h = _mt.apply(this, arguments);
+    try{ if(/@(everyone|all|here|VAs|PMs)/i.test(h)) h = h.replace(/(^|[\s>(])@(everyone|all|here|VAs|PMs)(?![\w])/gi, (x, a, g)=>`${a}<span class="mention mx2-grp">@${g}</span>`); }catch(e){} return h; }; }
+{ const _ms = mentionSuggest; mentionSuggest = function(){
+    const r = _ms.apply(this, arguments);
+    try{ const inp = el('chatMsg'), box = el('mentionBox'); const c = mx2Chat(CHAT_OPEN); if(!inp || !box || !c || c.kind==='dm') return r;
+      const upto = inp.value.slice(0, inp.selectionStart); const mt = upto.match(/(^|\s)@([\w .'-]{0,30})$/); if(!mt) return r; const q = mt[2].toLowerCase();
+      const G = MX2_GRP.filter(([k])=>k.toLowerCase().startsWith(q) && mx2GrpKeys(c, k).length);
+      if(!G.length) return r;
+      MENTION.start = upto.length - mt[2].length - 1;
+      const people = (MENTION.list||[]).filter(k=>typeof k==='string' && !k.startsWith('grp:'));
+      MENTION.list = [...G.map(([k])=>'grp:'+k), ...people].slice(0, 10); MENTION.i = Math.min(MENTION.i||0, MENTION.list.length-1);
+      box.innerHTML = `<div class="mx2-mh">Notify a group</div>` + MENTION.list.map((k,i)=>{ if(k.startsWith('grp:')){ const g = MX2_GRP.find(x=>x[0]===k.slice(4)); const n = mx2GrpKeys(c, g[0]).length;
+          return `<button class="${i===MENTION.i?'on':''} mx2-mg" onmousedown="event.preventDefault();mentionPick(${i})"><span class="mx2-mg-i">@</span><span><b>@${esc(g[0])}</b><small>${esc(g[2])} · ${n}</small></span></button>`; }
+        return `${i===G.length?'<div class="mx2-mh">People</div>':''}<button class="${i===MENTION.i?'on':''}" onmousedown="event.preventDefault();mentionPick(${i})">${av(P(k))}<span><b>${esc(pname(k))}</b><small>${esc(P(k).sub||'')}</small></span></button>`; }).join('');
+      box.classList.add('on'); }catch(e){ mx2Log('mention list', e); }
+    return r; }; }
+{ const _mp = mentionPick; mentionPick = function(i){ const k = MENTION.list[i];
+    if(typeof k==='string' && k.startsWith('grp:')){ const inp = el('chatMsg'); if(!inp) return; const before = inp.value.slice(0, MENTION.start), after = inp.value.slice(inp.selectionStart); const ins = '@' + k.slice(4) + ' ';
+      inp.value = before + ins + after; const p = before.length + ins.length; inp.focus(); try{ inp.setSelectionRange(p, p); }catch(e){} if(typeof mentionClose==='function') mentionClose(); if(typeof composerGrow==='function') composerGrow(inp); return; }
+    return _mp.apply(this, arguments); }; }
+
+/* =====================================================================================================
+   CONVERSATION — status in the header, the note above the message box, background, steadiness
+   ===================================================================================================== */
+function mx2ConvDecor(){
+  const c = mx2Chat(CHAT_OPEN); const head = el('chatHead'); if(!c || !head) return;
+  mx2PaneSkin();
+  const o = mx2Other(c); head.querySelector('.mx2-hst')?.remove();
+  if(o && PEOPLE[o]){ const s = presStatus(o); if(s){ const note = mx2StNote(o); const h3 = head.querySelector('h3');
+      const d = document.createElement('div'); d.className = 'mx2-hst mx2-s-' + s; d.innerHTML = `<i style="background:${(MX2_ST[s]||{}).c||'#9CA3AF'}"></i>${esc(mx2StLabel(o))}${note?` · <em>${esc(note)}</em>`:''}`;
+      if(h3){ const sub = h3.parentElement?.querySelector('.sub'); (sub || h3).after(d); if(sub) sub.classList.add('mx2-subhide'); } } }
+  /* the note above the message box (direct messages) */
+  const input = el('chatPane')?.querySelector('.chat-input'); let n = el('mx2CNote');
+  const s = o ? presStatus(o) : null; const show = o && s && ['afk','away','meeting','focus','break','offduty','leave','offline'].includes(s);
+  if(!show){ n?.remove(); return; }
+  const m = mx2Man(o); const who = esc(first(o));
+  const txt = s==='meeting' ? `${who} is <b>in a meeting${m?.u?' '+esc(mx2Until(m.u)):''}</b> — they’ll see your message after.`
+    : s==='focus' ? `${who} is <b>focusing${m?.u?' '+esc(mx2Until(m.u)):''}</b> — no pop-up until they’re done.`
+    : s==='afk' || s==='away' ? `${who} is <b>away from the keyboard</b> right now.` : s==='break' ? `${who} is <b>on a break</b>.`
+    : s==='leave' ? `${who} is <b>on leave</b> today.` : s==='offduty' ? `${who} is <b>off shift</b> — they’ll see it next shift.` : `${who} is <b>offline</b>.`;
+  if(!n){ n = document.createElement('div'); n.id = 'mx2CNote'; n.setAttribute('role','status'); }
+  const h = `<i style="background:${(MX2_ST[s]||{}).c||'#9CA3AF'}"></i><span>${txt}</span>`; if(n._h!==h){ n.innerHTML = h; n._h = h; n.className = 'mx2-cnote mx2-s-' + s; }
+  if(input && n.nextElementSibling!==input) input.parentNode.insertBefore(n, input);
+}
+{ const _rc = RENDER.chat; RENDER.chat = function(){ const r = _rc.apply(this, arguments);
+    try{ document.body.classList.add('mx2'); if(CURRENT==='chat'){ mx2ConvDecor(); mx2Anchor(); } }catch(e){ mx2Log('chat', e); } return r; }; }
+/* thread replies you open count as read in the Threads view */
+{ const _ot = openThread; openThread = function(id){ try{ const p = myPrefs(); p.thrRead = {...(p.thrRead||{}), [id]:nowISO()}; }catch(e){} return _ot.apply(this, arguments); }; }
+
+/* the newest message stays in view when the keyboard opens or the window changes height (phones, tablets) */
+function mx2Anchor(){ const sc = el('chatScroll'); if(!sc || sc._mx2) return; sc._mx2 = 1;
+  const atEnd = () => sc.scrollHeight - sc.scrollTop - sc.clientHeight < 48;
+  sc._mx2End = atEnd(); sc.addEventListener('scroll', ()=>{ sc._mx2End = atEnd(); }, {passive:true});
+  let h = sc.clientHeight;
+  const ro = new ResizeObserver(()=>{ const nh = sc.clientHeight; if(nh!==h){ const was = sc._mx2End; h = nh; if(was) sc.scrollTop = sc.scrollHeight; } });
+  ro.observe(sc); sc._mx2ro = ro;
+  const inp = el('chatMsg'); if(inp && !inp._mx2){ inp._mx2 = 1; inp.addEventListener('focus', ()=>{ const was = sc._mx2End; if(was) [60, 180, 360].forEach(t=>setTimeout(()=>{ if(el('chatScroll')===sc && sc._mx2End!==false) sc.scrollTop = sc.scrollHeight; }, t)); }); }
+}
+
+
+/* tablets and laptops: the conversation never runs below the screen (keyboard open, short windows) */
+if(typeof chatFit==='function'){ const _cf = chatFit; chatFit = function(){ const r = _cf.apply(this, arguments);
+    try{ if(CURRENT!=='chat' || document.body.classList.contains('m-phone')) return r; const w = document.querySelector('#v-chat .chat-wrap'); if(!w) return r;
+      const vh = window.visualViewport ? window.visualViewport.height : innerHeight; const top = w.getBoundingClientRect().top; const avail = Math.floor(vh - Math.max(0, top) - 12);
+      if(avail > 200 && w.offsetHeight > avail) w.style.height = avail + 'px'; }catch(e){ mx2Log('fit', e); }
+    return r; }; }
+{ let t; const refit = () => { clearTimeout(t); t = setTimeout(()=>{ try{ if(CURRENT==='chat') chatFit(); }catch(e){} }, 60); };
+  window.addEventListener('resize', refit); window.visualViewport?.addEventListener('resize', refit); }
+
+/* =====================================================================================================
+   MEMBERS — tick people, then Message · Mention · New group
+   ===================================================================================================== */
+if(typeof mxInfoHTML==='function'){ const _mi = mxInfoHTML; mxInfoHTML = function(c){ let h = _mi.apply(this, arguments);
+    try{ if(!c || c.kind==='dm' || (MX && MX.tab && MX.tab!=='members')) return h;
+      MX2.msel = MX2.msel && MX2.msel.chat===c.id ? MX2.msel : {chat:c.id, set:new Set()};
+      const S = MX2.msel.set; const t = document.createElement('template'); t.innerHTML = h;
+      const mem = (typeof tsSorted==='function' ? tsSorted(c.members||[]) : (c.members||[])).filter(k=>PEOPLE[k] || k===PERSON);
+      const rows = [...t.content.querySelectorAll('.msx-mem')];
+      let any = false;
+      rows.forEach((r, i)=>{ const k = r.dataset.k || mem[i]; if(!k || !PEOPLE[k] || k===PERSON) return; any = true; r.dataset.k = k;
+        r.insertAdjacentHTML('afterbegin', `<input type="checkbox" class="mx2-mck" aria-label="Select ${esc(pname(k))}" ${S.has(k)?'checked':''} onclick="event.stopPropagation();mx2MemTick('${k}', this.checked)">`); if(S.has(k)) r.classList.add('mx2-picked'); });
+      if(any){ const bar = `<div class="mx2-membar"><span>${S.size ? `<b>${S.size} selected</b>` : 'Tick people to message, tag or start a group'}</span>${S.size ? `<div><button type="button" class="btn small" onclick="mx2MemDo('msg')">${mx2I('chat',14)} Message</button><button type="button" class="btn small" onclick="mx2MemDo('at')">@ Mention</button>${S.size>1?`<button type="button" class="btn small" onclick="mx2MemDo('grp')">${mx2I('plus',14)} New group</button>`:''}<button type="button" class="btn small ghost" onclick="MX2.msel.set.clear();mxInfoDraw()">Clear</button></div>` : ''}</div>`;
+        const first = rows.find(r=>r.querySelector('.mx2-mck')); first?.parentNode?.insertAdjacentHTML('afterbegin', bar); }
+      return t.innerHTML; }catch(e){ mx2Log('members', e); return h; } }; }
+function mx2MemTick(k, on){ const S = MX2.msel?.set; if(!S) return; if(on) S.add(k); else S.delete(k); try{ mxInfoDraw(); }catch(e){} }
+function mx2MemDo(a){ const S = [...(MX2.msel?.set||[])]; if(!S.length) return;
+  if(a==='msg'){ if(S.length===1) return startDM(S[0]); return mx2MemDo('grp'); }
+  if(a==='at'){ const inp = el('chatMsg'); if(!inp) return; const txt = S.map(k=>'@'+pname(k)).join(' ') + ' '; insertAtCursor(inp, (inp.value && !/\s$/.test(inp.value) ? ' ' : '') + txt); MX2.msel.set.clear(); try{ mxInfoDraw(); }catch(e){} return; }
+  if(a==='grp'){ try{ groupModal(); setTimeout(()=>{ S.forEach(k=>{ const cb = document.querySelector(`input.gcMem[value="${k}"]`); if(cb && !cb.checked){ cb.checked = true; cb.dispatchEvent(new Event('change', {bubbles:true})); } }); }, 60); }catch(e){ mx2Log('group', e); } } }
+
+/* =====================================================================================================
+   NOTIFICATIONS — four levels by colour; nothing blocks the screen
+   ===================================================================================================== */
+const MX2_LV = {urgent:['Urgent','#A3203A'], needs:['Needs you','#C98A12'], update:['Update','#3B6FD4'], quiet:['Quiet','#9A968D']};
+function mx2Mention(n){ return /tagged you|mentioned you|@ ?mention/i.test(String(n.text||'')); }
+function mx2Lvl(n){
+  if(n._ann) return n._ann.priority==='Urgent' ? 'urgent' : 'needs';
+  const t = n.type; const txt = String(n.text||'');
+  if(t==='clockin' || /\breacted\b|joined the|was added to/i.test(txt)) return 'quiet';
+  if(/\burgent\b/i.test(txt) && t!=='message') return 'urgent';
+  if(['approval','submission','revision','ticket','call-invite','attpay'].includes(t) || mx2Mention(n)) return 'needs';
+  if(t==='message' && n.link && n.link.arg && mx2Chat(n.link.arg)?.kind==='dm' && !n.link.thread) return 'needs';
+  return 'update'; }
+function mx2LvTag(n){ const l = mx2Lvl(n); const t = n._ann ? 'Acknowledge' : n.type==='approval' ? 'Approval' : n.type==='submission' ? 'Submitted' : n.type==='revision' ? 'Revision' : n.type==='ticket' ? 'Finance' : n.type==='call-invite' ? 'Call' : mx2Mention(n) ? 'Mention' : n.type==='attpay' ? 'Attendance' : (NTYPES[n.type]||'Update').replace(/s$/,'');
+  return `<span class="mx2-tag mx2-lv-${l}">${esc(l==='urgent' ? 'Urgent' : t)}</span>`; }
+function mx2AckItems(){ try{ return (typeof ncPending==='function' ? ncPending() : []).map(a=>({id:'ack:'+a.id, type:'announcement', _ann:a, read:false, at:a.createdAt || a.at || a.date || '', text:`<b>${esc(a.title)}</b> — please read and acknowledge`})); }catch(e){ return []; } }
+function mx2Item(n){ const lv = mx2Lvl(n); const from = typeof ncFrom==='function' ? ncFrom(n) : ''; const open = n._ann ? `mx2AckOpen('${n._ann.id}')` : `ncOpen('${n.id}')`;
+  return `<div class="mx2-ni mx2-lv-${lv} ${n.read?'':'un'}" role="button" tabindex="0" onclick="${open}" onkeydown="if(event.key==='Enter'){${open}}">
+    <span class="mx2-ni-ic">${lv==='urgent' ? '!' : typeof xIco==='function' ? xIco((NC_STYLE[NC_CAT(n.type)]||[])[2]||'megaphone', 16, 1.9) : ''}</span>
+    <span class="mx2-ni-b"><span class="mx2-ni-top">${mx2LvTag(n)}<span class="mx2-ni-when">${n.at ? esc(ago(n.at)) : ''}</span></span>
+      <span class="mx2-ni-t">${n.text}</span>${from && !n._ann ? `<span class="mx2-ni-m">${esc(from)}</span>` : ''}
+      ${n._ann ? `<span class="mx2-ni-a"><button type="button" class="mx2-nb" onclick="event.stopPropagation();mx2AckOpen('${n._ann.id}')">Read &amp; acknowledge</button></span>` : lv==='needs' && NC_ACTION(n) ? `<span class="mx2-ni-a"><button type="button" class="mx2-nb" onclick="event.stopPropagation();ncOpen('${n.id}')">Open</button></span>` : ''}</span>
+    ${n.read ? '' : '<i class="mx2-ni-dot" aria-label="Unread"></i>'}</div>`; }
+function mx2AckOpen(id){ try{ if(typeof MB==='object' && MB) MB.pane = null; }catch(e){} try{ if(el('drawer')?.classList.contains('open')) toggleDrawer(); }catch(e){} go('announce'); setTimeout(()=>{ try{ openAnn(id); }catch(e){} }, 120); }
+NC.tab = 'all';
+ncHTML = function(mode){
+  try{
+    const mine = myNotifs(); const acks = mx2AckItems();
+    const all = [...acks, ...mine]; const unread = all.filter(n=>!n.read);
+    const needsAll = all.filter(n=>!n.read && ['urgent','needs'].includes(mx2Lvl(n))).sort((a,b)=>(mx2Lvl(a)==='urgent'?0:1)-(mx2Lvl(b)==='urgent'?0:1) || String(b.at).localeCompare(String(a.at)));
+    const mentions = all.filter(n=>mx2Mention(n) || (n.type==='message' && mx2Lvl(n)==='needs'));
+    const tab = NC.tab || 'all';
+    let body = '';
+    const sec = (t, n, list, cls='') => list.length ? `<div class="mx2-nsec ${cls}">${t}${n!=null?` <b>${n}</b>`:''}</div>${list.map(mx2Item).join('')}` : '';
+    if(tab==='needs') body = sec('Needs you', needsAll.length, needsAll) || '';
+    else if(tab==='mentions') body = sec('Mentions', null, mentions.slice(0, 80));
+    else {
+      const rest = all.filter(n=>!needsAll.includes(n));
+      const quiet = rest.filter(n=>mx2Lvl(n)==='quiet'); const upd = rest.filter(n=>mx2Lvl(n)!=='quiet');
+      const today = upd.filter(n=>!n.read || ncDayGroup(n.at)==='Today'); const earlier = upd.filter(n=>!today.includes(n)).slice(0, NC.more ? 300 : 40);
+      body = sec('Needs you', needsAll.length, needsAll) + sec('Updates', today.filter(n=>!n.read).length || null, today) + sec('Earlier', null, earlier, 'mx2-nsec-e')
+        + (quiet.length ? `<button type="button" class="mx2-quiet" onclick="NC.quiet=!NC.quiet;ncRedraw()" aria-expanded="${!!NC.quiet}"><span class="mx2-quiet-i">≡</span><span>${quiet.length} quiet ${quiet.length===1?'update':'updates'} <small>clock-ins, reactions, joins</small></span><b>${NC.quiet?'Hide':'Show'}</b></button>${NC.quiet ? quiet.slice(0, 60).map(mx2Item).join('') : ''}` : '')
+        + (!NC.more && upd.filter(n=>!today.includes(n)).length > 40 ? `<button type="button" class="nc-older" onclick="NC.more=true;ncRedraw()">Show older</button>` : '');
+    }
+    const tabs = [['all','All', 0], ['needs','Needs you', needsAll.length], ['mentions','Mentions', mentions.filter(n=>!n.read).length]];
+    return `<div class="nc mx2-nc ${mode==='phone'?'nc-phone':''}">
+      <div class="nc-h">${mode==='phone' ? '' : '<b>Notifications</b>'}<span style="flex:1"></span>
+        ${unread.length ? `<button type="button" class="mx2-nlink" onclick="markAllNotifs()">Mark all read</button>` : ''}
+        <button type="button" class="nc-ib" onclick="ncSettings()" title="Notification settings" aria-label="Notification settings">${typeof xIco==='function' ? xIco('sliders', 17, 1.9) : '⚙'}</button>
+        ${mode==='phone' ? '' : `<button type="button" class="nc-ib" onclick="toggleDrawer()" title="Close" aria-label="Close">${typeof xIco==='function' ? xIco('x', 17, 2) : '×'}</button>`}</div>
+      <div class="mx2-ntabs" role="tablist">${tabs.map(([k,l,n])=>`<button type="button" role="tab" aria-selected="${tab===k}" class="${tab===k?'on':''}" onclick="NC.tab='${k}';NC.more=false;ncRedraw()">${l}${n?` <b>${n}</b>`:''}</button>`).join('')}</div>
+      <div class="nc-b mx2-nb-body">${body || `<div class="nc-empty">${tab==='needs' ? 'Nothing needs you right now.' : tab==='mentions' ? 'No mentions yet.' : 'You’re all caught up.'}</div>`}</div>
+      <div class="mx2-legend" aria-label="What the colours mean">${Object.entries(MX2_LV).map(([k,[l,c]])=>`<span><i style="background:${c}"></i>${l}</span>`).join('')}</div></div>`;
+  }catch(e){ mx2Log('notifications', e); return `<div class="nc"><div class="nc-b"><div class="nc-empty">Notifications could not be shown — please refresh.</div></div></div>`; }
+};
+/* announcements that need acknowledging: a pop-up and an item at the top of the bell — no blocking window */
+{ const _cu = checkUrgentAnns; checkUrgentAnns = function(){
+    try{ if(ROLE==='client' || !PEOPLE[PERSON] || el('login')?.style.display!=='none') return;
+      document.getElementById('annGate')?.remove();
+      const P = typeof ncPending==='function' ? ncPending() : [];
+      P.forEach(a=>{ if(MX2.toasted.has(a.id)) return; MX2.toasted.add(a.id);
+        try{ topToast({key:'ack:'+a.id, kind:'announcement', title:esc(a.title), label:a.priority==='Urgent'?'Urgent':'Please acknowledge', text:'Open it to read and acknowledge.', onOpen:()=>mx2AckOpen(a.id), tip:'Open the announcement', lv:a.priority==='Urgent'?'urgent':'needs'}); }catch(e){} });
+      try{ ncRedraw(); }catch(e){}
+    }catch(e){ mx2Log('acks', e); } }; }
+ncGate = function(){ document.getElementById('annGate')?.remove(); };
+/* pop-ups: a coloured tag by level; while you're Focusing only Urgent ones show */
+{ const _tt = topToast; topToast = function(o){
+    try{ o = o || {}; const lv = o.lv || (o.kind==='announcement' && /urgent/i.test(String(o.label||'')) ? 'urgent' : ['mention','approval','revision','submission','call','assignment'].includes(o.kind) ? 'needs' : o.kind==='message' && /private/i.test(String(o.label||'')) ? 'needs' : 'update');
+      const me = mx2MyMan(); if(me && me.st==='focus' && lv!=='urgent') return null;
+      const d = _tt.call(this, o); if(d && d.classList){ d.classList.remove('mx2-t-urgent','mx2-t-needs','mx2-t-update'); d.classList.add('mx2-t', 'mx2-t-' + lv); } return d; }catch(e){ mx2Log('pop-up', e); return _tt.apply(this, arguments); } }; }
+if(typeof liveToast==='function'){ /* liveToast is already routed to topToast by t52 */ }
+
+/* =====================================================================================================
+   STEADINESS + SMALL THINGS
+   ===================================================================================================== */
+/* the floating AI button no longer covers the conversation — AI lives on the rail (laptops, tablets) */
+{ const _fd = typeof fltLaunchDraw==='function' ? fltLaunchDraw : null; if(_fd){ fltLaunchDraw = function(){ const r = _fd.apply(this, arguments); try{ const b = el('fltLaunch'); if(b) b.classList.add('mx2-flt'); }catch(e){} return r; }; } }
+/* keep the rail AI badge fresh */
+if(typeof updateBadges==='function'){ const _ub = updateBadges; updateBadges = function(){ const r = _ub.apply(this, arguments); try{ const b = document.querySelector('#xRail .mx2-ai'); if(b && typeof fltUnread==='function'){ const n = fltUnread(); const cur = b.querySelector('.xr-n'); if(n && !cur) b.insertAdjacentHTML('beforeend', `<b class="xr-n">${n>99?'99+':n}</b>`); else if(cur && !n) cur.remove(); else if(cur) cur.textContent = n>99?'99+':n; } }catch(e){} return r; }; }
+document.addEventListener('keydown', e=>{ if(e.key==='Escape' && (el('mx2Menu') || el('mx2StPop'))){ mx2CloseMenus(); el('mx2StPop')?.remove(); } });
+window.addEventListener('resize', ()=>{ el('mx2StPop')?.remove(); if(el('mx2Menu') && !el('mx2Menu').classList.contains('mx2-sheet')) mx2CloseMenus(); MX2.bar?.remove(); });
+
+/* =====================================================================================================
+   STYLES
+   ===================================================================================================== */
+(function(){ if(document.getElementById('mx2Css')) return; const st = document.createElement('style'); st.id = 'mx2Css'; st.textContent = `
+:root{--mx2-font:'Plus Jakarta Sans',Inter,system-ui,sans-serif;--mx2-crimson:#A3203A;--mx2-forest:#17402F;--mx2-amber:#F2B440;--mx2-line:#ECE6DC;--mx2-ink:#1C1A17;--mx2-ink2:#5C5A55;--mx2-ink3:#8A867D;--mx2-card:#FFFFFF;--mx2-soft:#F6F3EE;--mx2-mine:#F4D9E0;--mx2-mine-ink:#3A0F18}
+[data-theme="dark"]{--mx2-line:#302C27;--mx2-ink:#F2EEE6;--mx2-ink2:#BDB6AA;--mx2-ink3:#958E82;--mx2-card:#1F1D1A;--mx2-soft:#26231F}
+.mx2-i{flex:none;display:block}.mx2-hide{display:none}.mx2-sr,.sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* ---------- Messages page ---------- */
+body.mx2 #v-chat#v-chat#v-chat{font-family:var(--mx2-font)}
+body.mx2 #v-chat#v-chat#v-chat > .page-head{display:none}
+body.mx2 #v-chat#v-chat#v-chat .card:has(> .chat-wrap){border-radius:18px;overflow:hidden;border:1px solid var(--mx2-line);box-shadow:0 1px 2px rgba(40,30,20,.04)}
+body.mx2 #v-chat#v-chat#v-chat .chat-list{background:var(--mx2-card);font-family:var(--mx2-font)}
+body.mx2 #v-chat#v-chat#v-chat .chat-item{border-radius:10px;gap:10px;padding:7px 9px;position:relative;transition:background .12s}
+body.mx2 #v-chat#v-chat#v-chat .chat-item .nm{font-size:14px;font-weight:600;color:var(--mx2-ink);display:flex;align-items:center;gap:6px}
+body.mx2 #v-chat#v-chat#v-chat .chat-item.unread .nm{font-weight:800}
+body.mx2 #v-chat#v-chat#v-chat .chat-item .pv{font-size:12.5px;color:var(--mx2-ink2)}
+body.mx2 #v-chat#v-chat#v-chat .chat-item .mp-kind{display:none}
+body.mx2 #v-chat#v-chat#v-chat .chat-item.on{background:linear-gradient(90deg,#F8E4E9,#FBF0F2)}
+[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .chat-item.on{background:rgba(163,32,58,.22)}
+body.mx2 #v-chat#v-chat#v-chat .msx-sec{border-top:1px solid var(--mx2-line);margin-top:6px;padding-top:6px}
+body.mx2 #v-chat#v-chat#v-chat .msx-sec:first-of-type{border-top:0;margin-top:0}
+body.mx2 #v-chat#v-chat#v-chat .msx-sec-t{font-size:11px;font-weight:800;letter-spacing:.07em;color:var(--mx2-ink3)}
+.mx2-stl{font-size:11.5px;color:var(--mx2-ink3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx2-stl.mx2-s-meeting{color:#5E44A8}.mx2-stl.mx2-s-focus{color:#9A3412}.mx2-stl.mx2-s-afk,.mx2-stl.mx2-s-away{color:#8A5A0C}.mx2-stl.mx2-s-break{color:#B45309}.mx2-stl.mx2-s-leave{color:#24467A}
+[data-theme="dark"] .mx2-stl.mx2-s-meeting{color:#C4B5FD}[data-theme="dark"] .mx2-stl.mx2-s-focus{color:#FDBA74}[data-theme="dark"] .mx2-stl.mx2-s-afk,[data-theme="dark"] .mx2-stl.mx2-s-away{color:#FDE047}
+body.mx2 #v-chat#v-chat#v-chat .chat-item.mx2-faded{opacity:.62}
+.mx2-mutei{color:var(--mx2-ink3);display:inline-flex}
+.mx2-rowmore{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:28px;height:28px;border-radius:8px;display:none;align-items:center;justify-content:center;background:var(--mx2-card);color:var(--mx2-ink2);box-shadow:0 1px 3px rgba(0,0,0,.12);cursor:pointer}
+.chat-item:hover .mx2-rowmore,.mx2-rowmore:focus{display:flex}
+.chat-item.mx2-lp{background:var(--mx2-soft)!important;transform:scale(.985)}
+/* select mode */
+.chat-item.mx2-selmode{padding-left:38px!important}
+.chat-item.mx2-selmode::before{content:"";position:absolute;left:10px;top:50%;width:18px;height:18px;margin-top:-9px;border-radius:5px;border:1.8px solid #B9B3A8;background:var(--mx2-card)}
+.chat-item.mx2-picked{background:#F6E3E7!important}
+.chat-item.mx2-picked::before{background:var(--mx2-crimson) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E") center/13px no-repeat;border-color:var(--mx2-crimson)}
+.mx2-selbar{margin:8px 6px 10px;padding:10px 12px;border-radius:14px;background:#141414;color:#fff;font-family:var(--mx2-font)}
+.mx2-selbar-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:14px}
+.mx2-selbar-h button{border:0;background:none;color:var(--mx2-amber);font:inherit;font-weight:800;cursor:pointer;min-height:32px}
+.mx2-selbar-a{display:flex;gap:6px;flex-wrap:wrap}
+.mx2-selbar-a button{display:flex;align-items:center;gap:5px;border:0;border-radius:8px;padding:7px 10px;background:#2A2A28;color:#fff;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.mx2-selbar-a button.danger{background:#5A1422;color:#FFD9E0}.mx2-selbar-a button:disabled{opacity:.45;cursor:default}
+/* my status card + shortcuts */
+.mx2-toprow{display:flex;align-items:center;gap:6px;margin:8px 6px}.mx2-toprow .mx2-mycard{margin:0;flex:1;width:auto;min-width:0}
+.mx2-compose{width:44px;height:44px;flex:none;border:0;border-radius:12px;background:var(--mx2-crimson);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.mx2-compose:hover{background:#8E1B32}
+
+.mx2-mycard{display:flex;align-items:center;gap:10px;width:calc(100% - 12px);margin:8px 6px 8px;padding:8px 10px;border:1px solid var(--mx2-line);border-radius:12px;background:var(--mx2-soft);font:inherit;font-family:var(--mx2-font);text-align:left;color:var(--mx2-ink);cursor:pointer}
+.mx2-mycard:hover{border-color:#D8D0C3}
+.mx2-me-av{position:relative;display:inline-flex;flex:none}.mx2-me-av .avatar{width:30px;height:30px;font-size:11px}
+.mx2-mc-t{flex:1;min-width:0;display:flex;flex-direction:column}.mx2-mc-t b{font-size:13.5px}
+.mx2-mc-t small{font-size:12px;color:var(--mx2-ink2);display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx2-mc-t small i{width:8px;height:8px;border-radius:50%;flex:none}
+.mx2-shorts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 6px 8px}
+.mx2-sc{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 2px;border:0;border-radius:10px;background:var(--mx2-soft);font:inherit;font-family:var(--mx2-font);font-size:11px;font-weight:600;color:var(--mx2-ink2);cursor:pointer;position:relative;min-height:48px}
+.mx2-sc:hover{background:#EFEAE2}.mx2-sc.on{background:#141414;color:#fff}
+.mx2-sc b{position:absolute;top:3px;right:6px;min-width:16px;height:16px;border-radius:8px;background:#DDD7CC;color:#3E3C37;font-size:10px;display:flex;align-items:center;justify-content:center;padding:0 4px}
+.mx2-sc b.hot{background:var(--mx2-crimson);color:#fff}
+[data-theme="dark"] .mx2-sc:hover{background:#302C27}
+.mx2-vh{display:flex;align-items:center;gap:6px;padding:4px 6px 8px;font-size:15px}
+.mx2-ib{width:34px;height:34px;border:0;border-radius:9px;background:none;color:var(--mx2-ink2);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.mx2-ib:hover{background:var(--mx2-soft)}
+.mx2-vlist{display:flex;flex-direction:column;gap:4px;padding:0 4px 10px}
+.mx2-vr{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:9px 10px;border:0;border-radius:10px;background:none;text-align:left;font:inherit;font-family:var(--mx2-font);color:var(--mx2-ink);cursor:pointer}
+div.mx2-vr{flex-direction:row;align-items:center}.mx2-vr-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;border:0;background:none;text-align:left;font:inherit;color:inherit;cursor:pointer;padding:0}
+.mx2-vr:hover{background:var(--mx2-soft)}.mx2-vr.un{background:#FDF4DF}
+.mx2-vr-c{font-size:11.5px;font-weight:700;color:var(--mx2-ink3)}.mx2-vr-t{font-size:13.5px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mx2-vr-m{font-size:11.5px;color:var(--mx2-crimson);font-weight:600;display:flex;align-items:center;gap:4px}.mx2-vempty{padding:24px 12px;text-align:center;color:var(--mx2-ink3);font-size:13.5px}
+/* ---------- the conversation ---------- */
+body.mx2 #v-chat#v-chat#v-chat .chat-pane{background:linear-gradient(170deg,#FFFFFF 0%,#FCF8F1 46%,#F8EEF1 100%)!important}
+[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .chat-pane{background:linear-gradient(170deg,#191816 0%,#1C1A17 50%,#221A1C 100%)!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bg="sand"]{background:#F3EBDD!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bg="mint"]{background-color:#EAF2EC!important;background-image:radial-gradient(#CFE0D4 1.2px,transparent 1.2px)!important;background-size:18px 18px!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bg="sky"]{background:#E6EEF8!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bg="blush"]{background:#F8E8EC!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bg="lilac"]{background:#EEE8F6!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bg="honey"]{background-color:#FBF3DF!important;background-image:linear-gradient(135deg,#F6E7BE 25%,transparent 25%,transparent 50%,#F6E7BE 50%,#F6E7BE 75%,transparent 75%)!important;background-size:22px 22px!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bg="night"]{background:#1C2421!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bg="night"] .who,body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bg="night"] .when{color:#C9D4CD}
+body.mx2 #v-chat#v-chat#v-chat #chatHead{background:rgba(255,255,255,.88);backdrop-filter:blur(6px);border-bottom:1px solid var(--mx2-line)}
+[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat #chatHead{background:rgba(28,26,23,.9)}
+body.mx2 #v-chat#v-chat#v-chat #chatHead h3{font-family:var(--mx2-font);font-weight:800}
+.mx2-hst{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--mx2-ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.mx2-hst i{width:8px;height:8px;border-radius:50%;flex:none}.mx2-hst em{font-weight:500;color:var(--mx2-ink3)}
+.mx2-hst.mx2-s-meeting{color:#5E44A8}.mx2-hst.mx2-s-focus{color:#9A3412}.mx2-hst.mx2-s-afk,.mx2-hst.mx2-s-away{color:#8A5A0C}.mx2-hst.mx2-s-online{color:#1E7B45}
+.mx2-subhide{display:none!important}
+body.mx2 #v-chat#v-chat#v-chat #chatScroll{padding-bottom:30px!important;overflow-anchor:auto;overscroll-behavior:contain;background:transparent!important;background-image:none!important}
+body.mx2 #v-chat#v-chat#v-chat .mwrap{overflow-anchor:auto}
+body.mx2 #v-chat#v-chat#v-chat .msg{position:relative;font-family:var(--mx2-font);border-radius:12px;padding-top:6px;padding-bottom:2px}
+body.mx2 #v-chat#v-chat#v-chat .msg .who{font-size:13.5px;font-weight:700;color:var(--mx2-ink)}
+body.mx2 #v-chat#v-chat#v-chat .msg:not(.mine):not(.sys-msg):not(.call-msg) .bubble,body.mx2 #v-chat#v-chat#v-chat #thrPane .msg:not(.mine) .bubble{background:#fff!important;border:0!important;border-radius:4px 16px 16px 16px!important;box-shadow:0 1px 2px rgba(60,30,20,.07),0 6px 16px -12px rgba(60,30,20,.28)!important;color:#24231F!important;font-size:15px!important;line-height:1.55;padding:9px 14px!important}
+[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .msg:not(.mine):not(.sys-msg):not(.call-msg) .bubble,[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat #thrPane .msg:not(.mine) .bubble{background:#2A2723!important;color:#F2EEE6!important}
+body.mx2 #v-chat#v-chat#v-chat .msg.mine .bubble,body.mx2 #v-chat#v-chat#v-chat #thrPane .msg.mine .bubble{background:linear-gradient(135deg,color-mix(in srgb,var(--mx2-mine) 80%,#fff),var(--mx2-mine))!important;color:var(--mx2-mine-ink)!important;border:0!important;border-radius:16px 4px 16px 16px!important;font-size:15px!important;line-height:1.55;padding:9px 14px!important;box-shadow:0 6px 16px -12px rgba(120,30,50,.35)!important}
+[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .chat-pane[data-mx2bub="rose"] .msg.mine .bubble{background:linear-gradient(135deg,#5A2431,#46202A)!important;color:#FBE7EC!important}
+body.mx2 #v-chat#v-chat#v-chat .msg.mine .bubble a{color:inherit;text-decoration:underline}
+body.mx2 #v-chat#v-chat#v-chat .msg.mine{justify-content:flex-end}
+body.mx2 #v-chat#v-chat#v-chat .msg.mine > div{display:flex;flex-direction:column;align-items:flex-end}
+body.mx2 #v-chat#v-chat#v-chat .msg.mine .who{display:none}
+body.mx2 #v-chat#v-chat#v-chat .msg.mx2-cont{padding-top:0;margin-top:0}
+body.mx2 #v-chat#v-chat#v-chat .mwrap:has(> .msg.mx2-cont){margin-top:-10px}
+body.mx2 #v-chat#v-chat#v-chat .msg.mx2-cont > .avatar,body.mx2 #v-chat#v-chat#v-chat .msg.mx2-cont > [role="button"].avatar,body.mx2 #v-chat#v-chat#v-chat .msg.mx2-cont > span.avatar{visibility:hidden;height:0!important;min-height:0}
+body.mx2 #v-chat#v-chat#v-chat .msg.mx2-cont .who{display:none}
+body.mx2 #v-chat#v-chat#v-chat .msg.mx2-cont:not(.mine) .bubble{border-radius:16px}
+body.mx2 #v-chat#v-chat#v-chat .msg.mx2-saved .bubble{box-shadow:inset 0 0 0 1.5px #F0D48C,0 1px 2px rgba(60,30,20,.07)}
+body.mx2 #v-chat#v-chat#v-chat .msg .when{font-size:11.5px;color:var(--mx2-ink3);min-height:16px}
+@media (hover:hover){ body.mx2 #v-chat#v-chat#v-chat .msg .when > button,body.mx2 #v-chat#v-chat#v-chat #thrPane .msg .when > button{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);padding:0;border:0;opacity:0} }
+@media (hover:none){ body.mx2 #v-chat#v-chat#v-chat .msg .when > .react-add,body.mx2 #v-chat#v-chat#v-chat .msg .when > .msg-act{display:none} body.mx2 #v-chat#v-chat#v-chat .msg .when > .thr-btn{font-size:12px;padding:2px 6px} }
+body.mx2 #v-chat#v-chat#v-chat .mention,body.mx2 #v-chat#v-chat#v-chat #thrPane .mention{background:#FCE8B8;color:#7A5410;border-radius:5px;padding:0 3px;font-weight:700}
+body.mx2 #v-chat#v-chat#v-chat .mention.mx2-grp{background:var(--mx2-amber);color:#17402F;font-weight:800}
+body.mx2 #v-chat#v-chat#v-chat .reacts .react{border-radius:99px;background:#fff;border:1px solid var(--mx2-line);font-size:13px;padding:2px 9px}
+body.mx2 #v-chat#v-chat#v-chat .reacts .react.mine{background:#F8E4E9;border-color:#E5C9CF}
+[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .reacts .react{background:#2A2723}
+body.mx2 #v-chat#v-chat#v-chat .thr-foot{border-radius:9px;background:rgba(255,255,255,.75);border:1px solid var(--mx2-line);padding:3px 10px 3px 5px}
+body.mx2 #v-chat#v-chat#v-chat .thr-foot b{color:var(--mx2-crimson)}
+/* hover toolbar: floats inside the message, never over the message box */
+.mx2-bar{position:absolute;right:10px;top:-16px;z-index:3;display:flex;align-items:center;gap:1px;padding:3px;background:var(--mx2-card);border:1px solid var(--mx2-line);border-radius:11px;box-shadow:0 8px 20px -10px rgba(20,20,20,.35);opacity:0;pointer-events:none;transition:opacity .12s}
+.mx2-bar.below{top:4px}
+.msg:hover > .mx2-bar,.msg:focus-within > .mx2-bar{opacity:1;pointer-events:auto}
+.mx2-bar button{width:30px;height:30px;border:0;border-radius:8px;background:none;color:var(--mx2-ink2);display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;padding:0}
+.mx2-bar button:hover{background:var(--mx2-soft);color:var(--mx2-ink)}.mx2-bar button.mx2-hot{color:var(--mx2-crimson)}.mx2-bar button.on{color:#B07A0A}
+.msg.mine > .mx2-bar{right:auto;left:10px}
+.msg.mx2-lp{background:rgba(0,0,0,.04)}
+/* the note above the message box */
+.mx2-cnote{display:flex;align-items:center;gap:8px;margin:0 14px 6px;padding:6px 10px;border-radius:10px;font-size:12.5px;line-height:1.35;color:var(--mx2-ink2);background:rgba(255,255,255,.75);font-family:var(--mx2-font)}
+.mx2-cnote i{width:8px;height:8px;border-radius:50%;flex:none}
+.mx2-cnote.mx2-s-meeting{color:#5E44A8;background:#F1ECFB}.mx2-cnote.mx2-s-focus{color:#9A3412;background:#FDF0E7}.mx2-cnote.mx2-s-afk,.mx2-cnote.mx2-s-away{color:#8A5A0C;background:#FDF6E3}
+[data-theme="dark"] .mx2-cnote{background:rgba(255,255,255,.06)!important;color:var(--mx2-ink2)!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-input{font-family:var(--mx2-font)}
+body.mx2 #v-chat#v-chat#v-chat .chat-input.msx-input #chatSend,body.mx2 #v-chat#v-chat#v-chat #chatSend{background:linear-gradient(135deg,#A3203A,#C2344F)!important;border:0!important;color:#fff!important}
+body.mx2 #v-chat#v-chat#v-chat .chat-input.msx-input #chatSend:hover{background:linear-gradient(135deg,#8E1B32,#AD2D46)!important}
+body.mx2 #v-chat#v-chat#v-chat .ty-row{pointer-events:none}
+/* mentions list */
+.mention-box .mx2-mh{font-size:10.5px;font-weight:800;letter-spacing:.07em;color:var(--mx2-ink3);padding:8px 10px 4px}
+.mention-box .mx2-mg-i{width:30px;height:30px;border-radius:9px;background:var(--mx2-amber);color:#17402F;display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
+/* members */
+.mx2-membar{display:flex;flex-direction:column;gap:6px;padding:8px 10px;margin:0 0 8px;border-radius:10px;background:var(--mx2-soft);font-size:12.5px;color:var(--mx2-ink2)}
+.mx2-membar div{display:flex;gap:6px;flex-wrap:wrap}.mx2-mck{width:18px;height:18px;accent-color:#A3203A;margin:0 8px 0 0;flex:none;cursor:pointer}
+.mx2-picked{background:#F6E3E7}
+/* ---------- pop-overs, menus, sheets ---------- */
+.mx2-pop{position:fixed;z-index:9600;background:var(--mx2-card);color:var(--mx2-ink);border:1px solid var(--mx2-line);border-radius:14px;box-shadow:0 22px 48px -16px rgba(20,20,20,.42);padding:6px;font-family:var(--mx2-font);min-width:240px;max-width:min(320px,calc(100vw - 16px))}
+.mx2-menu-h{padding:8px 10px 6px;font-size:12px;font-weight:800;color:var(--mx2-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx2-mi{display:flex;align-items:center;gap:11px;width:100%;min-height:40px;padding:8px 10px;border:0;border-radius:9px;background:none;font:inherit;font-size:14px;color:inherit;text-align:left;cursor:pointer}
+.mx2-mi:hover,.mx2-mi:focus-visible{background:var(--mx2-soft);outline:none}.mx2-mi small{color:var(--mx2-ink3);font-size:12px}
+.mx2-mi.danger{color:var(--mx2-crimson)}
+.mx2-sub[hidden]{display:none!important}.mx2-sub{display:flex;flex-wrap:wrap;gap:6px;padding:4px 10px 8px 38px}
+.mx2-sub button{border:1px solid var(--mx2-line);background:var(--mx2-card);color:var(--mx2-ink);border-radius:99px;padding:6px 11px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;min-height:32px}
+.mx2-sub button:hover{background:#141414;color:#fff;border-color:#141414}
+.mx2-pop-sep{height:1px;background:var(--mx2-line);margin:4px 6px}
+.mx2-qr{display:flex;justify-content:space-between;gap:2px;padding:4px 4px 8px;border-bottom:1px solid var(--mx2-line);margin-bottom:4px}
+.mx2-qr button{width:40px;height:40px;border:0;border-radius:50%;background:none;font-size:23px;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center}
+.mx2-qr button:hover{background:var(--mx2-soft)}.mx2-qr .mx2-qr-more{background:var(--mx2-soft);color:var(--mx2-ink2)}
+.mx2-scrim{position:fixed;inset:0;z-index:9590;background:rgba(20,20,20,.28);opacity:0;transition:opacity .16s}.mx2-scrim.in{opacity:1}
+.mx2-pop.mx2-sheet{left:0!important;right:0;top:auto!important;bottom:0;max-width:none;width:100%;box-sizing:border-box;border-radius:22px 22px 0 0;padding:10px 12px calc(14px + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .2s ease-out;max-height:82vh;overflow:auto}
+.mx2-pop.mx2-sheet.in{transform:none}
+.mx2-pop.mx2-sheet::before{content:"";display:block;width:38px;height:5px;border-radius:3px;background:#DDD9CF;margin:0 auto 10px}
+.mx2-pop.mx2-sheet .mx2-mi{min-height:48px;font-size:15.5px}
+.mx2-stpop{width:300px}
+.mx2-stpop.mx2-sheetish{left:8px!important;right:8px;top:auto!important;bottom:calc(84px + env(safe-area-inset-bottom));width:auto;max-width:none}
+.mx2-pop-h{display:flex;align-items:center;gap:10px;padding:8px 8px 10px}.mx2-pop-h b{display:block;font-size:14px}.mx2-pop-h small{display:block;font-size:12px;color:var(--mx2-ink2)}
+.mx2-pop-note{margin:0 6px 6px;padding:7px 10px;border-radius:9px;background:var(--mx2-soft);font-size:12px;color:var(--mx2-ink2)}
+.mx2-pop-t{font-size:11px;font-weight:800;letter-spacing:.07em;color:var(--mx2-ink3);padding:6px 10px 4px;text-transform:uppercase}
+.mx2-st{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:7px 10px;border:0;border-radius:9px;background:none;font:inherit;font-size:14px;color:inherit;text-align:left;cursor:pointer}
+.mx2-st:hover{background:var(--mx2-soft)}.mx2-st.on{background:#EEF6F0;font-weight:700}
+[data-theme="dark"] .mx2-st.on{background:rgba(34,197,94,.14)}
+.mx2-st i{width:10px;height:10px;border-radius:50%;flex:none}.mx2-st span{flex:1}.mx2-st small{display:block;font-size:11.5px;color:var(--mx2-ink3);font-weight:500}
+.mx2-durs[hidden]{display:none!important}.mx2-durs{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:4px 10px 8px 30px;font-size:12px;color:var(--mx2-ink3)}
+.mx2-durs button{border:1px solid var(--mx2-line);background:var(--mx2-card);color:var(--mx2-ink);border-radius:99px;padding:5px 10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.mx2-durs button:hover{background:#141414;color:#fff}
+.mx2-note{display:flex;align-items:center;gap:6px;margin:4px 6px 6px;padding:0 4px 0 10px;height:38px;border-radius:10px;background:var(--mx2-soft)}
+.mx2-note input{flex:1;min-width:0;border:0;background:none;outline:none;font:inherit;font-size:16px;color:inherit}
+@media (min-width:640px){ .mx2-note input{font-size:13.5px} }
+.mx2-note button{border:0;border-radius:8px;background:#141414;color:#fff;font:inherit;font-size:12px;font-weight:700;padding:6px 10px;cursor:pointer}
+/* background & colour window */
+.mx2-lbl{font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--mx2-ink3);margin-bottom:8px;text-transform:uppercase}
+.mx2-bgs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.mx2-bgsw{height:64px;border-radius:12px;border:1px solid var(--mx2-line);display:flex;align-items:flex-end;padding:6px 8px;font:inherit;font-size:11.5px;font-weight:700;color:#3E3C37;cursor:pointer}
+.mx2-bgsw.on{box-shadow:0 0 0 2px #fff,0 0 0 4px #141414}
+.mx2-bg-plain{background:#fff}.mx2-bg-sand{background:#F3EBDD}.mx2-bg-mint{background-color:#EAF2EC;background-image:radial-gradient(#CFE0D4 1.2px,transparent 1.2px);background-size:9px 9px}.mx2-bg-sky{background:#E6EEF8}.mx2-bg-blush{background:#F8E8EC}.mx2-bg-lilac{background:#EEE8F6}
+.mx2-bg-honey{background-color:#FBF3DF;background-image:linear-gradient(135deg,#F6E7BE 25%,transparent 25%,transparent 50%,#F6E7BE 50%,#F6E7BE 75%,transparent 75%);background-size:14px 14px}.mx2-bg-night{background:#1C2421;color:#DDE7E1!important}
+.mx2-bubs{display:flex;flex-wrap:wrap;gap:10px}.mx2-bubsw{width:34px;height:34px;border-radius:50%;border:1px solid rgba(0,0,0,.08);cursor:pointer}.mx2-bubsw.on{box-shadow:0 0 0 2px #fff,0 0 0 4px #141414}
+/* ---------- rail ---------- */
+#xRail .mx2-ai{color:#17402F}#xRail .mx2-ai > svg{background:var(--mx2-amber);border-radius:10px;padding:6px;box-sizing:content-box;color:#17402F}
+#xRail .mx2-ai span{color:var(--mx2-amber)!important;font-weight:700}
+#xRail .mx2-railst{font-size:10px!important;font-weight:700;max-width:58px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#xRail .mx2-railme.mx2-s-meeting .mx2-railst{color:#C4B5FD}#xRail .mx2-railme.mx2-s-focus .mx2-railst{color:#FDBA74}#xRail .mx2-railme.mx2-s-afk .mx2-railst,#xRail .mx2-railme.mx2-s-away .mx2-railst{color:#FDE047}#xRail .mx2-railme.mx2-s-online .mx2-railst{color:#86EFAC}
+.pres-dot.mx2-meeting{background:#7C5CC4}.pres-dot.mx2-focus{background:#C2410C}.pres-dot.mx2-afk{background:#EAB308}.pres-dot.mx2-leave{background:#2D63C8}
+.pres-chip.mx2-meeting{color:#5E44A8;border-color:#DDD3F5;background:#F5F1FD}.pres-chip.mx2-meeting i{background:#7C5CC4}
+.pres-chip.mx2-focus{color:#9A3412;border-color:#FED7AA;background:#FFF7ED}.pres-chip.mx2-focus i{background:#C2410C}
+.pres-chip.mx2-afk{color:#A16207;border-color:#FEF08A;background:#FEFCE8}.pres-chip.mx2-afk i{background:#EAB308}
+.pres-chip.mx2-leave{color:#24467A;border-color:#C7D7F3;background:#EEF3FC}.pres-chip.mx2-leave i{background:#2D63C8}
+body:has(#drawer.open) #rmLaunch{display:none!important}
+/* the floating AI button is replaced by the rail button on laptops and tablets; on phones it never covers a conversation */
+body.x-shell .flt-launch{display:none!important}
+body.view-chat .flt-launch,body.chat-in-pane .flt-launch{display:none!important}
+#fltList.mx2-fromrail{position:fixed!important;z-index:9500;left:var(--mx2-ail,80px)!important;right:auto!important;bottom:auto!important;top:var(--mx2-ait,80px)!important;max-height:min(70vh,560px)!important}
+/* ---------- notifications ---------- */
+.mx2-nc{font-family:var(--mx2-font);display:flex;flex-direction:column;min-height:100%}
+.mx2-nlink{border:0;background:none;color:var(--mx2-crimson);font:inherit;font-size:13px;font-weight:700;cursor:pointer;padding:6px 8px;border-radius:8px}
+.mx2-nlink:hover{background:var(--mx2-soft)}
+.mx2-ntabs{display:flex;gap:0;margin:2px 14px 6px;padding:4px;border-radius:12px;background:var(--mx2-soft)}
+.mx2-ntabs button{flex:1;min-height:34px;border:0;border-radius:9px;background:none;font:inherit;font-size:13px;font-weight:700;color:var(--mx2-ink2);cursor:pointer;white-space:nowrap}
+.mx2-ntabs button.on{background:var(--mx2-card);color:var(--mx2-ink);box-shadow:0 1px 2px rgba(20,20,20,.12)}.mx2-ntabs button b{color:var(--mx2-crimson)}
+.mx2-nb-body{flex:1;padding:0 12px 8px}
+.mx2-nsec{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;letter-spacing:.07em;color:var(--mx2-ink2);padding:14px 4px 8px;text-transform:uppercase}
+.mx2-nsec b{color:var(--mx2-crimson)}.mx2-nsec-e{color:var(--mx2-ink3)}
+.mx2-ni{display:flex;gap:11px;align-items:flex-start;padding:11px 12px;margin-bottom:6px;border-radius:14px;background:var(--mx2-card);border:1px solid var(--mx2-line);cursor:pointer;position:relative}
+.mx2-ni:hover{border-color:#D8D0C3}
+.mx2-ni.mx2-lv-urgent.un{border-color:#F0C9D1;background:linear-gradient(135deg,var(--mx2-card) 40%,#FCEEF1 100%)}
+.mx2-ni.mx2-lv-needs.un{border-color:#EEE3C8;background:linear-gradient(135deg,var(--mx2-card) 40%,#FDF6E6 100%)}
+[data-theme="dark"] .mx2-ni.mx2-lv-urgent.un{background:rgba(163,32,58,.16)}[data-theme="dark"] .mx2-ni.mx2-lv-needs.un{background:rgba(242,180,64,.10)}
+.mx2-ni.mx2-lv-update,.mx2-ni.mx2-lv-quiet{border-color:transparent;background:none;padding:8px 10px}
+.mx2-ni.mx2-lv-update:hover,.mx2-ni.mx2-lv-quiet:hover{background:var(--mx2-soft)}
+.mx2-ni-ic{width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none;background:var(--mx2-soft);color:var(--mx2-ink2);font-weight:800}
+.mx2-lv-urgent .mx2-ni-ic{background:var(--mx2-crimson);color:#fff}.mx2-lv-needs .mx2-ni-ic{background:#FDF4DF;color:#8A5A0C}.mx2-lv-update .mx2-ni-ic{background:#E8EFFB;color:#2D5BC0}.mx2-lv-quiet .mx2-ni-ic{background:#EEEBE4;color:#77746C}
+.mx2-ni-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.mx2-ni-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mx2-ni-when{font-size:11.5px;color:var(--mx2-ink3);white-space:nowrap}
+.mx2-ni-t{font-size:13.5px;line-height:1.45;color:var(--mx2-ink)}.mx2-ni-m{font-size:12px;color:var(--mx2-ink3)}
+.mx2-ni-a{display:flex;gap:6px;margin-top:4px}
+.mx2-nb{border:0;border-radius:8px;background:#141414;color:#fff;font:inherit;font-size:12.5px;font-weight:700;padding:6px 12px;cursor:pointer;min-height:30px}
+.mx2-lv-urgent .mx2-nb{background:var(--mx2-crimson)}
+.mx2-ni-dot{position:absolute;right:10px;bottom:12px;width:8px;height:8px;border-radius:50%;background:var(--mx2-crimson)}
+.mx2-lv-update .mx2-ni-dot{background:#3B6FD4}
+.mx2-tag{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;border-radius:99px;padding:2px 8px;white-space:nowrap}
+.mx2-tag.mx2-lv-urgent{background:#F8E4E9;color:#A3203A}.mx2-tag.mx2-lv-needs{background:#FDF4DF;color:#8A5A0C}.mx2-tag.mx2-lv-update{background:#E8EFFB;color:#24467A}.mx2-tag.mx2-lv-quiet{background:#EEEBE4;color:#5C5A55}
+.mx2-quiet{display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;padding:10px 6px;border:0;border-top:1px solid var(--mx2-line);background:none;font:inherit;font-size:13.5px;color:var(--mx2-ink2);text-align:left;cursor:pointer}
+.mx2-quiet span:nth-child(2){flex:1}.mx2-quiet small{display:block;font-size:11.5px;color:var(--mx2-ink3)}.mx2-quiet b{color:var(--mx2-crimson)}
+.mx2-quiet-i{width:30px;height:30px;border-radius:9px;background:#EEEBE4;display:flex;align-items:center;justify-content:center;color:#77746C}
+.mx2-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;padding:10px 12px 14px;border-top:1px solid var(--mx2-line);font-size:11.5px;font-weight:600;color:var(--mx2-ink2)}
+.mx2-legend span{display:flex;align-items:center;gap:5px}.mx2-legend i{width:8px;height:8px;border-radius:50%}
+/* pop-ups: a coloured edge and tag by level */
+.msg-toast.mx2-t{font-family:var(--mx2-font);border-radius:16px}
+.msg-toast.mx2-t-urgent{box-shadow:0 0 0 1.5px #F0C9D1,0 18px 40px -18px rgba(163,32,58,.5)}
+.msg-toast.mx2-t-needs{box-shadow:0 0 0 1.5px #EEE3C8,0 18px 40px -18px rgba(20,20,20,.4)}
+.msg-toast.mx2-t-urgent .mt-kind{background:#F8E4E9!important;color:#A3203A!important;font-weight:800}
+.msg-toast.mx2-t-needs .mt-kind{background:#FDF4DF!important;color:#8A5A0C!important;font-weight:800}
+.msg-toast.mx2-t-urgent .mt-bar{background:#A3203A!important}.msg-toast.mx2-t-needs .mt-bar{background:#F2B440!important}
+/* phones */
+@media (max-width:767px){
+  body.mx2 #v-chat#v-chat#v-chat .card:has(> .chat-wrap){border-radius:0;border:0}
+  .mx2-shorts{gap:4px}.mx2-sc{min-height:52px;font-size:11.5px}
+  .mx2-bar{display:none!important}
+  .chat-item.mx2-selmode{padding-left:40px!important}
+  .mx2-bgs{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .mx2-cnote{margin:0 10px 6px}
+}
+`; document.head.appendChild(st); })();
+
+
+/* ---------- What's New ---------- */
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
+  {build:'2026-12-10 · 1', headline:'A new Messages, your status, and calmer notifications', summary:'Messages has a cleaner look with bubbles, grouping and a hover toolbar; long-press or right-click a conversation to pin, mute or delete it; set your status (in a meeting, focusing, away); and notifications show their importance by colour without blocking the screen.',
+   actions:['Click your avatar on the left rail to set your status.', 'Right-click (or long-press on a phone) a conversation for its options.', 'Type @everyone in a group to notify everyone.']},
+  {build:'2026-12-10 · 1', id:'msgx', type:'feature', title:'Messages, redesigned', modules:['t94_msgx.js'],
+   text:'Softer bubbles (yours on the right), messages from the same person grouped together, a gentle background, and a small toolbar when you point at a message: quick reactions, reply in thread, forward, save. Long-press a message on a phone for the same. Your status, Threads, Mentions, Saved and Drafts are at the top of the list. Right-click or long-press a conversation to pin it, mute it for a while, mark it unread, change its background, select several, or delete it for you. In a group, @everyone, @here, @VAs and @PMs notify a whole group.',
+   portals:['All portals'], depts:['All departments'], audience:{groups:['all']},
+   steps:['Open Messages and point at a message to see its toolbar.', 'Right-click a conversation (long-press on a phone) for its options.']},
+  {build:'2026-12-10 · 1', id:'status', type:'feature', title:'Your status: in a meeting, focusing, away', modules:['t94_msgx.js'],
+   text:'Click your avatar on the left rail (or the card at the top of Messages) to set Online, Away from keyboard, In a meeting, Focusing or On a break, for how long, and an optional note. Everyone sees it on your picture, in their list and in your chat — with a line above the message box like “in a meeting until 3:00 PM”. Off shift and On leave are set for you from the time log and approved leave. While you are Focusing, only urgent pop-ups show.',
+   portals:['All portals'], depts:['All departments'], audience:{groups:['all']},
+   steps:['Click your avatar at the bottom of the left rail.', 'Pick a status and how long.']},
+  {build:'2026-12-10 · 1', id:'notif-levels', type:'improvement', title:'Notifications by importance — nothing blocks you', modules:['t94_msgx.js'],
+   text:'The bell has three tabs (All, Needs you, Mentions). Each item has a coloured tag: red Urgent, amber Needs you, blue Update, grey Quiet — clock-ins and reactions fold into one quiet line. Announcements that need acknowledging wait at the top with a “Read & acknowledge” button instead of covering the screen. AI assistants moved to the left rail so nothing floats over your conversations.',
+   portals:['All portals'], depts:['All departments'], audience:{groups:['all']},
+   steps:['Open the bell and try the Needs you tab.']}
+]);
 /* <<< OCT24 MODULES <<< */
 </script>
 </body>

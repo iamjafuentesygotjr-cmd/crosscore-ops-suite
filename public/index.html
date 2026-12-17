@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-11 · 3';
+const BUILD_ID = '2026-12-17 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -56686,7 +56686,7 @@ function mx2Ring(size, s, inner){ const sw = size >= 50 ? 4 : 3; const rr = size
   return `<span class="mx2-ring mx2-ring-${s ? s.state : 'none'}" style="width:${size}px;height:${size}px" aria-hidden="true"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle class="mx2-ring-tr" cx="${size/2}" cy="${size/2}" r="${rr}" fill="none" stroke-width="${sw}"/><circle class="mx2-ring-pg" cx="${size/2}" cy="${size/2}" r="${rr}" fill="none" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C*(1-p)).toFixed(2)}" transform="rotate(-90 ${size/2} ${size/2})"/></svg><span class="mx2-ring-in">${inner}</span></span>`; }
 /* the shift card: status menu (laptop), drawer (phone) */
 function mx2ShiftCard(){ const s = mx2Shift(); if(!s) return '';
-  const sub = s.state==='on' ? `since ${esc(s.since)} · ${Math.round(s.pct*100)}% of ${mx2HM(s.req).replace(' 00m','h').replace('h h','h')}` : s.state==='break' ? `break · ${s.bm} min so far` : s.r?.out ? `timed out at ${esc(s.out)}` : 'Time in whenever you start working';
+  const sub = s.state==='on' ? `since ${esc(s.since)} · ${Math.round(s.pct*100)}% of ${mx2HM(s.req).replace(' 00m','')}` : s.state==='break' ? `break · ${s.bm} min so far` : s.r?.out ? `timed out at ${esc(s.out)}` : 'Time in whenever you start working';
   const btns = s.state==='on' ? `<button type="button" class="mx2-sc-b" data-mx2att="break" onclick="mx2Att('break')">☕ Start break</button><button type="button" class="mx2-sc-b mx2-sc-main" data-mx2att="out" onclick="mx2Att('out', this)">Time out</button>`
     : s.state==='break' ? `<button type="button" class="mx2-sc-b mx2-sc-main" data-mx2att="endbreak" onclick="mx2Att('endbreak')">▶ End break</button><button type="button" class="mx2-sc-b" data-mx2att="out" onclick="mx2Att('out', this)">Time out</button>`
     : `<button type="button" class="mx2-sc-b mx2-sc-main" data-mx2att="in" onclick="mx2Att('in')">▶ Time in</button><button type="button" class="mx2-sc-b" onclick="mx2CloseAll();(typeof mbOn==='function'&&mbOn()&&typeof mbOpenWs==='function')?mbOpenWs('myday','attendance'):go('attendance')">Time log</button>`;
@@ -56792,7 +56792,7 @@ function mx2DrawerDraw(){ const d = el('mx2Drawer'); if(!d) return; const cur = 
         <button type="button" class="mx2-d-row mx2-d-out" onclick="mx2Drawer(false);signOut()"><span class="mx2-d-ic">⎋</span><span>Sign out</span></button>
       </div></div>`;
   const b = d.querySelector('.mx2-d-body'); if(b) b.scrollTop = sc;
-  if(keepNote!=null){ const i = el('mx2DNote'); if(i){ i.focus(); try{ i.setSelectionRange(i.value.length, i.value.length); }catch(e){} } } }
+  if(keepNote!=null){ const i = el('mx2DNote'); if(i) i.focus(); } }   /* the typing keeper puts the cursor back where it was */
 function mx2CloseAll(){ el('mx2StPop')?.remove(); mx2Drawer(false); }
 document.addEventListener('keydown', e=>{ if(e.key==='Escape' && el('mx2Drawer')) mx2Drawer(false); });
 /* a slim shift line at the top of the phone Work list (it scrolls with the list — nothing is pinned over the page) */
@@ -57023,6 +57023,77 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
   {build:'2026-12-11 · 3', id:'msgx-airow', type:'fix', title:'AI Assistants row no longer floats over the list', modules:['t94_msgx.js'],
    text:'On laptops the “AI Assistants” row stuck to the bottom of the Messages list and floated over other conversations while you scrolled, squeezed into a narrow box. It is now an ordinary full-width row at the end of the list.',
    portals:['All portals'], depts:['All departments'], audience:{groups:['all']}, steps:['Nothing to do.']}
+]);
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
+  {build:'2026-12-11 · 4', id:'msgx-8h', type:'fix', title:'Shift card shows “of 8h” correctly', modules:['t94_msgx.js'],
+   text:'The shift card in your status menu read “40% of 8hh”. It now reads “40% of 8h”.',
+   portals:['All portals'], depts:['All departments'], audience:{groups:['all']}, steps:['Nothing to do.']}
+]);
+
+/* ================= v1.0.78 · TYPING KEEPER =================
+   A box you are typing in is never wiped, blurred or sent back to the start by a screen update.
+   Any part of the portal can redraw while you type (live messages, AI assistants posting, presence, the shift clock).
+   When the box you are in is replaced by a redraw, the new box gets your exact text, cursor position and focus back
+   before your next key press lands. Works for every text box: Messages, threads, chat heads, the client portal,
+   AI windows, the status note, forms. */
+const MX2K = {el:null, sig:'', v:'', s:0, e:0, d:'none', st:0, at:0, lost:null, busy:false, soft:null, dsv:0};
+function mx2KBox(n){ if(!n || n.nodeType!==1 || n.isContentEditable) return false;
+  if(n.tagName==='TEXTAREA') return !n.readOnly && !n.disabled;
+  if(n.tagName==='INPUT') return /^(text|search|email|url|tel|number)?$/i.test(n.getAttribute('type')||'') && !n.readOnly && !n.disabled;
+  return false; }
+function mx2KSig(n){ try{ const P = [n.tagName, n.id||'', n.getAttribute('name')||'', n.getAttribute('placeholder')||'', n.getAttribute('aria-label')||''];
+    for(const a of [...n.attributes]) if(/^data-/.test(a.name) && !/^data-(mx|mxd|sig|stick|gen)/.test(a.name)) P.push(a.name+'='+a.value);
+    const h = n.parentElement && n.parentElement.closest('[data-chat],[data-id],[data-thread]'); if(h) P.push('@'+(h.dataset.chat||h.dataset.id||h.dataset.thread||''));
+    return P.join('|'); }catch(e){ return ''; } }
+function mx2KSnap(n){ if(!n || n!==MX2K.el) return; try{ MX2K.v = n.value; MX2K.s = n.selectionStart||0; MX2K.e = n.selectionEnd||0; MX2K.d = n.selectionDirection||'none'; MX2K.st = n.scrollTop||0; }catch(e){} }
+document.addEventListener('focusin', e=>{ const t = e.target;
+  /* the screen put a fresh copy of your box back and focused it itself: still bring back your text and cursor */
+  if(!MX2K.busy && MX2K.el && !MX2K.el.isConnected && mx2KBox(t) && mx2KSig(t)===MX2K.sig){ const o = {v:MX2K.v, s:MX2K.s, e:MX2K.e, d:MX2K.d, st:MX2K.st}; mx2KPut(t, o); return; }
+  if(mx2KBox(t)){ MX2K.el = t; MX2K.sig = mx2KSig(t); MX2K.lost = null; mx2KSnap(t); } else if(t && t!==document.body) MX2K.el = null; }, true);
+/* a real blur (you clicked or tabbed somewhere else) ends the watch; a box removed by a redraw keeps it */
+/* browsers also send a blur while a box is being removed, so decide a moment later: still on the page = you left it */
+document.addEventListener('focusout', e=>{ const t = e.target; if(t!==MX2K.el || MX2K.busy) return; mx2KSnap(t);
+  setTimeout(()=>{ if(MX2K.el===t && t.isConnected && document.activeElement!==t){ MX2K.el = null; MX2K.lost = null; } }, 0); }, true);
+['input','keyup','mouseup','select','compositionend'].forEach(k=>document.addEventListener(k, e=>{ if(e.target===MX2K.el){ mx2KSnap(e.target); if(k==='input') MX2K.at = Date.now(); } }, true));
+document.addEventListener('selectionchange', ()=>{ if(MX2K.el && document.activeElement===MX2K.el) mx2KSnap(MX2K.el); });
+function mx2KFind(sig, tag){ const L = [...document.getElementsByTagName(tag)].filter(n=>mx2KBox(n) && mx2KSig(n)===sig); return L.length===1 ? L[0] : null; }
+/* right after you send or press a button (Enter, Send, a menu item), the app decides what the box holds: only focus and cursor come back */
+document.addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey && e.target===MX2K.el) MX2K.act = Date.now(); }, true);
+document.addEventListener('pointerdown', e=>{ const b = e.target?.closest?.('button,a,[role="button"],[role="menuitem"],[onclick]'); if(b && !mx2KBox(b)) MX2K.act = Date.now(); }, true);
+function mx2KPut(nw, o){ MX2K.busy = true;
+  try{ const acted = Date.now() - (MX2K.act||0) < 1500; const changed = !acted && nw.value !== o.v; if(changed) nw.value = o.v;
+    if(acted && nw.value !== o.v){ o = {...o, s:nw.value.length, e:nw.value.length, st:0}; }
+    if(document.activeElement!==nw) nw.focus({preventScroll:true});
+    const n = nw.value.length; try{ nw.setSelectionRange(Math.min(o.s,n), Math.min(o.e,n), o.d||'none'); }catch(e){}
+    if(changed){ nw.dispatchEvent(new Event('input', {bubbles:true})); }
+    else { try{ if(typeof composerGrow==='function' && (nw.id==='chatMsg' || nw.id==='thrMsg')) composerGrow(nw); }catch(e){} }
+    if(o.st) nw.scrollTop = o.st;
+  }catch(e){ mx2Log('typing keeper', e); }
+  MX2K.busy = false; MX2K.el = nw; MX2K.sig = mx2KSig(nw); MX2K.lost = null; mx2KSnap(nw); }
+function mx2KCheck(){
+  if(MX2K.el && !MX2K.el.isConnected){ const a = document.activeElement;
+    /* focus went somewhere on purpose: leave it */
+    if(a && a!==document.body && a!==document.documentElement && !(mx2KBox(a) && mx2KSig(a)===MX2K.sig)){ MX2K.el = null; return; }
+    MX2K.lost = {sig:MX2K.sig, tag:MX2K.el.tagName, v:MX2K.v, s:MX2K.s, e:MX2K.e, d:MX2K.d, st:MX2K.st, at:Date.now()}; MX2K.el = null; }
+  const o = MX2K.lost; if(!o) return;
+  if(Date.now() - o.at > 2500){ MX2K.lost = null; return; }
+  const a = document.activeElement; if(a && a!==document.body && a!==document.documentElement && !(mx2KBox(a) && mx2KSig(a)===o.sig)){ MX2K.lost = null; return; }
+  const nw = mx2KFind(o.sig, o.tag); if(nw) mx2KPut(nw, o); }
+try{ new MutationObserver(()=>{ if(MX2K.el || MX2K.lost) mx2KCheck(); }).observe(document.documentElement, {childList:true, subtree:true}); }catch(e){}
+
+/* Messages: while you type, the draft is saved at least once a second (not only when you pause) */
+document.addEventListener('input', e=>{ const t = e.target; if(t?.id!=='chatMsg' || MX2K.busy) return; const id = el('chatScroll')?.dataset.chat; if(!id || typeof mxDraftSet!=='function') return;
+  if(Date.now() - MX2K.dsv > 1000){ MX2K.dsv = Date.now(); mxDraftSet(id, t.value); } }, true);
+/* Messages: the 2-minute history check updates the open conversation in place instead of rebuilding the whole pane */
+if(typeof fetchChat==='function'){ const _fc = fetchChat; fetchChat = function(id){ return Promise.resolve(_fc.apply(this, arguments)).then(r=>{ MX2K.soft = id; setTimeout(()=>{ if(MX2K.soft===id) MX2K.soft = null; }, 0); return r; }); }; }
+{ const _rc = RENDER.chat; RENDER.chat = function(force){
+    if(force===true && MX2K.soft && MX2K.soft===CHAT_OPEN){ MX2K.soft = null; const sc = el('chatScroll'); if(sc && sc.dataset.chat===CHAT_OPEN && el('v-chat')?.contains(sc)) return _rc.call(this); }
+    return _rc.apply(this, arguments); }; }
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
+  {build:'2026-12-17 · 1', id:'typing-keeper', type:'fix', title:'Typing is never cut off by a screen update', modules:['t94_msgx.js'],
+   text:'While you typed, a screen update (often when AI assistants were posting) could empty the message box, move the cursor or take you out of the box, so the rest of what you typed went nowhere. Your text, cursor and place now stay exactly as they were in every typing box — Messages, threads, chat heads, the client portal, AI windows and the status note.',
+   portals:['All portals'], depts:['All departments'], audience:{groups:['all']}, steps:['Nothing to do — just type.']}
 ]);
 /* <<< OCT24 MODULES <<< */
 </script>

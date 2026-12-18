@@ -57218,6 +57218,19 @@ if(typeof signOut==='function'){ const _so = signOut; signOut = async function()
           if(res.some(x=>x?.error) && !confirm('Your last Time In / Time Out has NOT reached the server yet (no connection).\n\nStay signed in so it can be sent? (OK = sign out anyway — it stays saved on this device and is sent the next time you open the portal here)')) return; } } }catch(e){ console.warn('sign out check', e); }
     return _so.apply(this, arguments); }; }
 
+/* closing a day (HR / Finance browser) uses the server's latest time logs first — a stale copy closed days as
+   "Incomplete Hours" / "Missing time-out" although the person had timed out on another device */
+const FXF = {at:0, busy:false};
+async function fxAttRefreshAll(){ if(!fxLive() || FXF.busy) return false; FXF.busy = true;
+  try{ const since = new Date(Date.now() - 4*864e5).toISOString();
+    const {data, error} = await BACKEND.sb.from('cc_records').select('collection,id,data,updated_at').eq('collection', 'attendance').gte('updated_at', since).limit(5000);
+    if(error) return false; const rows = (data||[]).filter(x=>!SYNC.pending.has(SYNC.key('attendance', x.id)));
+    if(rows.length) SYNC.applyRemote(rows.map(x=>({collection:'attendance', id:x.id, data:x.data, updated_at:x.updated_at})), []);
+    FXF.at = Date.now(); return true; }catch(e){ return false; } finally{ FXF.busy = false; } }
+if(typeof attFinalize==='function'){ const _f = attFinalize; attFinalize = function(force){
+    if(fxLive() && Date.now() - FXF.at > 60000){ const self = this; fxAttRefreshAll().then(ok=>{ if(ok){ try{ _f.call(self, true); }catch(e){ console.warn('finalize', e); } } }); return 0; }
+    return _f.apply(this, arguments); }; }
+
 /* ---------- 2. an assistant run that never finished is reported (the server does it every 5 min; any open portal helps) ---------- */
 setInterval(()=>{ if(!fxLive() || document.visibilityState!=='visible' || Date.now() - FX.reapAt < 170e3) return; FX.reapAt = Date.now();
   BACKEND.sb.rpc('cc_agent_reap', {p_mins:4}).then(()=>{}, ()=>{}); }, 60e3);

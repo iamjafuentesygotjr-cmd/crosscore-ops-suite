@@ -57272,6 +57272,105 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
    steps:['Nothing to do']}
 ]);
 
+/* ===== t96_mom.js — build 2026-12-18 · 1: 📝 Meeting Minutes (MOM) — the minutes the assistants write after every meeting =====
+   • Every Google Meet booked through an assistant or on a connected manager's Google Calendar gets a notes bot (“Mara · Cross Core
+     notes”). After the call the organizer's assistant writes ONE official set of minutes: summary, decisions, concerns, action items
+     (owner + deadline only when agreed), next steps — saved here, added to the MOM Google Sheet, posted in the GC where the people are
+     (or to each person), each person's own action items sent privately, then reminders and follow-ups until they are done.
+   • Calendar → 📝 Meeting Minutes: every set of minutes you may see. In a meeting's window: “📝 Minutes” (or “Add minutes” after
+     the call). No bot (or it wasn't let in)? “＋ Minutes from a transcript”: paste or upload the transcript / notes.
+   • The person an item belongs to, the organizer or a manager can mark items done; anyone in the meeting can send a correction.
+   • Management meetings (COO / CEO with managers only) are confidential: only the people in them, the COO and the CEO. */
+let MOMS = [];
+COLL.moms = {get:()=>MOMS, set:v=>MOMS=v};
+const momMine = () => (MOMS||[]).filter(m=>m && !m.deleted).sort((a,b)=>String(b.start||'').localeCompare(String(a.start||'')));
+const momWhen = iso => { try{ return new Date(iso).toLocaleString('en-US', {timeZone:'Asia/Manila', weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}); }catch(e){ return iso||''; } };
+const momOpenN = m => (m.actions||[]).filter(a=>a.status!=='done').length;
+const momCanAct = (m, a) => !!m && (PERSON===a?.owner || PERSON===m.organizer || ['ceo','coo','manager','hr'].includes(PEOPLE[PERSON]?.role) || (typeof isHead==='function' && isHead(PERSON)));
+function momList(){
+  const L = momMine();
+  openModal('📝 Meeting Minutes', `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
+      <button class="btn primary sm" onclick="momUpload()">＋ Minutes from a transcript</button>
+      <span class="hint">The assistants write these after every meeting with a Google Meet link (notes bot), or from a transcript you give them.</span></div>
+    ${L.length ? `<div style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto">${L.slice(0, 80).map(m=>`<button class="list-row" style="text-align:left;cursor:pointer;width:100%" onclick="momView('${esc(m.id)}')">
+        <div style="flex:1"><b>${esc(m.title||'Meeting')}</b>${m.confidential?' <span class="badge b-draft">🔒 Confidential</span>':''}<div class="hint">${esc(momWhen(m.start))} · ${esc(m.organizerName||'')} · by ${esc(m.agentName||'')}</div>
+          <div style="font-size:12.5px;margin-top:3px">${esc(String(m.overview||'').slice(0, 160))}</div></div>
+        <span class="badge ${momOpenN(m)?'b-pending':'b-approved'}">${momOpenN(m) ? momOpenN(m) + ' open item' + (momOpenN(m)>1?'s':'') : (m.actions||[]).length ? 'All done' : 'No items'}</span></button>`).join('')}</div>`
+      : '<p class="hint">No minutes yet. After your next Google Meet (booked through your assistant or on your connected Google Calendar) they appear here automatically.</p>'}`, true); }
+function momView(id){
+  const m = (MOMS||[]).find(x=>x.id===id); if(!m) return toast('Those minutes are not available to you (or not loaded yet)');
+  const sec = (t, L) => (L||[]).length ? `<div style="margin-top:12px"><div class="hint" style="font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:11px">${t}</div><ul style="margin:4px 0 0 18px;padding:0">${L.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+  const acts = (m.actions||[]).map((a, i)=>`<div class="list-row" style="align-items:flex-start;gap:10px">
+      <span class="badge ${a.status==='done'?'b-approved':a.status==='blocked'?'b-missed':'b-pending'}" style="min-width:74px;text-align:center">${esc(a.status||'open')}</span>
+      <div style="flex:1"><b>${esc(a.task)}</b>${a.approval?' <span class="badge b-draft">needs approval</span>':''}<div class="hint">${esc(a.ownerName||'No owner agreed')} · ${a.due?'due '+esc(a.due):'no deadline agreed'}</div></div>
+      ${momCanAct(m, a) && a.status!=='done' ? `<button class="btn sm" onclick="momSet('${esc(m.id)}','${a.n||i+1}','done')">✓ Done</button>` : ''}</div>`).join('');
+  openModal('📝 ' + (m.title||'Minutes'), `<div class="hint">${esc(momWhen(m.start))} (Manila) · organized by ${esc(m.organizerName||'')} · minutes by ${esc(m.agentName||'')}${m.confidential?' · 🔒 Confidential':''}</div>
+    <div class="hint" style="margin-top:4px">👥 ${esc((m.peopleNames||[]).join(', '))}${m.client?` · ${esc(m.client)}`:''}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${m.meet?`<a class="btn sm" href="${esc(m.meet)}" target="_blank" rel="noopener">🎥 Meet link</a>`:''}${m.sheet?`<a class="btn sm" href="${esc(m.sheet)}" target="_blank" rel="noopener">📊 MOM Google Sheet</a>`:''}</div>
+    <p style="margin-top:12px">${esc(m.overview||'')}</p>
+    ${sec('Decisions', m.decisions)}${sec('Topics', m.topics)}${sec('Updates', m.updates)}${sec('Concerns', m.concerns)}${sec('Questions', m.questions)}${sec('Suggestions (not decided)', m.suggestions)}
+    <div style="margin-top:12px"><div class="hint" style="font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:11px">Action items</div>${acts || '<p class="hint">No action items were agreed.</p>'}</div>
+    ${sec('Next steps', m.next_steps)}${m.next_meeting?`<p class="hint">Next meeting: ${esc(m.next_meeting)}</p>`:''}
+    ${(m.corrections||[]).length ? sec('Corrections', m.corrections.map(c=>`${c.byName||c.by}: ${c.text}`)) : ''}
+    <div style="margin-top:14px;display:flex;gap:8px"><input id="momFix" placeholder="Something wrong in these minutes? Write the correction…" style="flex:1"><button class="btn sm" onclick="momFix('${esc(m.id)}')">Send correction</button></div>
+    <div class="hint" style="margin-top:8px">Sent: ${(m.sent||[]).filter(s=>s.ok).length} message${(m.sent||[]).filter(s=>s.ok).length===1?'':'s'}${m.sentAt?' · '+esc(momWhen(m.sentAt)):''}${m.sheetError?` · Sheet: ${esc(m.sheetError)}`:''}</div>`, true); }
+async function momSet(id, item, status){
+  if(BACKEND.mode!=='live'){ const m = MOMS.find(x=>x.id===id); const a = (m?.actions||[]).find(x=>String(x.n)===String(item)); if(a){ a.status = status; recordChange(); } return momView(id); }
+  const {error} = await BACKEND.sb.rpc('cc_mom_update', {p_mom:id, p_item:String(item), p:{status}}); if(error) return toast(error.message);
+  toast('✓ Marked ' + status); setTimeout(()=>{ try{ syncCatchUp('mom'); }catch(e){} setTimeout(()=>momView(id), 700); }, 300); }
+async function momFix(id){
+  const t = String(el('momFix')?.value||'').trim(); if(t.length < 4) return toast('Write what should be corrected');
+  if(BACKEND.mode!=='live') return toast('Corrections work on the live portal');
+  const {error} = await BACKEND.sb.rpc('cc_mom_update', {p_mom:id, p_item:'', p:{correct:t}}); if(error) return toast(error.message);
+  toast('Correction sent — the organizer was told'); closeModal(); }
+/* no bot / it wasn't let in: paste or upload the transcript or notes */
+function momUpload(meetingId){
+  const M = (typeof MEETINGS!=='undefined' ? MEETINGS : []).filter(m=>m && (m.organizer===PERSON || (m.participants||[]).includes(PERSON)) && Date.parse(m.start) < Date.now() + 3600e3)
+    .sort((a,b)=>String(b.start).localeCompare(String(a.start))).slice(0, 30);
+  openModal('＋ Minutes from a transcript', `<p class="hint">Paste the transcript or your notes (Google Meet transcript, Zoom / Teams export, a recording's text, handwritten notes typed up) or upload the file. Your assistant writes the minutes, adds them to the MOM Google Sheet, sends them and follows up the action items.</p>
+    <label class="hint">Meeting</label><select id="momMt" style="width:100%;margin:4px 0 10px"><option value="">— not in the calendar —</option>${M.map(m=>`<option value="${esc(m.id)}" ${m.id===meetingId?'selected':''}>${esc(m.title)} · ${esc(momWhen(m.start))}</option>`).join('')}</select>
+    <input id="momTitle" placeholder="Title (if not in the calendar)" style="width:100%;margin-bottom:8px">
+    <textarea id="momText" rows="9" placeholder="Paste the transcript or notes here…" style="width:100%"></textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="file" id="momFile" accept=".txt,.vtt,.srt,.docx,.pdf,.md,text/*"><span class="hint">or upload (txt, vtt, docx, pdf)</span></div>
+    <div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="btn primary" id="momGo" onclick="momSend()">Write the minutes</button></div>`, true); }
+async function momSend(){
+  const mt = el('momMt')?.value || '', title = String(el('momTitle')?.value||'').trim(), text = String(el('momText')?.value||''), f = el('momFile')?.files?.[0];
+  if(!text.trim() && !f) return toast('Paste the transcript or upload the file');
+  if(BACKEND.mode!=='live') return toast('This works on the live portal (not in demo mode)');
+  const b = el('momGo'); if(b){ b.disabled = true; b.textContent = 'Sending…'; }
+  try{ let file = null; if(f){ if(f.size > 15e6) throw new Error('The file is larger than 15 MB'); file = await BACKEND.upload(f, PERSON + '/mom'); }
+    await agentInvoke({action:'mom_text', meeting: mt || title, text, file});
+    closeModal(); toast('📝 Your assistant is writing the minutes — they arrive in your chat with the assistant and in 📝 Meeting Minutes in a minute or two'); }
+  catch(e){ if(b){ b.disabled = false; b.textContent = 'Write the minutes'; } toast('Could not send: ' + (e.message||e)); } }
+/* links in messages: cc://mom/<id> → “📝 Open minutes” */
+{ const _mt = msgText; msgText = function(m){ let h = _mt.apply(this, arguments); if(!/cc:\/\/mom\//.test(h)) return h;
+    return h.replace(/cc:\/\/mom\/([A-Za-z0-9_\-]+)/g, (_, id)=>`<button class="aic-res" onclick="event.stopPropagation();momView('${id}')">📝 Open minutes</button>`); }; }
+/* the meeting window: Minutes / Add minutes */
+if(typeof mtOpen==='function'){ const _mo = mtOpen; mtOpen = function(id){ const r = _mo.apply(this, arguments);
+    const add = () => { try{ const m = MEETINGS.find(x=>x.id===id); if(!m) return; const mom = (MOMS||[]).find(x=>x.meeting===id);
+      const box = [...document.querySelectorAll('.modal')].pop(); if(!box || box.querySelector('#momBtn') || !box.innerText.includes(m.title||'')) return;
+      const anchor = [...box.querySelectorAll('button,a')].reverse().find(x=>/Join meeting|Accept|Decline|Add people|reschedule|Cancel|Edit/i.test(x.textContent||''));
+      const past = Date.parse(m.end || m.start) < Date.now(); const mine = m.organizer===PERSON || (m.participants||[]).includes(PERSON);
+      const h = mom ? `<button class="btn" id="momBtn" onclick="momView('${esc(mom.id)}')">📝 Minutes</button>` : (past && mine) ? `<button class="btn" id="momBtn" onclick="momUpload('${esc(id)}')">📝 Add minutes</button>` : '';
+      if(!h) return; if(anchor) anchor.insertAdjacentHTML('afterend', ' ' + h); else (box.querySelector('.modal-b,.modal-body') || box).insertAdjacentHTML('beforeend', `<div style="margin-top:10px">${h}</div>`);
+    }catch(e){ console.warn('minutes button', e); } };
+    add(); setTimeout(add, 80); setTimeout(add, 400); return r; }; }
+/* Calendar: 📝 Meeting Minutes next to “Schedule meeting” */
+if(RENDER.schedule){ const _rs = RENDER.schedule; RENDER.schedule = function(){ const r = _rs.apply(this, arguments);
+    try{ const v = el('v-schedule'); if(v && !v.querySelector('#momListBtn')){ const b = [...v.querySelectorAll('button')].find(x=>/Schedule meeting/.test(x.textContent));
+        const n = momMine().reduce((t, m)=>t + (m.actions||[]).filter(a=>a.owner===PERSON && a.status!=='done').length, 0);
+        const h = `<button class="btn" id="momListBtn" onclick="momList()" style="margin-right:8px">📝 Meeting Minutes${n?` <span class="badge b-pending">${n}</span>`:''}</button>`;
+        if(b) b.insertAdjacentHTML('beforebegin', h); else v.querySelector('.page-head')?.insertAdjacentHTML('beforeend', h); } }catch(e){ console.warn('minutes', e); }
+    return r; }; }
+/* ?mom=<id> (the link in the MOM Google Sheet) opens those minutes */
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments);
+    try{ const id = new URLSearchParams(location.search).get('mom'); if(id){ let n = 0; const t = setInterval(()=>{ if((MOMS||[]).some(x=>x.id===id) || ++n > 20){ clearInterval(t); go('schedule'); momView(id); history.replaceState(null, '', location.pathname + location.hash); } }, 1000); } }catch(e){}
+    return r; }; }
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-18 · 1', id:'meeting-minutes', type:'feature', modules:['t96_mom.js'], audience:{groups:['all']}, portals:['All portals'], depts:['All departments'],
+  title:'📝 Meeting minutes written, sent and followed up by the assistants',
+  text:'Every Google Meet booked through an assistant or on a manager’s connected Google Calendar gets a notes bot (e.g. “Mara · Cross Core notes” — let it in). After the call the organizer’s assistant writes the minutes (summary, decisions, action items with owners and deadlines only when agreed), saves them in Calendar → 📝 Meeting Minutes and the MOM Google Sheet, posts the summary in the team’s GC, sends each person their own action items, and reminds and follows up until they are done. Management meetings stay confidential. No bot? Upload or paste the transcript.',
+  steps:['Calendar → 📝 Meeting Minutes', 'Tell your assistant “done na yung …” to close your action item', 'No bot? “＋ Minutes from a transcript”, or send the transcript to your assistant']}]);
+
 /* <<< OCT24 MODULES <<< */
 </script>
 </body>

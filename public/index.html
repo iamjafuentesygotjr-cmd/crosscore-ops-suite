@@ -57131,8 +57131,8 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
       runs only after you actually did something (or every 15 s) instead of re-reading everything every 3 seconds.
    5. OPENS EVEN ON A BAD CONNECTION. The portal keeps its own files on the device (the app, its libraries), so it opens
       even when the website itself is slow or blocked on a network; your data still comes live from the database.
-   6. GOOGLE CALENDAR. 🤖 → “📅 Connect Google Calendar” (once): the assistants then create calendar events with a Google Meet
-      link and invite the team themselves. */
+   6. GOOGLE CALENDAR & DRIVE. 🤖 → “📅 Connect Google Calendar & Drive” (once, managers): the assistants read your schedule,
+      create / move / cancel events with a Google Meet link and invite the team, and find and read your Drive files (read-only). */
 const FX = {skewAt:0, cuAt:0, attTry:new Map(), reapAt:0};
 
 /* ---------- 3. the server's clock ---------- */
@@ -57230,7 +57230,7 @@ if('serviceWorker' in navigator && /^https:/.test(location.protocol)){
 async function gcConnect(){
   if(BACKEND.mode!=='live') return toast('Connecting Google Calendar works on the live portal (not in demo mode)');
   try{ const {data, error} = await BACKEND.sb.rpc('cc_gmail_begin', {p_back:location.origin + location.pathname}); if(error) return toast(error.message);
-    const w = window.open(String(CC_CONFIG.SUPABASE_URL).replace(/\/$/, '') + '/functions/v1/cc-agent/gmail/start?want=calendar&state=' + encodeURIComponent(data), 'ccgmail', 'width=520,height=700');
+    const w = window.open(String(CC_CONFIG.SUPABASE_URL).replace(/\/$/, '') + '/functions/v1/cc-agent/gmail/start?want=calendar,drive&state=' + encodeURIComponent(data), 'ccgmail', 'width=520,height=700');
     if(!w) toast('Please allow pop-ups for Ops Suite, then try again'); }catch(e){ toast('Could not start: ' + (e.message||e)); } }
 const GC = {st:null, at:0};
 async function gcStatus(){ if(BACKEND.mode!=='live') return {allowed:false};
@@ -57239,8 +57239,8 @@ async function gcStatus(){ if(BACKEND.mode!=='live') return {allowed:false};
 if(typeof conAsk==='function'){ const _ca = conAsk; conAsk = function(){ const r = _ca.apply(this, arguments);
     gcStatus().then(s=>{ if(!s.allowed) return; const b = document.querySelector('.modal .modal-b, .modal-body, #modalBody') || [...document.querySelectorAll('.modal')].pop(); if(!b || b.querySelector('#gcRow')) return;
       const d = document.createElement('div'); d.id = 'gcRow'; d.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid var(--line,#eee);font-size:13px';
-      d.innerHTML = s.calendar ? `📅 Your assistant creates calendar events and Google Meet links on <b>${esc(s.email||'your Google Calendar')}</b> and invites the team for you.`
-        : `<button class="btn sm" onclick="closeModal();gcConnect()">📅 Connect Google Calendar</button> <span class="hint">so your assistant can create meetings with a Google Meet link and invite the team — no more making links by hand</span>`;
+      d.innerHTML = (s.calendar && s.drive) ? `📅 📁 Your assistant reads and manages your Google Calendar (meetings, Meet links, moving and cancelling) and finds and reads your Google Drive files — <b>${esc(s.email||'')}</b>. Drive is read-only.`
+        : `<button class="btn sm" onclick="closeModal();gcConnect()">📅 Connect Google Calendar &amp; Drive</button> <span class="hint">${s.calendar ? 'add Google Drive: ' : ''}your assistant reads your schedule, creates / moves / cancels meetings with a Google Meet link, and finds your Drive files (read-only) — only yours, only when you ask</span>`;
       b.appendChild(d); }); return r; }; }
 { const _gr = typeof gmResult==='function' ? gmResult : null; if(_gr) gmResult = function(r){ GC.st = null; return _gr.apply(this, arguments); }; }
 
@@ -57252,7 +57252,7 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
   {build:'2026-12-18 · 1', id:'ai-never-silent', type:'fix', modules:['t95_fix.js'], audience:{groups:['all']}, portals:['All portals'], depts:['All departments'],
    title:'Assistant replies never disappear, and they tell you when they couldn’t finish',
    text:'An assistant’s reply can no longer be removed or overwritten by a device. If an answer takes too long or the AI service fails, the assistant now says so in the same chat instead of going quiet. Assistants answer with bullet points (no tables), remember how you want things done, and create Google Calendar events with a Meet link themselves.',
-   steps:['Ask as usual — “Mara, gawa ka ng meeting link for us tomorrow 10am”', '🤖 → 📅 Connect Google Calendar once to let your assistant create meetings']},
+   steps:['Ask as usual — “Mara, gawa ka ng meeting link for us tomorrow 10am”', '“Ano meetings ko bukas?” · “i-move mo yung 3pm sa 4pm” · “hanapin mo yung proposal for Dan sa Drive ko”', '🤖 → 📅 Connect Google Calendar & Drive once']},
   {build:'2026-12-18 · 1', id:'speed-sync', type:'fix', modules:['t95_fix.js'], audience:{groups:['all']}, portals:['All portals'], depts:['All departments'],
    title:'Faster pages and every device in step',
    text:'The Attendance, HR and Messages pages open several times faster with a large history. Every device now uses the server’s clock, a slow connection can no longer freeze saving or syncing, and the portal opens even when the network is slow.',

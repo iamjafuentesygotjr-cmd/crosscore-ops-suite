@@ -20923,7 +20923,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-18 · 1';
+const BUILD_ID = '2026-12-18 · 2';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -57169,14 +57169,37 @@ function rlbCatchUp(chatId){ if(!chatId || typeof fetchChat!=='function' || BACK
 { const _rc = RENDER.chat; RENDER.chat = function(){ const r = _rc.apply(this, arguments); try{ rlbCatchUp(CHAT_OPEN); setTimeout(rlbPaint, 60); }catch(e){} return r; }; }
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && CURRENT==='chat' && CHAT_OPEN){ RLB.opened.delete(CHAT_OPEN); rlbCatchUp(CHAT_OPEN); } });
 
+
+/* ---------- 6. a day left open doesn't swallow the next day (v1.0.78) ----------
+   Kiara, Dec 17 → 18: her Dec 17 record had no Time Out, so on Dec 18 the portal still showed Dec 17 as "Working". The only
+   button was Time Out, so Dec 17 was closed at 8:58 AM the next morning (a 24-hour day) before she could time in.
+   Now a session that started on an earlier date more than 16 hours ago is treated as a FORGOTTEN Time Out: it is no longer the
+   current record, the person simply presses Time In for today, the forgotten day is never closed with today's time, and HR /
+   the COO are told once so they can enter the real Time Out. */
+const ATT_STALE_H = 16;
+const rlbStale = r => !!(r && r.in && !r.out && r.date < manilaDate() && attSessAgeH(r) > ATT_STALE_H);
+{ const _or = attOpenRec; attOpenRec = function(p){ const r = _or.apply(this, arguments); if(!rlbStale(r)) return r;
+    return ATTLOG.filter(x=>x.person===p && x.in && !x.out && !rlbStale(x)).sort((a, b)=>attLastT(b).localeCompare(attLastT(a)))[0] || null; }; }
+const RLB_TOLD = new Set();
+function rlbForgotten(k=PERSON){ return ATTLOG.filter(r=>r.person===k && rlbStale(r) && r.date >= shiftDate(manilaDate(), -7)).sort((a, b)=>b.date.localeCompare(a.date)); }
+function rlbTellHr(){ if(!PEOPLE[PERSON] || !SYNC?.ready) return; rlbForgotten().forEach(r=>{ if(RLB_TOLD.has(r.id) || r.missingOutTold) return; RLB_TOLD.add(r.id);
+    r.missingOutTold = nowISO(); recordChange();
+    try{ notify(HR_KEYS(), 'attendance', `⏰ ${esc(first(PERSON))} has no Time Out for ${dLong(r.date)} (timed in ${showT(attSessions(r).slice(-1)[0]?.in || r.in)}). Please enter the real Time Out.`, {view:'attendance'}); }catch(e){} }); }
+function rlbForgotHTML(){ const L = rlbForgotten(); if(!L.length) return '';
+  return `<div class="att-warn rlb-forgot">⏰ ${L.map(r=>`<b>${esc(dLong(r.date))}</b>`).join(', ')} ${L.length>1?'have':'has'} no Time Out. Press <b>Time In</b> for today as usual. HR / the COO has been told and will enter your real Time Out.</div>`; }
+{ const _p = attPanelHTML; attPanelHTML = function(){ const h = _p.apply(this, arguments); const w = rlbForgotHTML(); return w ? h.replace(/<\/div><\/div>\s*$/, w + '</div></div>') : h; }; }
+setInterval(()=>{ try{ rlbTellHr(); }catch(e){} }, 30000); setTimeout(()=>{ try{ rlbTellHr(); }catch(e){} }, 12000);
+{ const _ar = attRefresh; attRefresh = function(){ const r = _ar.apply(this, arguments);
+    try{ document.querySelectorAll('.xh-att,.where-i-stand,[data-card="att"]').forEach(card=>{ if(card.querySelector('.rlb-forgot')) return; const w = rlbForgotHTML(); if(w) card.insertAdjacentHTML('beforeend', w); }); }catch(e){} return r; }; }
+
 /* ---------- 5. the offline helper for everyone ---------- */
 if('serviceWorker' in navigator && location.protocol==='https:'){ setTimeout(()=>{ try{ navigator.serviceWorker.register('sw.js', {scope:'./'}).catch(()=>{}); }catch(e){} }, 8000); }
 
 (function(){ const s = document.createElement('style'); s.textContent = `.rlb-miss{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 10px auto;max-width:520px;padding:8px 12px;border-radius:12px;background:rgba(239,68,68,.10);border-left:4px solid #ef4444;font-size:13px}.rlb-miss .btn{padding:4px 12px}`; document.head.appendChild(s); })();
 
-window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-18 · 1', id:'reliability-dec18', type:'fix', modules:['t95_reliability.js'],
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-18 · 2', id:'reliability-dec18', type:'fix', modules:['t95_reliability.js'],
   title:'Assistant replies stay, time records start a new day cleanly', audience:{groups:['all']},
-  text:'Assistant replies in your AI Assistant conversations can no longer disappear, and if an assistant hasn’t answered after 2 minutes you see it with a Retry button (and a notification) instead of silence. Opening a conversation brings its newest messages from your other devices. From today, a Time In always starts today’s record: it no longer continues yesterday’s workday. If the website is slow to reach, the portal opens the last version that worked on your device.',
+  text:'Assistant replies in your AI Assistant conversations can no longer disappear, and if an assistant hasn’t answered after 2 minutes you see it with a Retry button (and a notification) instead of silence. Opening a conversation brings its newest messages from your other devices. From today, a Time In always starts today’s record: it no longer continues yesterday’s workday, and a day you forgot to time out of is never closed with this morning’s time — just press Time In; HR enters the real Time Out. If the website is slow to reach, the portal opens the last version that worked on your device.',
   portals:['All portals'], depts:[]}]);
 /* <<< OCT24 MODULES <<< */
 </script>

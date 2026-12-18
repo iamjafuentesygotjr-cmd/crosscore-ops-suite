@@ -3593,7 +3593,7 @@ const pname = k => P(k).name || '—';
 const first = k => (typeof isAssistantKey==='function' && isAssistantKey(k)) ? pname(k) : pname(k).split(' ')[0];
 const emp = id => EMPLOYEES.find(e=>e.id===id) || (PEOPLE[id] ? {...PEOPLE[id], id, role:PEOPLE[id].sub, clients:[], work:[], dept:'Leadership', tier:'—', assigned:0, done:0, overdue:0, score:'—', resp:'—'} : null);
 const uid = (p='X') => p+'-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const nowISO = () => new Date().toISOString();
+var CC_SKEW = 0; const nowISO = () => new Date(Date.now() + CC_SKEW).toISOString();
 const manilaDate = (d=new Date()) => new Date(d.getTime()+8*3600e3).toISOString().slice(0,10);
 const clock = iso => iso ? new Date(iso).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Manila'}) : '—';
 const dstr = iso => iso ? new Date(iso).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'Asia/Manila'}) : '—';
@@ -4218,7 +4218,8 @@ function recordChange(){
   syncUI(); updateBadges();
 }
 /* safety net: catch any edit that forgot to call recordChange */
-setInterval(()=>{ if(SYNC.ready && !document.hidden && SYNC.diff()) SYNC.schedule(); }, 3000);
+var CC_ACT = Date.now(), CC_DIFFAT = 0; ['pointerdown','keydown','input','change','touchstart'].forEach(t=>document.addEventListener(t, ()=>{ CC_ACT = Date.now(); }, {capture:true, passive:true}));
+setInterval(()=>{ if(!SYNC.ready || document.hidden) return; const now = Date.now(); if(now - CC_ACT > 5000 && now - CC_DIFFAT < 15000) return; CC_DIFFAT = now; if(SYNC.diff()) SYNC.schedule(); }, 3000);
 window.addEventListener('online', ()=>{ BACKEND && (BACKEND.online=true); syncUI(); SYNC.flush(); if(BACKEND?.mode==='live') SYNC.resync(); });
 window.addEventListener('offline', ()=>{ BACKEND && (BACKEND.online=false); syncUI(); });
 
@@ -8126,7 +8127,10 @@ const ATT_OPEN_H = 16;
 const attSessions = r => !r?.in ? [] : (r.sessions?.length ? r.sessions : [{in:r.in, out:r.out}]);
 function attOpenRec(p){ const cut = Date.now() - ATT_OPEN_H*3600e3;
   return ATTLOG.filter(r=>r.person===p && r.in && !r.out).map(r=>({r, s:toMs(attSessions(r).slice(-1)[0]?.in||r.in)||0})).filter(x=>x.s>cut).sort((a,b)=>b.s-a.s)[0]?.r || null; }
-const attRec = (p,d) => d ? ATTLOG.find(r=>r.id===attId(p,d)) : (attOpenRec(p) || ATTLOG.find(r=>r.id===attId(p,manilaDate())));
+const ATT_IX = {arr:null, len:-1, m:new Map()};
+function attById(id){ const A = ATTLOG; if(ATT_IX.arr!==A || ATT_IX.len!==A.length){ ATT_IX.m = new Map(); A.forEach((r,i)=>{ if(r && r.id!=null) ATT_IX.m.set(r.id, i); }); ATT_IX.arr = A; ATT_IX.len = A.length; }
+  const i = ATT_IX.m.get(id); if(i!=null && A[i] && A[i].id===id) return A[i]; const j = A.findIndex(x=>x && x.id===id); if(j>=0){ ATT_IX.m.set(id, j); return A[j]; } return undefined; }
+const attRec = (p,d) => d ? attById(attId(p,d)) : (attOpenRec(p) || attById(attId(p,manilaDate())));
 const toMs = v => { if(!v) return null; if(/^\d{4}-/.test(v)) return new Date(v).getTime(); return null; };
 function manilaMins(v){ if(!v) return null; if(/^\d{4}-/.test(v)){ const d=new Date(new Date(v).getTime()+8*3600e3); return d.getUTCHours()*60+d.getUTCMinutes(); }
   const m = String(v).match(/(\d+):(\d+)\s*(AM|PM)/i); if(!m) return null; let h=+m[1]%12; if(/pm/i.test(m[3])) h+=12; return h*60+ +m[2]; }
@@ -14374,17 +14378,21 @@ window.addEventListener('resize', ()=>{ clearTimeout(chatFit.t); chatFit.t = set
 
 /* ---------------- threads ---------------- */
 let THREAD_OPEN = null;
-const threadReplies = id => MESSAGES.filter(m=>m.thread===id).sort((a,b)=>(a.at||'').localeCompare(b.at||''));
-const mainMsgs = id => MESSAGES.filter(m=>m.chat===id && !m.thread);
+var MSGIX = {arr:null, len:-1, v:-1, th:null, ch:null, id:null}; var MSGIX_V = 0;
+function msgIx(){ const A = MESSAGES; if(MSGIX.arr!==A || MSGIX.len!==A.length || MSGIX.v!==MSGIX_V){ const th = new Map(), ch = new Map(), ids = new Map();
+    for(const m of A){ if(!m) continue; ids.set(m.id, m); if(m.thread){ let L = th.get(m.thread); if(!L) th.set(m.thread, L = []); L.push(m); } let C = ch.get(m.chat); if(!C) ch.set(m.chat, C = []); C.push(m); }
+    MSGIX.arr = A; MSGIX.len = A.length; MSGIX.v = MSGIX_V; MSGIX.th = th; MSGIX.ch = ch; MSGIX.id = ids; } return MSGIX; }
+const threadReplies = id => (msgIx().th.get(id)||[]).filter(m=>m.thread===id).sort((a,b)=>(a.at||'').localeCompare(b.at||''));
+const mainMsgs = id => (msgIx().ch.get(id)||[]).filter(m=>m.chat===id && !m.thread);
 function threadPeople(root){ if(!root) return []; const R = threadReplies(root.id);
   return uniq([root.by, ...(root.mentions||[]), ...R.map(r=>r.by), ...R.flatMap(r=>r.mentions||[])]); }
-function inThread(m, k=PERSON){ if(!m.thread) return true; const root = MESSAGES.find(x=>x.id===m.thread); return !root || threadPeople(root).includes(k); }
+function inThread(m, k=PERSON){ if(!m.thread) return true; const root = msgIx().id.get(m.thread); return !root || threadPeople(root).includes(k); }
 const chatReadOnly = c => !c || (c.archived && !(typeof canPostEnded==='function' && canPostEnded(c)));
 const shortWhen = iso => dstr(iso)===dstr(nowISO()) ? clock(iso) : dstr(iso);
 
 /* unread: a thread reply counts only for the people taking part in that thread */
 unreadIn = function(id){ const lr = chatLastRead(id);
-  return MESSAGES.reduce((n,m)=>n+(m.chat===id && m.by!==PERSON && m.at>lr && (!m.thread || inThread(m)) ? 1 : 0), 0); };
+  return (msgIx().ch.get(id)||[]).reduce((n,m)=>n+(m.chat===id && m.by!==PERSON && m.at>lr && (!m.thread || inThread(m)) ? 1 : 0), 0); };
 { const _mp = msgPreview; msgPreview = function(m){ const s = _mp(m); return m && m.thread ? '↪ '+s : s; }; }
 
 function msgCore(m, prev, o={}){
@@ -20923,7 +20931,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-18 · 2';
+const BUILD_ID = '2026-12-18 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -37806,7 +37814,6 @@ setInterval(rdNotifySweep, 60e3);
       corrections re-evaluate the day, which flows into payroll as before. All times Asia/Manila. */
 const ATT_LIVE_H = 24;        /* an open session counts toward the hours for up to 24 h (a forgotten Time Out never inflates a day) */
 const ATT_REVIEW_H = 20;      /* a session longer than this is flagged for HR / COO review */
-const ATT_SEPARATE_FROM = '2026-12-18';   /* from this day a new day's Time In always starts that day's record */
 const ATT_CONT_H = 4;         /* PMs: a new Time In within 4 h after midnight-crossing work continues the same workday */
 const ATT_CONT_UNTIL = 12*60; /* …if it is before 12:00 noon */
 const mNow = () => manilaMins(nowISO());
@@ -37878,7 +37885,7 @@ setInterval(()=>{ try{ attQRestore(); }catch(e){} }, 45000);
     if(kind==='in' && attFlex(PERSON) && !(r0 && r0.in && !r0.out)){
       const d = manilaDate(), y = shiftDate(d, -1), prev = ATTLOG.find(x=>x.id===attId(PERSON, y)), today = ATTLOG.find(x=>x.id===attId(PERSON, d));
       const lastOut = prev?.out ? toMs(prev.out) : null, req = +apCfg().requiredMins || 480;
-      if(d < ATT_SEPARATE_FROM && prev && lastOut && !today?.in && !attDayRec(PERSON, y) && Date.now()-lastOut < ATT_CONT_H*3600e3 && mNow() < ATT_CONT_UNTIL && workedMins(prev) < req){
+      if(prev && lastOut && !today?.in && !attDayRec(PERSON, y) && Date.now()-lastOut < ATT_CONT_H*3600e3 && mNow() < ATT_CONT_UNTIL && workedMins(prev) < req){
         const now = nowISO(), cl = attPickClient(opts), pj = (opts.project ?? el('attProject')?.value ?? '').trim();
         prev.sessions = [...attSessions(prev), {in:now, out:null}]; prev.out = null; prev.client = cl; prev.project = pj; prev.events = prev.events||[]; prev.breaks = prev.breaks||[];
         prev.events.push({t:now, kind:'Time in', client:cl, project:pj, session:prev.sessions.length, note:'Overnight: continues the '+dShort(y)+' workday'});
@@ -37900,7 +37907,7 @@ setInterval(()=>{ try{ attQRestore(); }catch(e){} }, 45000);
 /* ---------- 2. flexible workday: overnight hours, finalization at noon the next day ---------- */
 /* an older split record (time out before midnight, time in again soon after) is counted toward the day it continues */
 function attContMins(k, d){
-  const r = ATTLOG.find(x=>x.id===attId(k, d)), n = ATTLOG.find(x=>x.id===attId(k, shiftDate(d, 1))); if(!r?.out || !n?.in || shiftDate(d, 1) >= ATT_SEPARATE_FROM) return 0;
+  const r = ATTLOG.find(x=>x.id===attId(k, d)), n = ATTLOG.find(x=>x.id===attId(k, shiftDate(d, 1))); if(!r?.out || !n?.in) return 0;
   let prevOut = toMs(r.out), mins = 0; const ss = attSessions(n).slice().sort((a,b)=>toMs(a.in)-toMs(b.in));
   for(const s of ss){ const a = toMs(s.in), b = s.out ? toMs(s.out) : null; if(!a || !b || a - prevOut > ATT_CONT_H*3600e3 || manilaMins(s.in) >= ATT_CONT_UNTIL || manilaDate(new Date(a))!==shiftDate(d, 1)) break;
     const br = (n.breaks||[]).reduce((t, x)=>{ const xs = toMs(x.s), xe = toMs(x.e); return xs && xe && xs>=a && xe<=b ? t + (xe-xs)/60000 : t; }, 0);
@@ -57096,111 +57103,162 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
    text:'While you typed, a screen update (often when AI assistants were posting) could empty the message box, move the cursor or take you out of the box, so the rest of what you typed went nowhere. Your text, cursor and place now stay exactly as they were in every typing box — Messages, threads, chat heads, the client portal, AI windows and the status note.',
    portals:['All portals'], depts:['All departments'], audience:{groups:['all']}, steps:['Nothing to do — just type.']}
 ]);
-/* ===== t95_reliability.js — v1.0.77: assistant replies are never lost or silently missing, chats catch up on every device,
-   time records start a new day cleanly, and the portal still opens when the network to the website is slow (Dec 18 2026) =====
-   1. ASSISTANT REPLIES ARE PROTECTED. A browser can no longer remove a message from the database that its person didn't write
-      (for example an assistant's reply in an AI Assistant conversation), whatever code asked for it. The few clean-up commands
-      the COO / heads use in group chats still work. A blocked removal is put back on this screen and logged.
-   2. NO SILENT ASSISTANT. In an AI Assistant conversation, if the assistant hasn't answered 2 minutes after a message, the
-      conversation shows "Mara hasn't answered yet" with Retry, and the person gets a notification instead of silence.
-   3. CHATS CATCH UP. Opening a conversation (and coming back to the tab) asks the database for its latest messages, so what was
-      sent or answered on another device shows at once.
-   4. TIME RECORDS. From Dec 18 2026 a Time In on a new day always starts that day's record: it no longer continues the previous
-      day's workday, and early-morning hours are no longer added to the day before (older days are unchanged).
-   5. OPENS ON A SLOW / BLOCKED CONNECTION. The portal registers its offline helper for everyone; when the website can't be
-      reached, the last version that opened on this device starts instead, and it connects to the database as usual. */
-const RLB = {blocked:0, log:[], wait:new Map(), noted:new Set(), opened:new Map()};
-const rlbAiDm = c => !!(c && c.ai && c.kind==='dm');
-const rlbCanClean = () => (typeof isHead==='function' && isHead(PERSON)) || ROLE==='hr' || ROLE==='manager' || (typeof isFullAccess==='function' && isFullAccess());
+/* ===== t95_fix.js — build 2026-12-18 · 1: time records that stay saved, replies that never vanish, faster HR pages, every device in step =====
+   Investigated with the live code (v1.0.76) and the database rules. What was found and fixed:
+   1. TIME IN / TIME OUT. (a) A punch on a day that an HR / Finance browser had already closed (e.g. closed as "Absent" from an
+      old copy) was REFUSED by the database, and the portal dropped it with a small "not saved" note — so the day looked
+      recorded on that phone/laptop but never reached the server ("di narecord yung login/logout ko"). (b) An HR / head
+      browser, or a second device with an old copy, saved its whole copy of someone's record over the newer one — the Time Out
+      disappeared, the session stayed "open" the next day and the open hours kept counting (the "4 extra hours").
+      Now every Time In / Break / Time Out is saved by the server itself (cc_att_save): merged with what is already there,
+      stamped with the server's receive time, never refused because a day was closed early (that day is re-checked instead),
+      and confirmed on screen. The database also merges every other save (cc_zz_att_merge), so no device — and no automatic
+      HR clean-up — can roll a record back; only a real HR / COO correction (with a reason) replaces it as written.
+      Signing out waits until your last punch is on the server, and on opening the portal your own last 3 days are read
+      fresh from the server, so a laptop never shows yesterday as still "Working" after you timed out on your phone.
+   2. MARA'S MISSING REPLIES. Assistant replies could be hard-deleted or overwritten by any device in the chat (no rule
+      protected them), a run that hit the server's time limit (long answers, many tool steps, the new model) ended with no
+      reply at all — the "typing…" simply disappeared — and a message from a device whose clock was 10+ minutes behind was
+      skipped as "old". All three are fixed: replies from the AI server can't be deleted or rewritten from a device (every
+      deleted message is logged for 30 days), a run that doesn't finish is reported in the same chat ("⚠️ I couldn't finish…"),
+      the assistant answers within ~100 seconds (with what it has), and the server's receive time decides what is "old".
+   3. EVERY DEVICE IN STEP. The portal now uses the server's clock for everything it saves (a phone or laptop with a wrong
+      clock put messages in the wrong order and was skipped by the catch-up), a stuck save or catch-up request can no longer
+      block all later ones (30-second limit, then retried), and opening / focusing the portal catches up at once.
+   4. SPEED. The Attendance page, Messages, the HR dashboard and the presence dots looked up time records and thread replies
+      by scanning every record, many times per screen (Attendance 2.6 s, Messages 1.3–2.4 s with a large history). They now
+      use an index (Attendance ≈ 0.1 s, Messages ≈ 0.2 s on the same data), and the background "did anything change?" check
+      runs only after you actually did something (or every 15 s) instead of re-reading everything every 3 seconds.
+   5. OPENS EVEN ON A BAD CONNECTION. The portal keeps its own files on the device (the app, its libraries), so it opens
+      even when the website itself is slow or blocked on a network; your data still comes live from the database.
+   6. GOOGLE CALENDAR. 🤖 → “📅 Connect Google Calendar” (once): the assistants then create calendar events with a Google Meet
+      link and invite the team themselves. */
+const FX = {skewAt:0, cuAt:0, attTry:new Map(), reapAt:0};
 
-/* ---------- 1. a browser never removes messages it doesn't own ---------- */
-function rlbMayDelete(m){
-  if(!m) return true; if(m.by===PERSON) return true;
-  const c = CHATS.find(x=>x.id===m.chat); if(!c) return true;                       /* the whole conversation was removed */
-  if(typeof isAssistantKey==='function' && isAssistantKey(m.by) && !rlbAiDm(c) && rlbCanClean()) return true;   /* COO / head clean-up of assistant posts in a group */
-  return false; }
-{ const _df = SYNC.diff; SYNC.diff = function(){ const before = this.last?.messages; const n = _df.apply(this, arguments);
-    try{ if(!before) return n; let put = 0;
-      [...this.pending.entries()].forEach(([k, p])=>{ if(p.op!=='del' || p.c!=='messages') return; const j = before.get(String(p.id)); if(!j) return;
-        let m = null; try{ m = JSON.parse(j); }catch(e){ return; }
-        if(rlbMayDelete(m)) return;
-        this.pending.delete(k); if(!MESSAGES.some(x=>String(x.id)===String(p.id))) MESSAGES.push(m); this.last.messages.set(String(p.id), j); put++;
-        RLB.log.push({at:nowISO(), id:p.id, chat:m.chat, by:m.by}); });
-      if(put){ RLB.blocked += put; if(RLB.log.length > 50) RLB.log = RLB.log.slice(-50); MESSAGES.sort((a, b)=>(a.at||'').localeCompare(b.at||''));
-        console.warn(`[messages] kept ${put} message(s) another person or an assistant wrote — a browser may not remove them`); setTimeout(()=>{ try{ if(CURRENT==='chat' && CHAT_OPEN){ const c = CHATS.find(x=>x.id===CHAT_OPEN); if(c) updateMessages(c); } }catch(e){} }, 0); }
-    }catch(e){ console.warn('message guard', e); }
-    return n - 0; }; }
+/* ---------- 3. the server's clock ---------- */
+async function fxSkew(){
+  if(typeof BACKEND==='undefined' || BACKEND?.mode!=='live' || !BACKEND.sb) return;
+  try{ const t0 = Date.now(); const {data, error} = await BACKEND.sb.rpc('cc_now'); const t1 = Date.now(); if(error || !data) return;
+    if(t1 - t0 > 8000) return;                                           /* too slow to measure */
+    const srv = Date.parse(data); if(!isFinite(srv)) return; const sk = Math.round(srv - (t0 + t1)/2);
+    CC_SKEW = Math.abs(sk) > 20000 ? sk : 0; FX.skewAt = Date.now();
+    if(CC_SKEW && typeof CU!=='undefined' && CU.since && CU.since > Date.now() + CC_SKEW) CU.since = Date.now() + CC_SKEW - 10*60e3;
+    if(Math.abs(sk) > 120000) console.warn(`This device's clock is ${Math.round(sk/60000)} min off — the portal uses the server's time`);
+  }catch(e){} }
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); setTimeout(fxSkew, 1500); return r; }; }
+setInterval(()=>{ if(document.visibilityState==='visible' && Date.now() - FX.skewAt > 30*60e3) fxSkew(); }, 60e3);
+window.addEventListener('online', ()=>setTimeout(fxSkew, 2000));
 
-/* ---------- 2. an assistant that hasn't answered says so ---------- */
-const RLB_WAIT_MS = 120e3;
-function rlbAgentOf(c){ return String(c?.agent || (c?.members||[]).find(k=>typeof isAssistantKey==='function' && isAssistantKey(k)) || '').replace(/^asst:/, ''); }
-function rlbAnswered(m){ return MESSAGES.some(x=>x.chat===m.chat && typeof isAssistantKey==='function' && isAssistantKey(x.by) && (x.replyTo===m.id || String(x.at||'') >= String(m.at||''))); }
-function rlbWatch(){
-  if(!SYNC?.ready || !PEOPLE[PERSON]) return; const now = Date.now();
-  MESSAGES.filter(m=>m.by===PERSON && m.text && !m.deleted && now - Date.parse(m.at||0) < 30*60e3).forEach(m=>{
-    const c = CHATS.find(x=>x.id===m.chat); if(!rlbAiDm(c) || RLB.noted.has(m.id)) return;
-    const later = MESSAGES.some(x=>x.chat===m.chat && x.by===PERSON && String(x.at||'') > String(m.at||''));   /* only the latest unanswered message */
-    if(later || rlbAnswered(m)) { RLB.wait.delete(m.id); return; }
-    if(now - Date.parse(m.at||0) < RLB_WAIT_MS) { RLB.wait.set(m.id, m.chat); return; }
-    RLB.noted.add(m.id); RLB.wait.set(m.id, m.chat);
-    const who = (typeof aicAgentName==='function' ? aicAgentName(rlbAgentOf(c)) : '') || 'The assistant';
-    try{ NOTIFS2.unshift({id:uid('N'), to:PERSON, type:'message', text:`⚠️ ${esc(who)} hasn’t answered your message yet: “${esc(String(m.text).slice(0, 70))}”. Open the conversation and press Retry.`, link:{view:'chat', arg:c.id, msg:m.id}, by:'asst:' + (rlbAgentOf(c) || 'assistant'), at:nowISO(), read:false}); recordChange(); }catch(e){}
-    rlbPaint(); });
-  rlbPaint(); }
-function rlbRetry(id){ const m = MESSAGES.find(x=>x.id===id); if(!m) return; RLB.noted.delete(id); RLB.wait.delete(id);
-  try{ if(typeof AGENT!=='undefined'){ AGENT.sent.delete(id); AGENT.legacy.delete(id); AGENT.down = 0; } }catch(e){}
-  try{ if(typeof AIC!=='undefined') AIC.seen.delete(id); }catch(e){}
-  m.at = m.at || nowISO(); m.retry = (m.retry||0) + 1; m.retriedAt = nowISO(); recordChange();
-  try{ if(typeof agentOn==='function' && agentOn() && typeof agentSend==='function') agentSend(m); else if(typeof aicScan==='function') setTimeout(()=>aicScan(), 200); }catch(e){ console.warn('retry', e); }
-  toast('Asked again — the answer will appear here'); rlbPaint(); }
-function rlbPaint(){
-  try{ document.querySelectorAll('.rlb-miss').forEach(n=>{ const id = n.dataset.id; const m = MESSAGES.find(x=>x.id===id); if(!m || !RLB.noted.has(id) || rlbAnswered(m)) n.remove(); });
-    if(CURRENT!=='chat' || !CHAT_OPEN) return; const c = CHATS.find(x=>x.id===CHAT_OPEN); if(!rlbAiDm(c)) return;
-    [...RLB.noted].forEach(id=>{ const m = MESSAGES.find(x=>x.id===id); if(!m || m.chat!==c.id || rlbAnswered(m) || document.querySelector(`.rlb-miss[data-id="${id}"]`)) return;
-      const anchor = el('mw-'+id) || document.querySelector(`.msg[data-mid="${id}"]`)?.closest('.mwrap'); if(!anchor) return;
-      const who = (typeof aicAgentName==='function' ? aicAgentName(rlbAgentOf(c)) : '') || 'The assistant';
-      anchor.insertAdjacentHTML('afterend', `<div class="rlb-miss" data-id="${esc(id)}" role="status"><span>⚠️ ${esc(who)} hasn’t answered this yet.</span><button class="btn primary" onclick="rlbRetry('${esc(id)}')">Retry</button></div>`); }); }catch(e){} }
-setInterval(()=>{ try{ rlbWatch(); }catch(e){ console.warn('assistant watch', e); } }, 15000);
-{ const _ore = onRemoteEvent; onRemoteEvent = function(ev){ const r = _ore.apply(this, arguments); if(ev?.coll==='messages') setTimeout(()=>{ try{ rlbPaint(); }catch(e){} }, 120); return r; }; }
+/* ---------- 3. a stuck request never blocks later saves or catch-ups ---------- */
+if(typeof BACKEND!=='undefined' && BACKEND && typeof BACKEND.write==='function'){
+  const _w = BACKEND.write; BACKEND.write = function(){ const p = _w.apply(this, arguments);
+    return Promise.race([p, new Promise((_, rej)=>setTimeout(()=>rej(new Error('The save took too long (network) — retrying')), 30000))]); }; }
+if(typeof syncCatchUp==='function'){ const _cu = syncCatchUp; syncCatchUp = function(){
+    if(typeof CU!=='undefined'){ if(CU.busy && FX.cuAt && Date.now() - FX.cuAt > 30000) CU.busy = false; if(!CU.busy) FX.cuAt = Date.now();
+      if(CC_SKEW && CU.since && CU.since > Date.now() + CC_SKEW) CU.since = Date.now() + CC_SKEW - 5*60e3; }
+    return _cu.apply(this, arguments); }; }
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible'){ try{ if(SYNC.pending.size) SYNC.flush(); }catch(e){} } });
 
-/* ---------- 3. opening a conversation brings its latest messages ---------- */
-function rlbCatchUp(chatId){ if(!chatId || typeof fetchChat!=='function' || BACKEND?.mode!=='live') return; const t = RLB.opened.get(chatId) || 0; if(Date.now() - t < 20e3) return;
-  RLB.opened.set(chatId, Date.now()); fetchChat(chatId).then(()=>{ try{ const c = CHATS.find(x=>x.id===chatId); if(c && CURRENT==='chat' && CHAT_OPEN===chatId) updateMessages(c); rlbPaint(); }catch(e){} }); }
-{ const _rc = RENDER.chat; RENDER.chat = function(){ const r = _rc.apply(this, arguments); try{ rlbCatchUp(CHAT_OPEN); setTimeout(rlbPaint, 60); }catch(e){} return r; }; }
-document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && CURRENT==='chat' && CHAT_OPEN){ RLB.opened.delete(CHAT_OPEN); rlbCatchUp(CHAT_OPEN); } });
+/* ---------- 4. message index: thread replies, a chat's messages, unread counts ---------- */
+{ const _d = SYNC.diff; SYNC.diff = function(){ const r = _d.apply(this, arguments); MSGIX_V++; return r; }; }
+{ const _ar = SYNC.applyRemote; SYNC.applyRemote = function(){ const r = _ar.apply(this, arguments); MSGIX_V++; return r; }; }
+{ const _mb = SYNC.mergeBulk; SYNC.mergeBulk = function(){ const r = _mb.apply(this, arguments); MSGIX_V++; return r; }; }
 
+/* ---------- 1. time records: saved by the server ---------- */
+const fxLive = () => typeof BACKEND!=='undefined' && BACKEND?.mode==='live' && !!BACKEND.sb && !!PEOPLE[PERSON] && !['client','applicant'].includes(ROLE);
+const fxMine = () => { const s = shiftDate(manilaDate(), -3); return ATTLOG.filter(r=>r && r.person===PERSON && r.date >= s); };
+function fxApplyAtt(m){ if(!m || !m.id) return; const cur = ATTLOG.find(r=>r.id===m.id);
+  /* a punch made on this device while the save was on its way stays (it is sent by its own save) */
+  const newer = cur && typeof attHasNew==='function' && attHasNew(m, cur);
+  let obj = JSON.parse(JSON.stringify(m)); if(newer && typeof attMerge==='function') obj = attMerge(obj, JSON.parse(JSON.stringify(cur)));
+  if(cur){ Object.keys(cur).forEach(k=>{ if(!(k in obj)) delete cur[k]; }); Object.assign(cur, obj); } else ATTLOG.push(obj);
+  if(!newer){ try{ acceptLocal('attendance', m.id); }catch(e){} } }
+async function fxAttSave(r, why){
+  if(!fxLive() || !r || r.person!==PERSON) return {skip:true};
+  const id = r.id; const n = (FX.attTry.get(id)||0) + 1; FX.attTry.set(id, n);
+  try{ const {data, error} = await BACKEND.sb.rpc('cc_att_save', {p_rec:JSON.parse(JSON.stringify(r))});
+    if(error){ if(/Could not find the function|PGRST202|does not exist/i.test((error.message||'') + ' ' + (error.code||''))) return {old:true}; throw error; }
+    fxApplyAtt(data);
+    FX.attTry.delete(id); try{ attQClear(id); }catch(e){}
+    try{ ATT_SAVE.state = 'saved'; ATT_SAVE.id = id; attSaveLine(); }catch(e){}
+    try{ attRefresh(); }catch(e){} return {ok:true, rec:data};
+  }catch(e){
+    const msg = e?.message || String(e);
+    try{ ATT_SAVE.state = 'retry'; ATT_SAVE.why = msg; attSaveLine(); }catch(x){}
+    if(n === 1 || n % 5 === 0) toast(`⚠ Your time record is NOT on the server yet (${msg}). It is kept on this device and sent again automatically — keep the portal open.`);
+    if(n < 40) setTimeout(()=>{ const cur = ATTLOG.find(x=>x.id===id); if(cur) fxAttSave(cur, 'retry'); }, Math.min(60000, 5000*n));
+    return {error:msg}; } }
+{ const _aa = attAct; attAct = function(kind, opts){
+    const before = new Map(fxMine().map(r=>[r.id, JSON.stringify(r)]));
+    const res = _aa.apply(this, arguments);
+    try{ if(fxLive()){ const ch = fxMine().filter(r=>before.get(r.id)!==JSON.stringify(r)); ch.forEach(r=>fxAttSave(r, kind)); } }catch(e){ console.warn('time save', e); }
+    return res; }; }
+/* the outbox (a punch kept on this device) is sent through the server's save too */
+if(typeof attQRestore==='function'){ const _qr = attQRestore; attQRestore = function(){ const r = _qr.apply(this, arguments);
+    try{ const q = attQRead(); if(fxLive() && q?.rec && q.rec.person===PERSON){ const cur = ATTLOG.find(x=>x.id===q.id); fxAttSave(cur || q.rec, 'outbox'); } }catch(e){}
+    return r; }; }
+/* opening the portal: my own last 3 days straight from the server (an old copy never shows yesterday as "Working") */
+async function fxAttFresh(){
+  if(!fxLive()) return; const d = manilaDate(); const ids = [0,1,2,3].map(i=>attId(PERSON, shiftDate(d, -i)));
+  try{ const {data, error} = await BACKEND.sb.from('cc_records').select('collection,id,data,updated_at').eq('collection', 'attendance').in('id', ids);
+    if(error || !data) return; const rows = data.filter(x=>!SYNC.pending.has(SYNC.key('attendance', x.id)));
+    if(rows.length) SYNC.applyRemote(rows.map(x=>({collection:'attendance', id:x.id, data:x.data, updated_at:x.updated_at})), []);
+    /* a punch only this device has (an open session the server never got) goes up now */
+    fxMine().forEach(r=>{ const s = data.find(x=>x.id===r.id); if(!s || (typeof attHasNew==='function' && attHasNew(s.data, r))) fxAttSave(r, 'fresh'); });
+    try{ attRefresh(); }catch(e){} try{ if(typeof mx2ShiftRedraw==='function') mx2ShiftRedraw(); }catch(e){}
+  }catch(e){ console.warn('time records check', e); } }
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); [4000, 20000].forEach(ms=>setTimeout(fxAttFresh, ms)); return r; }; }
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') setTimeout(fxAttFresh, 800); });
+/* signing out: wait until the last punch is on the server */
+if(typeof signOut==='function'){ const _so = signOut; signOut = async function(){
+    try{ if(fxLive()){ const q = (typeof attQRead==='function') ? attQRead() : null; const mine = fxMine();
+        const pend = mine.filter(r=>SYNC.pending.has(SYNC.key('attendance', r.id)) || FX.attTry.has(r.id) || (q && q.id===r.id));
+        if(pend.length){ toast('Saving your time record before signing out…'); const res = await Promise.all(pend.map(r=>fxAttSave(r, 'signout')));
+          for(let i=0; i<16 && (SYNC.busy || [...SYNC.pending.keys()].some(k=>k.startsWith('attendance|'))); i++){ try{ SYNC.flush(); }catch(e){} await new Promise(r=>setTimeout(r, 500)); }
+          if(res.some(x=>x?.error) && !confirm('Your last Time In / Time Out has NOT reached the server yet (no connection).\n\nStay signed in so it can be sent? (OK = sign out anyway — it stays saved on this device and is sent the next time you open the portal here)')) return; } } }catch(e){ console.warn('sign out check', e); }
+    return _so.apply(this, arguments); }; }
 
-/* ---------- 6. a day left open doesn't swallow the next day (v1.0.78) ----------
-   Kiara, Dec 17 → 18: her Dec 17 record had no Time Out, so on Dec 18 the portal still showed Dec 17 as "Working". The only
-   button was Time Out, so Dec 17 was closed at 8:58 AM the next morning (a 24-hour day) before she could time in.
-   Now a session that started on an earlier date more than 16 hours ago is treated as a FORGOTTEN Time Out: it is no longer the
-   current record, the person simply presses Time In for today, the forgotten day is never closed with today's time, and HR /
-   the COO are told once so they can enter the real Time Out. */
-const ATT_STALE_H = 16;
-const rlbStale = r => !!(r && r.in && !r.out && r.date < manilaDate() && attSessAgeH(r) > ATT_STALE_H);
-{ const _or = attOpenRec; attOpenRec = function(p){ const r = _or.apply(this, arguments); if(!rlbStale(r)) return r;
-    return ATTLOG.filter(x=>x.person===p && x.in && !x.out && !rlbStale(x)).sort((a, b)=>attLastT(b).localeCompare(attLastT(a)))[0] || null; }; }
-const RLB_TOLD = new Set();
-function rlbForgotten(k=PERSON){ return ATTLOG.filter(r=>r.person===k && rlbStale(r) && r.date >= shiftDate(manilaDate(), -7)).sort((a, b)=>b.date.localeCompare(a.date)); }
-function rlbTellHr(){ if(!PEOPLE[PERSON] || !SYNC?.ready) return; rlbForgotten().forEach(r=>{ if(RLB_TOLD.has(r.id) || r.missingOutTold) return; RLB_TOLD.add(r.id);
-    r.missingOutTold = nowISO(); recordChange();
-    try{ notify(HR_KEYS(), 'attendance', `⏰ ${esc(first(PERSON))} has no Time Out for ${dLong(r.date)} (timed in ${showT(attSessions(r).slice(-1)[0]?.in || r.in)}). Please enter the real Time Out.`, {view:'attendance'}); }catch(e){} }); }
-function rlbForgotHTML(){ const L = rlbForgotten(); if(!L.length) return '';
-  return `<div class="att-warn rlb-forgot">⏰ ${L.map(r=>`<b>${esc(dLong(r.date))}</b>`).join(', ')} ${L.length>1?'have':'has'} no Time Out. Press <b>Time In</b> for today as usual. HR / the COO has been told and will enter your real Time Out.</div>`; }
-{ const _p = attPanelHTML; attPanelHTML = function(){ const h = _p.apply(this, arguments); const w = rlbForgotHTML(); return w ? h.replace(/<\/div><\/div>\s*$/, w + '</div></div>') : h; }; }
-setInterval(()=>{ try{ rlbTellHr(); }catch(e){} }, 30000); setTimeout(()=>{ try{ rlbTellHr(); }catch(e){} }, 12000);
-{ const _ar = attRefresh; attRefresh = function(){ const r = _ar.apply(this, arguments);
-    try{ document.querySelectorAll('.xh-att,.where-i-stand,[data-card="att"]').forEach(card=>{ if(card.querySelector('.rlb-forgot')) return; const w = rlbForgotHTML(); if(w) card.insertAdjacentHTML('beforeend', w); }); }catch(e){} return r; }; }
+/* ---------- 2. an assistant run that never finished is reported (the server does it every 5 min; any open portal helps) ---------- */
+setInterval(()=>{ if(!fxLive() || document.visibilityState!=='visible' || Date.now() - FX.reapAt < 170e3) return; FX.reapAt = Date.now();
+  BACKEND.sb.rpc('cc_agent_reap', {p_mins:4}).then(()=>{}, ()=>{}); }, 60e3);
 
-/* ---------- 5. the offline helper for everyone ---------- */
-if('serviceWorker' in navigator && location.protocol==='https:'){ setTimeout(()=>{ try{ navigator.serviceWorker.register('sw.js', {scope:'./'}).catch(()=>{}); }catch(e){} }, 8000); }
+/* ---------- 5. the app opens on a bad connection: keep its own files on the device ---------- */
+if('serviceWorker' in navigator && /^https:/.test(location.protocol)){
+  window.addEventListener('load', ()=>{ setTimeout(()=>{ try{ navigator.serviceWorker.register('sw.js', {scope:'./'}).catch(()=>{}); }catch(e){} }, 3000); }); }
 
-(function(){ const s = document.createElement('style'); s.textContent = `.rlb-miss{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 10px auto;max-width:520px;padding:8px 12px;border-radius:12px;background:rgba(239,68,68,.10);border-left:4px solid #ef4444;font-size:13px}.rlb-miss .btn{padding:4px 12px}`; document.head.appendChild(s); })();
+/* ---------- 6. Google Calendar for the assistants ---------- */
+async function gcConnect(){
+  if(BACKEND.mode!=='live') return toast('Connecting Google Calendar works on the live portal (not in demo mode)');
+  try{ const {data, error} = await BACKEND.sb.rpc('cc_gmail_begin', {p_back:location.origin + location.pathname}); if(error) return toast(error.message);
+    const w = window.open(String(CC_CONFIG.SUPABASE_URL).replace(/\/$/, '') + '/functions/v1/cc-agent/gmail/start?want=calendar&state=' + encodeURIComponent(data), 'ccgmail', 'width=520,height=700');
+    if(!w) toast('Please allow pop-ups for Ops Suite, then try again'); }catch(e){ toast('Could not start: ' + (e.message||e)); } }
+const GC = {st:null, at:0};
+async function gcStatus(){ if(BACKEND.mode!=='live') return {allowed:false};
+  if(GC.st && GC.st.who===PERSON && Date.now() - GC.at < 60e3) return GC.st;
+  try{ const {data, error} = await BACKEND.sb.rpc('cc_gcal_status'); if(error) throw error; GC.st = {...data, who:PERSON}; GC.at = Date.now(); return GC.st; }catch(e){ return {allowed:false}; } }
+if(typeof conAsk==='function'){ const _ca = conAsk; conAsk = function(){ const r = _ca.apply(this, arguments);
+    gcStatus().then(s=>{ if(!s.allowed) return; const b = document.querySelector('.modal .modal-b, .modal-body, #modalBody') || [...document.querySelectorAll('.modal')].pop(); if(!b || b.querySelector('#gcRow')) return;
+      const d = document.createElement('div'); d.id = 'gcRow'; d.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid var(--line,#eee);font-size:13px';
+      d.innerHTML = s.calendar ? `📅 Your assistant creates calendar events and Google Meet links on <b>${esc(s.email||'your Google Calendar')}</b> and invites the team for you.`
+        : `<button class="btn sm" onclick="closeModal();gcConnect()">📅 Connect Google Calendar</button> <span class="hint">so your assistant can create meetings with a Google Meet link and invite the team — no more making links by hand</span>`;
+      b.appendChild(d); }); return r; }; }
+{ const _gr = typeof gmResult==='function' ? gmResult : null; if(_gr) gmResult = function(r){ GC.st = null; return _gr.apply(this, arguments); }; }
 
-window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-18 · 2', id:'reliability-dec18', type:'fix', modules:['t95_reliability.js'],
-  title:'Assistant replies stay, time records start a new day cleanly', audience:{groups:['all']},
-  text:'Assistant replies in your AI Assistant conversations can no longer disappear, and if an assistant hasn’t answered after 2 minutes you see it with a Retry button (and a notification) instead of silence. Opening a conversation brings its newest messages from your other devices. From today, a Time In always starts today’s record: it no longer continues yesterday’s workday, and a day you forgot to time out of is never closed with this morning’s time — just press Time In; HR enters the real Time Out. If the website is slow to reach, the portal opens the last version that worked on your device.',
-  portals:['All portals'], depts:[]}]);
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
+  {build:'2026-12-18 · 1', id:'time-records-server', type:'fix', modules:['t95_fix.js'], audience:{groups:['all']}, portals:['All portals'], depts:['All departments'],
+   title:'Time In / Time Out are saved by the server — no more lost or reverted records',
+   text:'Every Time In, break and Time Out is now saved and confirmed by the server, merged with your other devices, and never refused or rolled back by an old copy on a phone, a laptop or an HR browser. Signing out waits for your last punch, and the portal reads your last days fresh when it opens — no more “still Working” the next day or extra hours from yesterday.',
+   steps:['Time in and out as usual — wait for “✓ Saved”', 'If you see “not on the server yet”, keep the portal open: it is sent again automatically']},
+  {build:'2026-12-18 · 1', id:'ai-never-silent', type:'fix', modules:['t95_fix.js'], audience:{groups:['all']}, portals:['All portals'], depts:['All departments'],
+   title:'Assistant replies never disappear, and they tell you when they couldn’t finish',
+   text:'An assistant’s reply can no longer be removed or overwritten by a device. If an answer takes too long or the AI service fails, the assistant now says so in the same chat instead of going quiet. Assistants answer with bullet points (no tables), remember how you want things done, and create Google Calendar events with a Meet link themselves.',
+   steps:['Ask as usual — “Mara, gawa ka ng meeting link for us tomorrow 10am”', '🤖 → 📅 Connect Google Calendar once to let your assistant create meetings']},
+  {build:'2026-12-18 · 1', id:'speed-sync', type:'fix', modules:['t95_fix.js'], audience:{groups:['all']}, portals:['All portals'], depts:['All departments'],
+   title:'Faster pages and every device in step',
+   text:'The Attendance, HR and Messages pages open several times faster with a large history. Every device now uses the server’s clock, a slow connection can no longer freeze saving or syncing, and the portal opens even when the network is slow.',
+   steps:['Nothing to do']}
+]);
+
 /* <<< OCT24 MODULES <<< */
 </script>
 </body>

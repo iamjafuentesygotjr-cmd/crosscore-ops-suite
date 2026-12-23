@@ -20931,7 +20931,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-18 · 1';
+const BUILD_ID = '2026-12-23 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -37814,6 +37814,7 @@ setInterval(rdNotifySweep, 60e3);
       corrections re-evaluate the day, which flows into payroll as before. All times Asia/Manila. */
 const ATT_LIVE_H = 24;        /* an open session counts toward the hours for up to 24 h (a forgotten Time Out never inflates a day) */
 const ATT_REVIEW_H = 20;      /* a session longer than this is flagged for HR / COO review */
+const ATT_SEPARATE_FROM = '2026-12-18';   /* from this day a new day's Time In always starts that day's record */
 const ATT_CONT_H = 4;         /* PMs: a new Time In within 4 h after midnight-crossing work continues the same workday */
 const ATT_CONT_UNTIL = 12*60; /* …if it is before 12:00 noon */
 const mNow = () => manilaMins(nowISO());
@@ -37885,7 +37886,7 @@ setInterval(()=>{ try{ attQRestore(); }catch(e){} }, 45000);
     if(kind==='in' && attFlex(PERSON) && !(r0 && r0.in && !r0.out)){
       const d = manilaDate(), y = shiftDate(d, -1), prev = ATTLOG.find(x=>x.id===attId(PERSON, y)), today = ATTLOG.find(x=>x.id===attId(PERSON, d));
       const lastOut = prev?.out ? toMs(prev.out) : null, req = +apCfg().requiredMins || 480;
-      if(prev && lastOut && !today?.in && !attDayRec(PERSON, y) && Date.now()-lastOut < ATT_CONT_H*3600e3 && mNow() < ATT_CONT_UNTIL && workedMins(prev) < req){
+      if(d < ATT_SEPARATE_FROM && prev && lastOut && !today?.in && !attDayRec(PERSON, y) && Date.now()-lastOut < ATT_CONT_H*3600e3 && mNow() < ATT_CONT_UNTIL && workedMins(prev) < req){
         const now = nowISO(), cl = attPickClient(opts), pj = (opts.project ?? el('attProject')?.value ?? '').trim();
         prev.sessions = [...attSessions(prev), {in:now, out:null}]; prev.out = null; prev.client = cl; prev.project = pj; prev.events = prev.events||[]; prev.breaks = prev.breaks||[];
         prev.events.push({t:now, kind:'Time in', client:cl, project:pj, session:prev.sessions.length, note:'Overnight: continues the '+dShort(y)+' workday'});
@@ -37907,7 +37908,7 @@ setInterval(()=>{ try{ attQRestore(); }catch(e){} }, 45000);
 /* ---------- 2. flexible workday: overnight hours, finalization at noon the next day ---------- */
 /* an older split record (time out before midnight, time in again soon after) is counted toward the day it continues */
 function attContMins(k, d){
-  const r = ATTLOG.find(x=>x.id===attId(k, d)), n = ATTLOG.find(x=>x.id===attId(k, shiftDate(d, 1))); if(!r?.out || !n?.in) return 0;
+  const r = ATTLOG.find(x=>x.id===attId(k, d)), n = ATTLOG.find(x=>x.id===attId(k, shiftDate(d, 1))); if(!r?.out || !n?.in || shiftDate(d, 1) >= ATT_SEPARATE_FROM) return 0;
   let prevOut = toMs(r.out), mins = 0; const ss = attSessions(n).slice().sort((a,b)=>toMs(a.in)-toMs(b.in));
   for(const s of ss){ const a = toMs(s.in), b = s.out ? toMs(s.out) : null; if(!a || !b || a - prevOut > ATT_CONT_H*3600e3 || manilaMins(s.in) >= ATT_CONT_UNTIL || manilaDate(new Date(a))!==shiftDate(d, 1)) break;
     const br = (n.breaks||[]).reduce((t, x)=>{ const xs = toMs(x.s), xe = toMs(x.e); return xs && xe && xs>=a && xe<=b ? t + (xe-xs)/60000 : t; }, 0);
@@ -57103,6 +57104,111 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([
    text:'While you typed, a screen update (often when AI assistants were posting) could empty the message box, move the cursor or take you out of the box, so the rest of what you typed went nowhere. Your text, cursor and place now stay exactly as they were in every typing box — Messages, threads, chat heads, the client portal, AI windows and the status note.',
    portals:['All portals'], depts:['All departments'], audience:{groups:['all']}, steps:['Nothing to do — just type.']}
 ]);
+/* ===== t95_reliability.js — v1.0.77: assistant replies are never lost or silently missing, chats catch up on every device,
+   time records start a new day cleanly, and the portal still opens when the network to the website is slow (Dec 18 2026) =====
+   1. ASSISTANT REPLIES ARE PROTECTED. A browser can no longer remove a message from the database that its person didn't write
+      (for example an assistant's reply in an AI Assistant conversation), whatever code asked for it. The few clean-up commands
+      the COO / heads use in group chats still work. A blocked removal is put back on this screen and logged.
+   2. NO SILENT ASSISTANT. In an AI Assistant conversation, if the assistant hasn't answered 2 minutes after a message, the
+      conversation shows "Mara hasn't answered yet" with Retry, and the person gets a notification instead of silence.
+   3. CHATS CATCH UP. Opening a conversation (and coming back to the tab) asks the database for its latest messages, so what was
+      sent or answered on another device shows at once.
+   4. TIME RECORDS. From Dec 18 2026 a Time In on a new day always starts that day's record: it no longer continues the previous
+      day's workday, and early-morning hours are no longer added to the day before (older days are unchanged).
+   5. OPENS ON A SLOW / BLOCKED CONNECTION. The portal registers its offline helper for everyone; when the website can't be
+      reached, the last version that opened on this device starts instead, and it connects to the database as usual. */
+const RLB = {blocked:0, log:[], wait:new Map(), noted:new Set(), opened:new Map()};
+const rlbAiDm = c => !!(c && c.ai && c.kind==='dm');
+const rlbCanClean = () => (typeof isHead==='function' && isHead(PERSON)) || ROLE==='hr' || ROLE==='manager' || (typeof isFullAccess==='function' && isFullAccess());
+
+/* ---------- 1. a browser never removes messages it doesn't own ---------- */
+function rlbMayDelete(m){
+  if(!m) return true; if(m.by===PERSON) return true;
+  const c = CHATS.find(x=>x.id===m.chat); if(!c) return true;                       /* the whole conversation was removed */
+  if(typeof isAssistantKey==='function' && isAssistantKey(m.by) && !rlbAiDm(c) && rlbCanClean()) return true;   /* COO / head clean-up of assistant posts in a group */
+  return false; }
+{ const _df = SYNC.diff; SYNC.diff = function(){ const before = this.last?.messages; const n = _df.apply(this, arguments);
+    try{ if(!before) return n; let put = 0;
+      [...this.pending.entries()].forEach(([k, p])=>{ if(p.op!=='del' || p.c!=='messages') return; const j = before.get(String(p.id)); if(!j) return;
+        let m = null; try{ m = JSON.parse(j); }catch(e){ return; }
+        if(rlbMayDelete(m)) return;
+        this.pending.delete(k); if(!MESSAGES.some(x=>String(x.id)===String(p.id))) MESSAGES.push(m); this.last.messages.set(String(p.id), j); put++;
+        RLB.log.push({at:nowISO(), id:p.id, chat:m.chat, by:m.by}); });
+      if(put){ RLB.blocked += put; if(RLB.log.length > 50) RLB.log = RLB.log.slice(-50); MESSAGES.sort((a, b)=>(a.at||'').localeCompare(b.at||''));
+        console.warn(`[messages] kept ${put} message(s) another person or an assistant wrote — a browser may not remove them`); setTimeout(()=>{ try{ if(CURRENT==='chat' && CHAT_OPEN){ const c = CHATS.find(x=>x.id===CHAT_OPEN); if(c) updateMessages(c); } }catch(e){} }, 0); }
+    }catch(e){ console.warn('message guard', e); }
+    return n - 0; }; }
+
+/* ---------- 2. an assistant that hasn't answered says so ---------- */
+const RLB_WAIT_MS = 120e3;
+function rlbAgentOf(c){ return String(c?.agent || (c?.members||[]).find(k=>typeof isAssistantKey==='function' && isAssistantKey(k)) || '').replace(/^asst:/, ''); }
+function rlbAnswered(m){ return MESSAGES.some(x=>x.chat===m.chat && typeof isAssistantKey==='function' && isAssistantKey(x.by) && (x.replyTo===m.id || String(x.at||'') >= String(m.at||''))); }
+function rlbWatch(){
+  if(!SYNC?.ready || !PEOPLE[PERSON]) return; const now = Date.now();
+  MESSAGES.filter(m=>m.by===PERSON && m.text && !m.deleted && now - Date.parse(m.at||0) < 30*60e3).forEach(m=>{
+    const c = CHATS.find(x=>x.id===m.chat); if(!rlbAiDm(c) || RLB.noted.has(m.id)) return;
+    const later = MESSAGES.some(x=>x.chat===m.chat && x.by===PERSON && String(x.at||'') > String(m.at||''));   /* only the latest unanswered message */
+    if(later || rlbAnswered(m)) { RLB.wait.delete(m.id); return; }
+    if(now - Date.parse(m.at||0) < RLB_WAIT_MS) { RLB.wait.set(m.id, m.chat); return; }
+    RLB.noted.add(m.id); RLB.wait.set(m.id, m.chat);
+    const who = (typeof aicAgentName==='function' ? aicAgentName(rlbAgentOf(c)) : '') || 'The assistant';
+    try{ NOTIFS2.unshift({id:uid('N'), to:PERSON, type:'message', text:`⚠️ ${esc(who)} hasn’t answered your message yet: “${esc(String(m.text).slice(0, 70))}”. Open the conversation and press Retry.`, link:{view:'chat', arg:c.id, msg:m.id}, by:'asst:' + (rlbAgentOf(c) || 'assistant'), at:nowISO(), read:false}); recordChange(); }catch(e){}
+    rlbPaint(); });
+  rlbPaint(); }
+function rlbRetry(id){ const m = MESSAGES.find(x=>x.id===id); if(!m) return; RLB.noted.delete(id); RLB.wait.delete(id);
+  try{ if(typeof AGENT!=='undefined'){ AGENT.sent.delete(id); AGENT.legacy.delete(id); AGENT.down = 0; } }catch(e){}
+  try{ if(typeof AIC!=='undefined') AIC.seen.delete(id); }catch(e){}
+  m.at = m.at || nowISO(); m.retry = (m.retry||0) + 1; m.retriedAt = nowISO(); recordChange();
+  try{ if(typeof agentOn==='function' && agentOn() && typeof agentSend==='function') agentSend(m); else if(typeof aicScan==='function') setTimeout(()=>aicScan(), 200); }catch(e){ console.warn('retry', e); }
+  toast('Asked again — the answer will appear here'); rlbPaint(); }
+function rlbPaint(){
+  try{ document.querySelectorAll('.rlb-miss').forEach(n=>{ const id = n.dataset.id; const m = MESSAGES.find(x=>x.id===id); if(!m || !RLB.noted.has(id) || rlbAnswered(m)) n.remove(); });
+    if(CURRENT!=='chat' || !CHAT_OPEN) return; const c = CHATS.find(x=>x.id===CHAT_OPEN); if(!rlbAiDm(c)) return;
+    [...RLB.noted].forEach(id=>{ const m = MESSAGES.find(x=>x.id===id); if(!m || m.chat!==c.id || rlbAnswered(m) || document.querySelector(`.rlb-miss[data-id="${id}"]`)) return;
+      const anchor = el('mw-'+id) || document.querySelector(`.msg[data-mid="${id}"]`)?.closest('.mwrap'); if(!anchor) return;
+      const who = (typeof aicAgentName==='function' ? aicAgentName(rlbAgentOf(c)) : '') || 'The assistant';
+      anchor.insertAdjacentHTML('afterend', `<div class="rlb-miss" data-id="${esc(id)}" role="status"><span>⚠️ ${esc(who)} hasn’t answered this yet.</span><button class="btn primary" onclick="rlbRetry('${esc(id)}')">Retry</button></div>`); }); }catch(e){} }
+setInterval(()=>{ try{ rlbWatch(); }catch(e){ console.warn('assistant watch', e); } }, 15000);
+{ const _ore = onRemoteEvent; onRemoteEvent = function(ev){ const r = _ore.apply(this, arguments); if(ev?.coll==='messages') setTimeout(()=>{ try{ rlbPaint(); }catch(e){} }, 120); return r; }; }
+
+/* ---------- 3. opening a conversation brings its latest messages ---------- */
+function rlbCatchUp(chatId){ if(!chatId || typeof fetchChat!=='function' || BACKEND?.mode!=='live') return; const t = RLB.opened.get(chatId) || 0; if(Date.now() - t < 20e3) return;
+  RLB.opened.set(chatId, Date.now()); fetchChat(chatId).then(()=>{ try{ const c = CHATS.find(x=>x.id===chatId); if(c && CURRENT==='chat' && CHAT_OPEN===chatId) updateMessages(c); rlbPaint(); }catch(e){} }); }
+{ const _rc = RENDER.chat; RENDER.chat = function(){ const r = _rc.apply(this, arguments); try{ rlbCatchUp(CHAT_OPEN); setTimeout(rlbPaint, 60); }catch(e){} return r; }; }
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && CURRENT==='chat' && CHAT_OPEN){ RLB.opened.delete(CHAT_OPEN); rlbCatchUp(CHAT_OPEN); } });
+
+
+/* ---------- 6. a day left open doesn't swallow the next day (v1.0.78) ----------
+   Kiara, Dec 17 → 18: her Dec 17 record had no Time Out, so on Dec 18 the portal still showed Dec 17 as "Working". The only
+   button was Time Out, so Dec 17 was closed at 8:58 AM the next morning (a 24-hour day) before she could time in.
+   Now a session that started on an earlier date more than 16 hours ago is treated as a FORGOTTEN Time Out: it is no longer the
+   current record, the person simply presses Time In for today, the forgotten day is never closed with today's time, and HR /
+   the COO are told once so they can enter the real Time Out. */
+const ATT_STALE_H = 16;
+const rlbStale = r => !!(r && r.in && !r.out && r.date < manilaDate() && attSessAgeH(r) > ATT_STALE_H);
+{ const _or = attOpenRec; attOpenRec = function(p){ const r = _or.apply(this, arguments); if(!rlbStale(r)) return r;
+    return ATTLOG.filter(x=>x.person===p && x.in && !x.out && !rlbStale(x)).sort((a, b)=>attLastT(b).localeCompare(attLastT(a)))[0] || null; }; }
+const RLB_TOLD = new Set();
+function rlbForgotten(k=PERSON){ return ATTLOG.filter(r=>r.person===k && rlbStale(r) && r.date >= shiftDate(manilaDate(), -7)).sort((a, b)=>b.date.localeCompare(a.date)); }
+function rlbTellHr(){ if(!PEOPLE[PERSON] || !SYNC?.ready) return; rlbForgotten().forEach(r=>{ if(RLB_TOLD.has(r.id) || r.missingOutTold) return; RLB_TOLD.add(r.id);
+    r.missingOutTold = nowISO(); recordChange();
+    try{ notify(HR_KEYS(), 'attendance', `⏰ ${esc(first(PERSON))} has no Time Out for ${dLong(r.date)} (timed in ${showT(attSessions(r).slice(-1)[0]?.in || r.in)}). Please enter the real Time Out.`, {view:'attendance'}); }catch(e){} }); }
+function rlbForgotHTML(){ const L = rlbForgotten(); if(!L.length) return '';
+  return `<div class="att-warn rlb-forgot">⏰ ${L.map(r=>`<b>${esc(dLong(r.date))}</b>`).join(', ')} ${L.length>1?'have':'has'} no Time Out. Press <b>Time In</b> for today as usual. HR / the COO has been told and will enter your real Time Out.</div>`; }
+{ const _p = attPanelHTML; attPanelHTML = function(){ const h = _p.apply(this, arguments); const w = rlbForgotHTML(); return w ? h.replace(/<\/div><\/div>\s*$/, w + '</div></div>') : h; }; }
+setInterval(()=>{ try{ rlbTellHr(); }catch(e){} }, 30000); setTimeout(()=>{ try{ rlbTellHr(); }catch(e){} }, 12000);
+{ const _ar = attRefresh; attRefresh = function(){ const r = _ar.apply(this, arguments);
+    try{ document.querySelectorAll('.xh-att,.where-i-stand,[data-card="att"]').forEach(card=>{ if(card.querySelector('.rlb-forgot')) return; const w = rlbForgotHTML(); if(w) card.insertAdjacentHTML('beforeend', w); }); }catch(e){} return r; }; }
+
+/* ---------- 5. the offline helper for everyone ---------- */
+if('serviceWorker' in navigator && location.protocol==='https:'){ setTimeout(()=>{ try{ navigator.serviceWorker.register('sw.js', {scope:'./'}).catch(()=>{}); }catch(e){} }, 8000); }
+
+(function(){ const s = document.createElement('style'); s.textContent = `.rlb-miss{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 10px auto;max-width:520px;padding:8px 12px;border-radius:12px;background:rgba(239,68,68,.10);border-left:4px solid #ef4444;font-size:13px}.rlb-miss .btn{padding:4px 12px}`; document.head.appendChild(s); })();
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-18 · 2', id:'reliability-dec18', type:'fix', modules:['t95_reliability.js'],
+  title:'Assistant replies stay, time records start a new day cleanly', audience:{groups:['all']},
+  text:'Assistant replies in your AI Assistant conversations can no longer disappear, and if an assistant hasn’t answered after 2 minutes you see it with a Retry button (and a notification) instead of silence. Opening a conversation brings its newest messages from your other devices. From today, a Time In always starts today’s record: it no longer continues yesterday’s workday, and a day you forgot to time out of is never closed with this morning’s time — just press Time In; HR enters the real Time Out. If the website is slow to reach, the portal opens the last version that worked on your device.',
+  portals:['All portals'], depts:[]}]);
 /* ===== t95_fix.js — build 2026-12-18 · 1: time records that stay saved, replies that never vanish, faster HR pages, every device in step =====
    Investigated with the live code (v1.0.76) and the database rules. What was found and fixed:
    1. TIME IN / TIME OUT. (a) A punch on a day that an HR / Finance browser had already closed (e.g. closed as "Absent" from an
@@ -57370,6 +57476,67 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-18 · 1', 
   title:'📝 Meeting minutes written, sent and followed up by the assistants',
   text:'Every Google Meet booked through an assistant or on a manager’s connected Google Calendar gets a notes bot (e.g. “Mara · Cross Core notes” — let it in). After the call the organizer’s assistant writes the minutes (summary, decisions, action items with owners and deadlines only when agreed), saves them in Calendar → 📝 Meeting Minutes and the MOM Google Sheet, posts the summary in the team’s GC, sends each person their own action items, and reminds and follows up until they are done. Management meetings stay confidential. No bot? Upload or paste the transcript.',
   steps:['Calendar → 📝 Meeting Minutes', 'Tell your assistant “done na yung …” to close your action item', 'No bot? “＋ Minutes from a transcript”, or send the transcript to your assistant']}]);
+
+/* ===== t97_chatmem.js — build 2026-12-23 · 1: Messages no longer runs a tablet or phone out of memory =====
+   What happened (Tricia, Dec 21): one or two minutes after opening Messages her tab died with "Aw, Snap!". Opening a
+   conversation downloaded EVERY photo and video in it, one after the other, at full camera size — also the ones far above
+   the screen — and every new message asked for the same files again. A tablet's browser tab runs out of memory and is closed.
+   1. A photo, video or voice message loads only when it is on or near the screen.
+   2. Large photos are shown as a small copy; tapping one opens the full-size original.
+   3. A video that scrolls away (and isn't playing) is let go again.
+   4. No falling snow over Messages; on tablets, phones and low-memory computers the garland lights stand still. */
+const CM = {io:new Map(), thumbs:new Map(), q:[], busy:0, MAX:120, W:900, BIG:350*1024};
+const cmLite = () => { try{ return (navigator.deviceMemory||8) <= 4 || matchMedia('(pointer: coarse)').matches; }catch(e){ return false; } };
+const cmSel = 'img.chat-img:not([src]),video.chat-video:not([src]),audio.chat-audio:not([src])';
+const cmFile = n => { try{ return JSON.parse(n.dataset.f); }catch(e){ return null; } };
+const cmKey = f => f.path || f.idb || f.url || (f.data||'').length + (f.data||'').slice(0, 80) + (f.data||'').slice(-40);
+/* one request per file, shared by everything that asks for it */
+function cmUrl(f){ const k = cmKey(f); let u = MEDIA_URL[k]; if(u && u.exp > Date.now()) return u.p || Promise.resolve(u.url);
+  u = MEDIA_URL[k] = {exp:Date.now() + 50*60e3}; u.p = Promise.resolve(BACKEND.fileUrl(f)).then(url=>{ u.url = url; u.p = null; return url; }, e=>{ delete MEDIA_URL[k]; throw e; }); return u.p; }
+function cmRun(){ while(CM.busy < 2 && CM.q.length){ const j = CM.q.pop(); CM.busy++; Promise.resolve().then(j).catch(()=>{}).then(()=>{ CM.busy--; cmRun(); }); } }   /* newest request first: what you are looking at now */
+/* a small copy of a big photo (the original is untouched) */
+async function cmThumb(f, url){
+  const k = cmKey(f), had = CM.thumbs.get(k); if(had){ CM.thumbs.delete(k); CM.thumbs.set(k, had); return had; }
+  if(typeof createImageBitmap!=='function' || /gif|svg/i.test((f.type||'') + (f.name||'')) || (f.size && f.size < CM.BIG)) return url;
+  const r = await fetch(url); if(!r.ok) return url; const b = await r.blob(); if(b.size < CM.BIG) return url;
+  const bm = await createImageBitmap(b); const s = Math.min(1, CM.W / Math.max(bm.width, bm.height)); if(s===1){ bm.close(); return url; }
+  const c = document.createElement('canvas'); c.width = Math.round(bm.width*s); c.height = Math.round(bm.height*s); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); bm.close();
+  const out = await new Promise(ok=>c.toBlob(ok, 'image/webp', .82)); c.width = c.height = 0; if(!out) return url;
+  const t = URL.createObjectURL(out); CM.thumbs.set(k, t);
+  if(CM.thumbs.size > CM.MAX) for(const [ok, ou] of CM.thumbs){ if(CM.thumbs.size <= CM.MAX) break; if(ok===k || document.querySelector(`img[src="${ou}"]`)) continue; CM.thumbs.delete(ok); URL.revokeObjectURL(ou); }
+  return t; }
+const cmStick = n => { const sc = n.closest('#chatScroll,#thrScroll'); if(sc && sc.dataset.stick==='1') sc.scrollTop = sc.scrollHeight; };
+function cmFail(n){ if(n.isConnected) n.replaceWith(Object.assign(document.createElement('span'), {className:'hint', textContent:n.tagName==='AUDIO' ? 'Could not load this voice message' : 'Could not load this file'})); }
+function cmLoad(n){ if(n._cmL || n.getAttribute('src')) return; const f = cmFile(n); if(!f) return; n._cmL = true;
+  CM.q.push(async ()=>{ try{ if(!n.isConnected || (!n._cmV && n._cmO)) return;      /* scrolled past before its turn came */
+      const url = await cmUrl(f); if(!n.isConnected) return;
+      if(n.tagName!=='IMG'){ n.src = url; return; }
+      let src = url; try{ src = await cmThumb(f, url); }catch(e){ src = url; }
+      n.decoding = 'async'; n.onload = ()=>cmStick(n); n.src = src; }
+    catch(e){ cmFail(n); } finally{ n._cmL = false; } }); cmRun(); }
+function cmSeen(list){ list.forEach(x=>{ const n = x.target; n._cmV = x.isIntersecting;
+    if(x.isIntersecting) cmLoad(n);
+    else if(n.tagName==='VIDEO' && n.getAttribute('src') && n.paused && !n.currentTime && document.fullscreenElement!==n && document.pictureInPictureElement!==n){ n.removeAttribute('src'); try{ n.load(); }catch(e){} } }); }
+function cmRoot(n){ for(let p = n.parentElement; p && p!==document.body; p = p.parentElement){ const o = getComputedStyle(p).overflowY; if(o==='auto' || o==='scroll') return p; } return null; }
+function cmWatch(n){ if(n._cmO) return; if(typeof IntersectionObserver!=='function'){ cmLoad(n); return; }
+  CM.io.forEach((io, r)=>{ if(r && !r.isConnected){ io.disconnect(); CM.io.delete(r); } });
+  const root = cmRoot(n); let io = CM.io.get(root); if(!io){ io = new IntersectionObserver(cmSeen, {root, rootMargin:'500px 0px'}); CM.io.set(root, io); }
+  n._cmO = true; io.observe(n); }
+hydrateChatMedia = async function(root){ const R = root || document;
+  R.querySelectorAll('video').forEach(v=>{ v.controls = true; v.playsInline = true; v.removeAttribute('controlslist'); if(!v.getAttribute('preload') || v.getAttribute('preload')==='auto') v.setAttribute('preload', 'metadata'); });
+  R.querySelectorAll(cmSel).forEach(cmWatch); };
+/* tapping a photo opens the original, not the small copy */
+{ const _vm = viewMedia; viewMedia = function(img){ const f = cmFile(img); if(!f || !/^blob:/.test(img.getAttribute('src')||'')) return _vm.apply(this, arguments);
+    cmUrl(f).then(u=>_vm.call(this, {dataset:img.dataset, src:u}), ()=>_vm.call(this, img)); }; }
+/* decoration: never over a conversation */
+if(typeof xmSnowWanted==='function'){ const _sw = xmSnowWanted; xmSnowWanted = function(){ if(CURRENT==='chat') return false; return _sw.apply(this, arguments); }; }
+try{ if(cmLite()) document.documentElement.classList.add('cc-lite'); }catch(e){}
+(function(){ const s = document.createElement('style'); s.textContent = `img.chat-img:not([src]){min-height:180px;background:var(--line-2)}.bx-im img.chat-img:not([src]){min-height:140px}
+html.xmas.cc-lite .xm-garland i{animation:none}#chatScroll .mwrap:not(:last-child) .rc-sending svg{animation:none}`; document.head.appendChild(s); })();
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-23 · 1', id:'chat-memory', type:'fix', modules:['t97_chatmem.js'],
+  title:'Messages no longer crashes on tablets and phones', audience:{groups:['all']},
+  text:'Opening a conversation loaded every photo and video in it at full size, which could close the page with “Aw, Snap!” after a minute or two. Photos, videos and voice messages now load only when you scroll to them, and big photos show as a small copy. Tap a photo to see it in full size.',
+  portals:['All portals'], depts:['All departments'], steps:['Refresh the portal once.']}]);
 
 /* <<< OCT24 MODULES <<< */
 </script>

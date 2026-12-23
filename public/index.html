@@ -3595,9 +3595,11 @@ const emp = id => EMPLOYEES.find(e=>e.id===id) || (PEOPLE[id] ? {...PEOPLE[id], 
 const uid = (p='X') => p+'-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 var CC_SKEW = 0; const nowISO = () => new Date(Date.now() + CC_SKEW).toISOString();
 const manilaDate = (d=new Date()) => new Date(d.getTime()+8*3600e3).toISOString().slice(0,10);
-const clock = iso => iso ? new Date(iso).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Manila'}) : '—';
-const dstr = iso => iso ? new Date(iso).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'Asia/Manila'}) : '—';
-const dtstr = iso => iso ? new Date(iso).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Manila'}) : '—';
+const ccFmt = (loc, o) => { const f = new Intl.DateTimeFormat(loc, o), M = new Map(); return v => { let r = M.get(v); if(r===undefined){ const d = new Date(v); r = isNaN(d) ? 'Invalid Date' : f.format(d); if(typeof v==='string'){ if(M.size > 20000) M.clear(); M.set(v, r); } } return r; }; };
+const ccClock = ccFmt('en-US',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Manila'}), ccDstr = ccFmt('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'Asia/Manila'}), ccDt = ccFmt('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Manila'}), ccFd = ccFmt('en-PH',{month:'short',day:'numeric'});
+const clock = iso => iso ? ccClock(iso) : '—';
+const dstr = iso => iso ? ccDstr(iso) : '—';
+const dtstr = iso => iso ? ccDt(iso) : '—';
 function ago(iso){ if(!iso) return ''; const s=(Date.now()-new Date(iso).getTime())/1000; if(isNaN(s)) return String(iso);
   if(s<45) return 'Just now'; if(s<3600) return Math.round(s/60)+' min ago'; if(s<86400) return Math.round(s/3600)+' hr ago';
   if(s<172800) return 'Yesterday'; return dstr(iso); }
@@ -3886,7 +3888,7 @@ function notify(to, type, text, link){
     NOTIFS2.unshift({id:uid('N'), to:k, type, text, link:link||null, by:PERSON, at:nowISO(), read:false});
   });
 }
-const myNotifs = () => NOTIFS2.filter(n=>n.to===PERSON).sort((a,b)=>b.at.localeCompare(a.at));
+const myNotifs = () => NOTIFS2.filter(n=>n.to===PERSON && (typeof ceoKeeps!=='function' || PERSON!==ceoKeyNow() || S().ceoOps===true || ceoKeeps(n))).sort((a,b)=>b.at.localeCompare(a.at));
 let NF = 'all';
 function renderNotifs(){
   const list = el('notifList'); if(!list || !PEOPLE[PERSON]) return;
@@ -4219,7 +4221,7 @@ function recordChange(){
 }
 /* safety net: catch any edit that forgot to call recordChange */
 var CC_ACT = Date.now(), CC_DIFFAT = 0; ['pointerdown','keydown','input','change','touchstart'].forEach(t=>document.addEventListener(t, ()=>{ CC_ACT = Date.now(); }, {capture:true, passive:true}));
-setInterval(()=>{ if(!SYNC.ready || document.hidden) return; const now = Date.now(); if(now - CC_ACT > 5000 && now - CC_DIFFAT < 15000) return; CC_DIFFAT = now; if(SYNC.diff()) SYNC.schedule(); }, 3000);
+setInterval(()=>{ if(!SYNC.ready || document.hidden) return; const now = Date.now(); if((now - CC_ACT > 5000 || now - CC_ACT < 900) && now - CC_DIFFAT < 15000) return; CC_DIFFAT = now; if(SYNC.diff()) SYNC.schedule(); }, 3000);
 window.addEventListener('online', ()=>{ BACKEND && (BACKEND.online=true); syncUI(); SYNC.flush(); if(BACKEND?.mode==='live') SYNC.resync(); });
 window.addEventListener('offline', ()=>{ BACKEND && (BACKEND.online=false); syncUI(); });
 
@@ -14392,7 +14394,7 @@ const shortWhen = iso => dstr(iso)===dstr(nowISO()) ? clock(iso) : dstr(iso);
 
 /* unread: a thread reply counts only for the people taking part in that thread */
 unreadIn = function(id){ const lr = chatLastRead(id);
-  return (msgIx().ch.get(id)||[]).reduce((n,m)=>n+(m.chat===id && m.by!==PERSON && m.at>lr && (!m.thread || inThread(m)) ? 1 : 0), 0); };
+  return (msgIx().ch.get(id)||[]).reduce((n,m)=>n+(m.at>lr && m.chat===id && m.by!==PERSON && (!m.thread || inThread(m)) ? 1 : 0), 0); };
 { const _mp = msgPreview; msgPreview = function(m){ const s = _mp(m); return m && m.thread ? '↪ '+s : s; }; }
 
 function msgCore(m, prev, o={}){
@@ -18431,7 +18433,7 @@ function rcStatus(m, M){
 }
 function rcPaint(){
   const S = document.querySelectorAll('.rcpt[data-rc]'); if(!S.length) return; const M = rcMap();
-  S.forEach(s=>{ const m = MESSAGES.find(x=>x.id===s.dataset.rc); if(!m || m.by!==PERSON || m.deleted){ s.innerHTML = ''; return; }
+  S.forEach(s=>{ const m = msgIx().id.get(s.dataset.rc); if(!m || m.by!==PERSON || m.deleted){ s.innerHTML = ''; return; }
     const st = rcStatus(m, M); if(!st){ s.innerHTML = ''; return; }
     const faces = st.group && st.seen.length ? `<span class="rc-faces">${st.seen.slice(0,3).map(k=>av(P(k))).join('')}</span>` : '';
     const sig = st.k+'|'+st.label+'|'+st.seen.join(','); if(s.dataset.sig===sig) return; s.dataset.sig = sig;
@@ -20133,7 +20135,7 @@ const cooKey = () => Object.keys(PEOPLE).find(k=>PEOPLE[k]?.role==='coo') || (PE
     if(k && !L.some(a=>a.id===COO_ASST) && !(S().pmAssistants||[]).some(a=>a.id===COO_ASST && a.off)) L.push({id:COO_ASST, pm:k, name:'COO Assistant', face:k, coo:true, key:'asst:'+COO_ASST});
     return L; }; }
 const isCooA = a => a && (a.id===COO_ASST || a.coo);
-const fmtD = d => d ? new Date(String(d).length===10 ? d+'T00:00:00' : d).toLocaleDateString('en-PH', {month:'short', day:'numeric'}) : '';
+const fmtD = d => d ? ccFd(String(d).length===10 ? d+'T00:00:00' : d) : '';
 
 /* evaluations: 3rd month and monthly */
 const evalDate = v => { const d = new Date(v.date || v.at || 0); return isNaN(d) ? null : d; };
@@ -20931,7 +20933,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-23 · 1';
+const BUILD_ID = '2026-12-23 · 2';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -29969,7 +29971,7 @@ function bxAnswer(mid){ const ring = el('callRing'); if(ring && ring.dataset.id=
 /* an incoming call for me, still ringing (≤ 45 s, not answered, declined or started by me) */
 function bxRingingCall(chat){
   if(!PEOPLE[PERSON]) return null; const cut = new Date(Date.now()-45e3).toISOString();
-  return MESSAGES.filter(m=>m.chat===chat && m.kind==='call' && m.callId && m.status==='live' && m.by!==PERSON && m.at > cut && !(m.joined||[]).includes(PERSON) && !BX.declined.has(m.id) && CALL?.msgId!==m.id).pop() || null; }
+  return (msgIx().ch.get(chat)||[]).filter(m=>m.kind==='call' && m.chat===chat && m.callId && m.status==='live' && m.by!==PERSON && m.at > cut && !(m.joined||[]).includes(PERSON) && !BX.declined.has(m.id) && CALL?.msgId!==m.id).pop() || null; }
 const bxRinging = chat => !!bxRingingCall(chat) && !BX.ringHidden.has(bxRingingCall(chat)?.id);
 /* the ring pop-up: Answer / Decline, voice or video */
 { const _ci = checkIncomingCalls; checkIncomingCalls = function(){
@@ -37828,7 +37830,7 @@ const attFlex = k => apSched(k)?.type==='flexible';
 /* ---------- 1. open sessions never disappear ---------- */
 function attSessAgeH(r){ const t = toMs(attSessions(r).slice(-1)[0]?.in || r?.in); return t ? (Date.now()-t)/3600e3 : 0; }
 attOpenRec = function(p){ const cut = Date.now() - 7*864e5;
-  return ATTLOG.filter(r=>r.person===p && r.in && !r.out).map(r=>({r, s:toMs(attSessions(r).slice(-1)[0]?.in||r.in)||0})).filter(x=>x.s>cut).sort((a,b)=>b.s-a.s)[0]?.r || null; };
+  let best = null, bs = cut; for(const r of ATTLOG){ if(r.out || !r.in || r.person!==p) continue; const s = toMs(attSessions(r).slice(-1)[0]?.in||r.in)||0; if(s > bs){ bs = s; best = r; } } return best; };
 workedMins = function(r){
   if(!r?.in) return 0;
   const S_ = attSessions(r);
@@ -57536,6 +57538,65 @@ html.xmas.cc-lite .xm-garland i{animation:none}#chatScroll .mwrap:not(:last-chil
 window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-23 · 1', id:'chat-memory', type:'fix', modules:['t97_chatmem.js'],
   title:'Messages no longer crashes on tablets and phones', audience:{groups:['all']},
   text:'Opening a conversation loaded every photo and video in it at full size, which could close the page with “Aw, Snap!” after a minute or two. Photos, videos and voice messages now load only when you scroll to them, and big photos show as a small copy. Tap a photo to see it in full size.',
+  portals:['All portals'], depts:['All departments'], steps:['Refresh the portal once.']}]);
+
+/* ===== t98_smooth.js — build 2026-12-23 · 2: smooth mode, less work per click, and operational notices only to the COO =====
+   1. SMOOTH MODE. No falling snow, no blurred-glass panels, no endless decorations — these keep a laptop or phone busy
+      even when nobody touches it. On by itself for Pau and Tricia, on phones / tablets, on computers with 4 GB or less, and
+      on any device that is measured to be slow. Anyone can switch it: ❄ Christmas look → Smooth mode.
+   2. LESS WORK PER CLICK. Opening a page or receiving a message used to compare every record several times in a row; it is
+      now done once, right after the page is on screen. Your own saves are not delayed.
+   3. PAU'S NOTICES. Operational notices (clock-ins, attendance, reports, assignments, approvals, HR and system updates) go to
+      the COO only. Pau keeps announcements, applications and hiring, tags, messages, calls, meetings, and payroll / documents
+      that need her as CEO. The server does the same for every device (supabase/update-dec23-ceo-notices.sql). */
+const SMO = {key:'cc-smooth', who:['paul','tricia'], on:false};
+const smoGet = () => { try{ return localStorage.getItem(SMO.key) || 'auto'; }catch(e){ return 'auto'; } };
+function smoWant(){ const v = smoGet(); if(v==='on' || v==='slow') return true; if(v==='off') return false;
+  return SMO.who.includes(PERSON) || cmLite() || (navigator.hardwareConcurrency||8) <= 2; }
+function smoApply(){ SMO.on = smoWant(); document.documentElement.classList.toggle('cc-smooth', SMO.on); try{ if(SMO.on) document.body.classList.add('glass-lite'); }catch(e){}
+  try{ if(typeof xmSnowWanted==='function') xmSnowWanted() ? xmSnowStart() : xmSnowStop(); }catch(e){} }
+function smoSet(on){ try{ localStorage.setItem(SMO.key, on ? 'on' : 'off'); }catch(e){} if(!on) document.body.classList.remove('glass-lite'); smoApply(); toast(on ? 'Smooth mode is on — fewer effects, faster portal' : 'Smooth mode is off'); }
+if(typeof xmSnowWanted==='function'){ const _sw = xmSnowWanted; xmSnowWanted = function(){ return SMO.on ? false : _sw.apply(this, arguments); }; }
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); try{ smoApply(); }catch(e){} return r; }; }
+if(typeof xmMenu==='function'){ const _xm = xmMenu; xmMenu = function(){ const r = _xm.apply(this, arguments); try{ el('modalBody').insertAdjacentHTML('afterbegin', `<label class="xm-row" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)"><span><b style="display:block">Smooth mode</b><span class="hint">Fewer effects, for a faster portal on this device</span></span><input type="checkbox" ${SMO.on?'checked':''} onchange="smoSet(this.checked)" style="width:20px;height:20px;accent-color:#B3122E"></label>`); }catch(e){} return r; }; }
+/* a device that can't keep up is noticed once, on a quiet screen */
+setTimeout(function smoTest(){ if(SMO.on || smoGet()!=='auto' || document.hidden || !PEOPLE[PERSON]) return; let n = 0; const t0 = performance.now();
+  const k = t => { n++; if(t - t0 < 3000) return requestAnimationFrame(k); if(!document.hidden && n/((performance.now()-t0)/1000) < 35){ try{ localStorage.setItem(SMO.key, 'slow'); }catch(e){} smoApply(); } }; requestAnimationFrame(k); }, 25000);
+(function(){ const s = document.createElement('style'); s.textContent = `
+html.cc-smooth *,html.cc-smooth *::before,html.cc-smooth *::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.cc-smooth .topbar{background:var(--panel)!important}html.cc-smooth .modal .box,html.cc-smooth .drawer,html.cc-smooth .bub-glass,html.cc-smooth .dk-bar{background-color:var(--panel)!important}
+html.cc-smooth .xm-garland{filter:none!important}html.cc-smooth .xm-garland i,html.cc-smooth .xm-orns,html.cc-smooth .xm-orns *,html.cc-smooth .sdot,html.cc-smooth .sdot::after{animation:none!important}
+html.cc-smooth #xmSnow{display:none!important}html.cc-smooth .view,html.cc-smooth .card,html.cc-smooth .mw-new{animation-duration:.01s!important}`; document.head.appendChild(s); })();
+
+/* 2. one comparison after the page is drawn, not one per part of the page */
+const SMR = {depth:0, dirty:false, t:null};
+function smrFlush(){ clearTimeout(SMR.t); SMR.t = null; if(!SMR.dirty) return; SMR.dirty = false; try{ SMR.rc(); }catch(e){ console.warn('save after drawing', e); } }
+{ SMR.rc = recordChange; recordChange = function(){ if(SMR.depth){ SMR.dirty = true; if(!SMR.t) SMR.t = setTimeout(smrFlush, 60); return; } SMR.dirty = false; return SMR.rc.apply(this, arguments); }; }
+{ const _go = go; go = function(){ SMR.depth++; try{ return _go.apply(this, arguments); } finally{ SMR.depth--; } }; }
+{ const _ore = onRemoteEvent; onRemoteEvent = function(){ SMR.depth++; try{ return _ore.apply(this, arguments); } finally{ SMR.depth--; } }; }
+window.addEventListener('pagehide', smrFlush); document.addEventListener('visibilitychange', ()=>{ if(document.hidden) smrFlush(); });
+/* the side panel is only rebuilt when something in it changed */
+if(typeof xPanelHTML==='function'){ const _xp = xPanel; let last = '', node = null; xPanel = function(keepFocus){ const p = el('xPanel'); if(!p) return; let h = ''; try{ h = xPanelHTML(); }catch(e){ return _xp.apply(this, arguments); }
+    if(p===node && h===last && p.firstElementChild) return; const r = _xp.apply(this, arguments); node = p; last = h; return r; }; }
+
+/* the counters (menu badges) are refreshed once after a burst of changes */
+{ const _ub = updateBadges; let t = null, at = 0; updateBadges = function(){ clearTimeout(t); const wait = Date.now() - at > 1500 ? 90 : 350; t = setTimeout(()=>{ at = Date.now(); try{ _ub(); }catch(e){ console.warn('badges', e); } }, wait); }; }
+
+/* 3. who gets an operational notice */
+const ceoKeyNow = () => (typeof pvCeo==='function' && pvCeo()) || 'paul';
+const CEO_TYPES = ['announcement','message','meeting','call-invite','payroll','ticket'], CEO_VIEWS = ['recruit','contracts','mydocs','mypayslips','finance','accounting','finaldec','myid','announce','pa'];
+const CEO_TEXT = /mentioned you|tagged you|payslip|payroll|salary|compensation|applicant|interview|\bCEO\b/i;
+function ceoKeeps(n){ return !!n.direct || CEO_TYPES.includes(n.type) || CEO_VIEWS.includes(n.link?.view) || CEO_TEXT.test(n.text||'') || (n.type==='leave' && /\byour\b/i.test(n.text||'')); }
+{ const _n = notify; notify = function(to, type, text, link){ let L = uniq([].concat(to)).filter(Boolean); const ceo = ceoKeyNow(), coo = cooKey();
+    if(!L.includes(ceo) || !coo || ceo===coo || S().ceoOps===true) return _n.apply(this, arguments);
+    const direct = L.length===1 && ['assignment','revision','reminder'].includes(type);
+    if(direct){ const had = new Set(NOTIFS2.map(n=>n.id)); const r = _n.apply(this, arguments); NOTIFS2.forEach(n=>{ if(n.to===ceo && !had.has(n.id)) n.direct = true; }); return r; }
+    if(ceoKeeps({type, text, link})) return _n.apply(this, arguments);
+    L = uniq([...L.filter(k=>k!==ceo), coo]); return _n.call(this, L, type, text, link); }; }
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-23 · 2', id:'smooth-mode', type:'fix', modules:['t98_smooth.js'],
+  title:'A faster, smoother portal', audience:{groups:['all']},
+  text:'Pages open faster and the portal no longer keeps your device busy while you read. Phones, tablets and slower computers use Smooth mode: no snow or blurred panels. You can switch it in the ❄ Christmas look menu.',
   portals:['All portals'], depts:['All departments'], steps:['Refresh the portal once.']}]);
 
 /* <<< OCT24 MODULES <<< */

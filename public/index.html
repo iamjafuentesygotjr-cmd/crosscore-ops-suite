@@ -3824,7 +3824,8 @@ function globalFilter(q){
 }
 const RENDER = {};
 let RERENDER_T = null;
-function scheduleRender(){ clearTimeout(RERENDER_T); RERENDER_T = setTimeout(()=>{
+let RERENDER_AT = 0;
+function scheduleRender(){ clearTimeout(RERENDER_T); const now_ = Date.now(); if(!RERENDER_AT || now_ - RERENDER_AT > 3000) RERENDER_AT = now_; RERENDER_T = setTimeout(()=>{ RERENDER_AT = 0;
   if(!PEOPLE[PERSON]) return;
   if(el('modal').classList.contains('open') && MODAL_CTX?.refresh){ try{ MODAL_CTX.refresh(); }catch(e){} }
   /* live updates never wait for the person to stop typing: the page is redrawn with whatever they were in the middle of
@@ -3839,7 +3840,7 @@ function scheduleRender(){ clearTimeout(RERENDER_T); RERENDER_T = setTimeout(()=
   }
   else if(!ae._ccRerender){ ae._ccRerender = true; ae.addEventListener('blur', ()=>{ ae._ccRerender = false; scheduleRender(); }, {once:true}); }
   buildNav(); renderNotifs(); checkUrgentAnns(); checkIncomingCalls();
-}, 140); }
+}, Math.max(0, Math.min(140, 400 - (now_ - RERENDER_AT)))); }
 let CC_COMPOSING = false;
 document.addEventListener('compositionstart', ()=>{ CC_COMPOSING = true; }, true); document.addEventListener('compositionend', ()=>{ CC_COMPOSING = false; }, true);
 /* fields the person has changed but not saved yet (by id) */
@@ -3901,7 +3902,7 @@ function renderNotifs(){
   list.innerHTML = L.map(n=>{
     const [bg,fg,path] = icons[n.type]||icons.system; const ak = n.asst || n.by; const asst = isAssistantKey(ak) && assistant(ak); const ops = n.by==='ops-support' || n.as==='support', coo = n.as==='coo' && PEOPLE[n.by];
     return `<div class="notif ${n.read?'':'unread'}" onclick="openNotif('${n.id}')">${ops&&typeof opsAva==='function'?`<span class="n-ico" style="background:none">${opsAva(30)}</span>`:coo?`<span class="n-ico" style="background:none">${av(P(n.by))}</span>`:asst?`<span class="n-ico" style="background:none">${aiAva(ak,30)}</span>`:`<span class="n-ico" style="background:${bg};color:${fg}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="${path}"/></svg></span>`}
-      <div><p style="font-size:12.5px">${n.text}</p><span class="hint">${NTYPES[n.type]||'Update'} · ${ago(n.at)}${ops?' · from <b>System Ops Support Team</b>':coo?' · from <b>'+esc(pname(n.by))+'</b>, '+esc(P(n.by).sub||'COO'):asst?' · from <b>'+esc(asst.name)+'</b>':n.by&&PEOPLE[n.by]?' · from '+esc(first(n.by)):''}</span></div></div>`;
+      <div><p style="font-size:12.5px">${n.text}</p><span class="hint">${NTYPES[n.type]||'Update'} · ${ago(n.at)}${ops?(n.nyear?' · from <b>CrossCore Management</b>':' · from <b>System Ops Support Team</b>'):coo?' · from <b>'+esc(pname(n.by))+'</b>, '+esc(P(n.by).sub||'COO'):asst?' · from <b>'+esc(asst.name)+'</b>':n.by&&PEOPLE[n.by]?' · from '+esc(first(n.by)):''}</span></div></div>`;
   }).join('') || '<div class="empty">You\'re all caught up.</div>';
   updateBadges();
 }
@@ -8952,7 +8953,7 @@ RENDER.chat = (force) => {
   /* same conversation already on screen: update in place (keeps typed text, attachments and playing videos) */
   if(!force && c && sc0 && sc0.dataset.chat===c.id && el('v-chat').contains(sc0)){
     const atBottom = sc0.scrollHeight - sc0.scrollTop - sc0.clientHeight < 80;
-    el('chatHead').innerHTML = chatHeadHTML(c); el('chatList').innerHTML = chatListHTML(); updateMessages(c);
+    lvHTML(el('chatHead'), chatHeadHTML(c)); lvHTML(el('chatList'), chatListHTML()); updateMessages(c);
     if(el('endedBanner')) el('endedBanner').innerHTML = endedChatBanner(c);
     if(atBottom) sc0.scrollTop = sc0.scrollHeight; markChatRead(c.id); buildNav(); return;
   }
@@ -14424,7 +14425,7 @@ updateMessages = function(c){
   [...sc.querySelectorAll('.mwrap')].forEach(n=>{ if(!want.has(n.id)) n.remove(); });
   let before = null;
   for(let i=M.length-1;i>=0;i--){ const m=M[i]; const sig = msgSig(m, M[i-1]); let n = el('mw-'+m.id);
-    if(n && n.dataset.sig!==sig){ n.dataset.sig=sig; n.innerHTML = msgBlock(m, M[i-1]); }
+    if(n && n.dataset.sig!==sig){ n.dataset.sig=sig; lvHTML(n, msgBlock(m, M[i-1])); }
     if(!n){ n = document.createElement('div'); n.className='mwrap mw-new'; n.id='mw-'+m.id; n.dataset.sig=sig; n.innerHTML=msgBlock(m, M[i-1]); sc.insertBefore(n, before); }
     else if(n.nextElementSibling!==before && before) sc.insertBefore(n, before);
     before = n; }
@@ -18398,7 +18399,7 @@ function rcSeenUpTo(id, at){
   if((p.lastRead[id]||'') < at){ p.lastRead[id] = at; ch = true; }
   if(rcBump(id, 'seen', at)) ch = true;
   if(!ch) return;
-  rcSave(); clearTimeout(RC_LT); RC_LT = setTimeout(()=>{ buildNav(); const cl = el('chatList'); if(cl && CURRENT==='chat'){ const st = cl.scrollTop; cl.innerHTML = chatListHTML(); cl.scrollTop = st; } }, 150);
+  rcSave(); clearTimeout(RC_LT); RC_LT = setTimeout(()=>{ buildNav(); const cl = el('chatList'); if(cl && CURRENT==='chat'){ const st = cl.scrollTop; lvHTML(cl, chatListHTML()); cl.scrollTop = st; } }, 150);
 }
 { const _mcr = markChatRead; markChatRead = function(id){
     if(!id) return;
@@ -20933,7 +20934,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-23 · 2';
+const BUILD_ID = '2026-12-25 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -25686,7 +25687,7 @@ syncCatchUp = async function(reason){
       const r = await BACKEND.sb.from('cc_records').select('collection,id,data,updated_at').gt('updated_at', from).order('updated_at', {ascending:true}).limit(1000);
       if(r.error) throw r.error; const rows = (r.data||[]).filter(x=>COLL[x.collection]); const all = r.data||[]; if(!all.length) break;
       rows.forEach(x=>{ const k = rgKey(x.collection, x.id); const at = Date.parse(x.updated_at)||0;
-        if(RG.armedAt && at > RG.armedAt + 2000 && at < t0 - 4000 && (RG.seen.get(k)||0) < at && !RG.counted.has(k+'@'+at) && !((SG.localAt.get(k)||0) > at - 3000) && !['lastseen','chatreads'].includes(x.collection)){ missed++; RG.counted.add(k+'@'+at); } });
+        if(RG.armedAt && !(x.collection==='chats' && !(x.data?.members||[]).includes(PERSON)) && at > RG.armedAt + CC_SKEW + 2000 && at < t0 + CC_SKEW - 4000 && (RG.seen.get(k)||0) < at && !RG.counted.has(k+'@'+at) && !((SG.localAt.get(k)||0) > at - 3000) && !['lastseen','chatreads'].includes(x.collection)){ missed++; RG.counted.add(k+'@'+at); } });
       RG.applying = true; try{ SYNC.applyRemote(rows.map(x=>({collection:x.collection, id:x.id, data:x.data, updated_at:x.updated_at})), []); } finally { RG.applying = false; }
       RG.stats.found += rows.length; from = all[all.length-1].updated_at; CU.since = Math.max(CU.since, Date.parse(from)||0);
       if(all.length < 1000) break;
@@ -26195,7 +26196,7 @@ chatListHTML = function(){
 function mpRedrawList(){
   const l = el('chatList'); if(!l || CURRENT!=='chat') return;
   const st = l.scrollTop; const q = document.activeElement?.id==='chatQ'; const pos = q ? el('chatQ').selectionStart : 0;
-  l.innerHTML = chatListHTML(); l.scrollTop = st;
+  lvHTML(l, chatListHTML()); l.scrollTop = st;
   if(q){ const i = el('chatQ'); if(i){ i.focus(); try{ i.setSelectionRange(pos, pos); }catch(e){} } }
 }
 
@@ -47799,7 +47800,7 @@ const NC_ACTION = n => !n.read && ['approval','submission','revision','ticket','
 const NC_STYLE = {mentions:['#EAF0FD','#2D5BC0','msg'], approvals:['#FDF3E2','#9A5B00','review'], attendance:['#E9F5EE','#1E6B43','clock'], updates:['#F1EAFD','#6D2FD6','megaphone']};
 const NC_FILTERS = [['all','All'],['mentions','Mentions'],['approvals','Approvals'],['attendance','Attendance'],['updates','Updates']];
 function ncFrom(n){ try{ const ak = n.asst || n.by; const asst = typeof isAssistantKey==='function' && isAssistantKey(ak) && assistant(ak);
-    if(n.by==='ops-support' || n.as==='support') return 'System Ops Support'; if(asst) return asst.name || ''; if(n.by==='system') return ''; return n.by && PEOPLE[n.by] ? pname(n.by) : ''; }catch(e){ return ''; } }
+    if(n.nyear) return 'CrossCore Management'; if(n.by==='ops-support' || n.as==='support') return 'System Ops Support'; if(asst) return asst.name || ''; if(n.by==='system') return ''; return n.by && PEOPLE[n.by] ? pname(n.by) : ''; }catch(e){ return ''; } }
 function ncDayGroup(at){ const d = (at||'').slice(0, 10); const today = manilaDate ? manilaDate() : new Date().toISOString().slice(0,10);
   try{ const t = typeof manilaDate==='function' ? manilaDate(new Date(at)) : d; if(t===today) return 'Today'; if(t===shiftDate(today, -1)) return 'Yesterday'; if(t > shiftDate(today, -7)) return 'This week'; }catch(e){}
   return 'Earlier'; }
@@ -48190,7 +48191,7 @@ if(typeof closeModal==='function'){ const _cm = closeModal; closeModal = functio
    • Everything is scoped under html.xmas — when it is off, the portal looks exactly as before. */
 const XM = {snowOn:false, raf:0, cv:null, flakes:[], last:0};
 const xmLS = (k, v) => { try{ if(v===undefined) return localStorage.getItem(k); if(v===null) localStorage.removeItem(k); else localStorage.setItem(k, v); }catch(e){ return null; } };
-const xmToday = () => { try{ return manilaDate(); }catch(e){ return new Date(Date.now()+8*3600e3).toISOString().slice(0,10); } };
+const xmToday = () => { try{ if(ROLE==='client' && PEOPLE[PERSON]) return nyDate(); return manilaDate(); }catch(e){ return new Date(Date.now()+8*3600e3).toISOString().slice(0,10); } };
 function xmCompany(){ let v = ''; try{ v = (typeof S==='function' && S()?.xmas) || ''; }catch(e){}
   if(v){ xmLS('cc-xmas-co', v); return v; } return xmLS('cc-xmas-co') || 'auto'; }   /* remembered for the sign-in page */
 function xmInSeason(d = xmToday()){ const md = d.slice(5); return md >= '11-15' || md <= '01-06'; }
@@ -57598,6 +57599,315 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-23 · 2', 
   title:'A faster, smoother portal', audience:{groups:['all']},
   text:'Pages open faster and the portal no longer keeps your device busy while you read. Phones, tablets and slower computers use Smooth mode: no snow or blurred panels. You can switch it in the ❄ Christmas look menu.',
   portals:['All portals'], depts:['All departments'], steps:['Refresh the portal once.']}]);
+
+/* ===== t99_livechat.js — build 2026-12-23 · 3: messages arrive at once, stay in order and don't flicker =====
+   1. ORDER. A message that reached this device late was added at the bottom, under newer ones, so old messages seemed to
+      come back. Messages are now always kept in time order.
+   2. AT ONCE. A message for the open conversation is drawn on the next frame. A redraw is never postponed more than 0.4 s
+      (a stream of small updates used to push it back again and again). Sending no longer waits behind other saves.
+   3. NO FLICKER. Photos, videos and profile pictures already on screen are kept when a list or message is redrawn.
+   4. STEADY CONNECTION. Company heads, HR and PMs can read group chats they aren't members of; changes to those were counted
+      as "missed", so the portal kept dropping and re-joining its live connection. They are no longer counted.
+   5. TWO DEVICES. The same person on a laptop and a phone: "read up to" only moves forward on both. */
+function lvSort(){ const A = MESSAGES; for(let i=1;i<A.length;i++) if(String(A[i-1]?.at||'') > String(A[i]?.at||'')){ A.sort((a, b)=>String(a.at||'').localeCompare(String(b.at||''))); if(typeof MSGIX_V==='number') MSGIX_V++; return true; } return false; }
+/* keep pictures and players that are already loaded */
+const lvKey = n => n.tagName + '|' + (n.dataset.f || n.getAttribute('src') || '') + '|' + n.className;
+function lvHTML(box, html){ if(!box) return; const have = new Map(); box.querySelectorAll('img,video,audio').forEach(n=>{ if(!n.getAttribute('src') && !n._cmL) return; const k = lvKey(n); (have.get(k) || have.set(k, []).get(k)).push(n); });
+  if(!have.size){ box.innerHTML = html; return; }
+  const t = document.createElement('template'); t.innerHTML = html;
+  t.content.querySelectorAll('img,video,audio').forEach(n=>{ const old = have.get(lvKey(n))?.shift(); if(old) n.replaceWith(old); });
+  const a = document.activeElement, inside = a && box.contains(a) && ['VIDEO','AUDIO'].includes(a.tagName) ? a : null; box.replaceChildren(t.content); if(inside?.isConnected) try{ inside.focus({preventScroll:true}); }catch(e){} }
+/* the open conversation: draw new messages on the next frame */
+let LV_RAF = 0;
+function lvDraw(){ if(LV_RAF) return; LV_RAF = 1; const run = ()=>{ if(!LV_RAF) return; LV_RAF = 0; if(CURRENT!=='chat' || !CHAT_OPEN) return; const c = CHATS.find(x=>x.id===CHAT_OPEN), sc = el('chatScroll'); if(!c || !sc || sc.dataset.chat!==c.id) return;
+    const end = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80; try{ updateMessages(c); }catch(e){ console.warn('draw message', e); } if(end) sc.scrollTop = sc.scrollHeight; };
+  requestAnimationFrame(run); setTimeout(run, 60); }
+{ const _ore = onRemoteEvent; onRemoteEvent = function(ev){ const r = _ore.apply(this, arguments); if(ev?.coll==='messages' && (ev.deleted || ev.obj?.chat===CHAT_OPEN)) lvDraw(); return r; }; }
+{ const _ar = SYNC.applyRemote; SYNC.applyRemote = function(ups, dels){
+    let mine = null; if(PERSON) (ups||[]).forEach(r=>{ if(r.collection==='prefs' && String(r.id)===PERSON && r.data) mine = r; });
+    const was = mine ? {...(PREFS.find(x=>x.id===PERSON)?.lastRead||{})} : null;
+    const r = _ar.apply(this, arguments);
+    if((ups||[]).some(x=>x.collection==='messages')) lvSort();
+    if(was){ const p = PREFS.find(x=>x.id===PERSON); if(p){ p.lastRead = p.lastRead || {}; let ch = false; Object.entries(was).forEach(([k, v])=>{ if(String(v) > String(p.lastRead[k]||'')){ p.lastRead[k] = v; ch = true; } }); if(ch) recordChange(); } }
+    return r; }; }
+{ const _mb = SYNC.mergeBulk; SYNC.mergeBulk = function(c){ const r = _mb.apply(this, arguments); if(c==='messages' && typeof MSGIX_V==='number') MSGIX_V++; return r; }; }
+/* sending: a message goes out right away, also while something else is still being saved */
+const LV = {batch:new Set(), lane:false};
+{ const _f = SYNC.flush; SYNC.flush = function(){ if(!this.busy) LV.batch = new Set(this.pending.values()); return _f.apply(this, arguments); }; }
+async function lvLane(){ if(LV.lane || !SYNC.busy || BACKEND?.mode!=='live') return; const P = [...SYNC.pending.entries()];
+  if(P.some(([, p])=>p.c==='chats')) return;                                        /* a new conversation must be saved before its first message */
+  const L = P.filter(([, p])=>p.c==='messages' && p.op==='up' && !LV.batch.has(p)).map(([k, p])=>({k, p, m:MESSAGES.find(x=>String(x.id)===String(p.id))})).filter(x=>x.m && x.m.by===PERSON); if(!L.length) return;
+  LV.lane = true;
+  try{ const rows = L.map(({k, p, m})=>{ const data = JSON.parse(JSON.stringify(m)); (SYNC.sent[k] = SYNC.sent[k] || []).push(canonJSON(data)); return {collection:'messages', id:p.id, data, audience:null, scope:m.chat}; });
+    await BACKEND.write(rows, []); L.forEach(({k, p})=>{ if(SYNC.pending.get(k)===p) SYNC.pending.delete(k); }); syncUI(); }
+  catch(e){ console.warn('quick send — the normal save will do it', e?.message||e); }
+  finally{ LV.lane = false; } }
+{ const _s = SYNC.schedule; SYNC.schedule = function(){ const hot = [...this.pending.values()].some(p=>p.c==='messages' && p.op==='up' && !LV.batch.has(p)); if(!hot) return _s.apply(this, arguments);
+    if(this.busy){ lvLane(); return _s.apply(this, arguments); } clearTimeout(this.timer); this.timer = setTimeout(()=>this.flush(), 0); }; }
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-23 · 3', id:'live-messages', type:'fix', modules:['t99_livechat.js'],
+  title:'Messages arrive at once and stay in place', audience:{groups:['all']},
+  text:'New messages now show right away, always in the right order, and pictures no longer blink when the conversation updates. The live connection of heads, HR and PMs also stays steady.',
+  portals:['All portals'], depts:['All departments'], steps:['Refresh the portal once.']}]);
+
+/* ===== t100_newyear.js — build 2026-12-25 · 1: New Year look, countdown and the midnight greeting =====
+   • Dec 26 – Jan 6 (Philippine date), every year, by itself: midnight navy, champagne gold and porcelain in every portal
+     (staff, HR, heads, client, applicant, sign-in; light and dark; desktop, tablet, phone). It takes over from the
+     Christmas look at 12:00 AM on Dec 26 and leaves at 12:00 AM on Jan 7 — nobody has to refresh.
+   • The countdown (days, hours, minutes, seconds) is on the home page, on the sign-in page and in the top bar. The clock
+     face beside it shows the real time; its hands meet at 12.
+   • 12:00 AM, January 1: a greeting from CrossCore Management opens over the portal, once per person (kept with the
+     person's preferences, so not again on a second device). Whoever is away sees it the next time they open the portal, up to
+     Jan 6. It waits for a call, an applicant's assessment, typing, or another important notice to finish.
+   • The bell notification and the announcement are written by the database (supabase/update-newyear.sql).
+   • Settings: the ❄ button (it becomes ✦) — for yourself, and Automatic / Off for everyone. Heads can preview it early.
+   • One timer, once a second, only while the look is on and the tab is visible. Smooth mode and reduced motion: no fireworks. */
+const NY = {t:null, last:0, pre:0, fx:0, raf:0};
+const nyNow = () => NY.pre ? Date.now() + NY.pre : Date.now() + (typeof CC_SKEW==='number' ? CC_SKEW : 0);
+/* Philippine date; a client's own date in the client portal (their Christmas Day is not over yet when ours is) */
+const nyDate = () => { const t = nyNow(); return new Date(nyClient() ? t - new Date(t).getTimezoneOffset()*60e3 : t + 8*3600e3).toISOString().slice(0,10); };
+const nyYear = (d = nyDate()) => d.slice(5) >= '07-01' ? +d.slice(0,4) + 1 : +d.slice(0,4);
+const nyClient = () => { try{ return ROLE==='client' && !!PEOPLE[PERSON]; }catch(e){ return false; } };
+/* midnight in the Philippines; a client's own midnight in the client portal */
+const nyTarget = () => nyClient() ? new Date(nyYear(), 0, 1).getTime() : Date.parse(nyYear() + '-01-01T00:00:00+08:00');
+const nyWindow = (d = nyDate()) => d.slice(5) >= '12-26' || d.slice(5) <= '01-06';
+const nyPreview = () => { try{ return sessionStorage.getItem('cc-ny-preview')==='1'; }catch(e){ return false; } };
+const nySeason = () => nyWindow() || nyPreview();
+function nyActive(){ if(!nySeason()) return false; if(nyPreview()) return true; return xmCompany()!=='off' && xmLS('cc-xmas-me')!=='off'; }
+const nyArrived = () => nyNow() >= nyTarget();
+const nyCalm = () => xmReduce() || (typeof SMO!=='undefined' && SMO.on);
+/* Christmas steps aside */
+{ const _xa = xmActive; xmActive = function(){ return nySeason() ? false : _xa.apply(this, arguments); }; }
+
+/* ---------- drawing ---------- */
+const NY_STAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1c.7 6.6 4.4 10.3 11 11-6.6.7-10.3 4.4-11 11-.7-6.6-4.4-10.3-11-11C7.600 11.300 11.300 7.600 12 1z" fill="currentColor"/></svg>`;
+const NY_TICKS = Array.from({length:60}, (_, i)=>{ const b = i%5===0; return `<line x1="60" y1="${b?7:8}" x2="60" y2="${b?(i%15===0?18:14):10.5}" transform="rotate(${i*6} 60 60)" stroke-width="${b?1.5:.7}" opacity="${b?1:.55}"/>`; }).join('');
+const nyDial = cls => `<svg class="ny-dial ${cls||''}" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="57" class="d-rim"/><circle cx="60" cy="60" r="53.500" class="d-rim2"/><g class="d-tk">${NY_TICKS}</g>
+  <line class="d-h" x1="60" y1="66" x2="60" y2="33"/><line class="d-m" x1="60" y1="68" x2="60" y2="20"/><line class="d-s" x1="60" y1="72" x2="60" y2="15"/><circle cx="60" cy="60" r="2.600" class="d-c"/></svg>`;
+const NY_RAYS = (() => { let s = ''; for(let i=0;i<=36;i++){ const a = Math.PI*(1 + i/36), r = i%2 ? 620 : 700; s += `<line x1="${(600+Math.cos(a)*150).toFixed(1)}" y1="${(300+Math.sin(a)*150).toFixed(1)}" x2="${(600+Math.cos(a)*r).toFixed(1)}" y2="${(300+Math.sin(a)*r).toFixed(1)}" vector-effect="non-scaling-stroke"/>`; }
+  return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" preserveAspectRatio="xMidYMax slice"><g stroke="#E3C988" stroke-width="1" opacity=".26" vector-effect="non-scaling-stroke">${s}</g></svg>`); })();
+
+/* ---------- styles ---------- */
+(function nyCSS(){ if(document.getElementById('nyCSS')) return; const st = document.createElement('style'); st.id = 'nyCSS';
+  const R = ':root.newyear.newyear.newyear', D = R + '[data-theme="dark"]', H = 'html.newyear', NAVY = 'linear-gradient(180deg,#16244A 0%,#0C1633 48%,#070D20 100%)';
+  st.textContent = `
+${R}{--ny-gold:#C9A45C;--ny-champ:#E9D3A0;--ny-deep:#8A6A24;--ny-night:#0A1229;--ny-ivory:#FBF8F1;--ny-face:'Bodoni Moda','Playfair Display',Didot,Georgia,serif;
+  --bg:#EFF0F3;--ink:#0E1630;--line:rgba(14,22,48,.11);--line-2:rgba(14,22,48,.07);--brand-1:#DCC07F;--brand-2:#A98237;--grad:linear-gradient(135deg,#EAD5A2,#C9A45C);
+  --x-rail:#0A1229;--x-amber:#C9A45C;--x-gold:#E3C988;--x-ivory:#EFF0F3;--x-band:#F5F5F7;--x-ink:#0E1630;--x-hover:#EDEFF4;--x-chip:#F6EFDE;--x-chipInk:#765818;--x-line:#DDE0E8;
+  --msx-amber:#B08A3E;--msx-gold:#E3C988;--msx-ivory:#F4F5F7;--msx-ink:#0E1630;--msx-line:#DDE0E8;--msx-soft:#F8F9FB;--msx-hover:#EEF0F5;--msx-sel:#F6EFDE;--msx-mine:#F7F0DF;--msx-mine-line:#E6D3A6;
+  --mx2-crimson:#1B2C5A;--mx2-mine:#DDE4F3;--mx2-mine-ink:#0E1630;--mx2-amber:#E3C988;--pm-smoke:${NAVY};--pm-smoke-solid:${NAVY}}
+${D}{--bg:#070B17;--panel:#0F1628;--panel-2:rgba(233,211,160,.045);--ink:#F4F1E8;--line:rgba(233,211,160,.13);--line-2:rgba(233,211,160,.08);
+  --x-rail:#050912;--x-panel:#0C1322;--x-ivory:#070B17;--x-band:#0F1729;--x-ink:#F4F1E8;--x-hover:#17203A;--x-chip:#2A2718;--x-chipInk:#E9D3A0;--x-line:#212B45;
+  --msx-ivory:#070B17;--msx-panel:#0F1628;--msx-in:#111A2F;--msx-ink:#F4F1E8;--msx-line:#212B45;--msx-soft:#0C1322;--msx-hover:#17203A;--msx-sel:#232537;--msx-mine:#22243A;--msx-mine-line:#4A4330;--mx2-crimson:#2C4483;--mx2-line:#212B45;--mx2-card:#0F1628;--mx2-soft:#16203A}
+${R} body{background:radial-gradient(900px 520px at 100% -10%,rgba(220,192,127,.34),transparent 64%),radial-gradient(1000px 640px at -8% 110%,rgba(62,86,150,.17),transparent 62%),#EFF0F3!important;background-attachment:fixed!important}
+${D} body{background:radial-gradient(900px 520px at 100% -10%,rgba(201,164,92,.16),transparent 64%),radial-gradient(1000px 640px at -8% 110%,rgba(52,78,150,.28),transparent 62%),#070B17!important;background-attachment:fixed!important}
+/* rail and classic sidebar */
+${H} .x-rail{background:${NAVY}!important;box-shadow:inset -1px 0 0 rgba(233,211,160,.24)}
+${H} .xr-b{color:#C6CDDF}${H} .xr-b.on{background:rgba(233,211,160,.14);color:#E9D3A0;box-shadow:inset 0 0 0 1px rgba(233,211,160,.30)}
+${H} .xr-logo{background:linear-gradient(140deg,#F4E6C3,#D3B06A 60%,#A98237);color:#0A1229;box-shadow:0 0 0 1px rgba(233,211,160,.45)}
+${R} body:not(.x-shell) .sidebar,${R}.newyear .app .sidebar:not(#xSide){background:${NAVY}!important;box-shadow:inset 0 0 0 1px rgba(233,211,160,.24),var(--shadow-lg)!important}
+${R}.newyear body:not(.x-shell) .sidebar .nav-item.active{background:linear-gradient(135deg,#F0DFB4,#CFAC66)!important;color:#0A1229!important;box-shadow:none!important}
+${R} body:not(.x-shell) .sidebar .nav-item.active svg{color:#0A1229!important}
+${R} body:not(.x-shell) .sidebar .nav-item:not(.active):hover{background:rgba(233,211,160,.10)!important}
+${R} body:not(.x-shell) .sidebar .nav-label{color:rgba(233,211,160,.72)!important}
+${H} .xp-r.on{background:linear-gradient(120deg,#17264D,#0B1530);box-shadow:inset 3px 0 0 #C9A45C}
+${H} .xp-r.on .xp-t b{color:#FBF8F1}${H} .xp-r.on .xp-t small{color:#D9C69A}${H} .xp-r.on .xp-ch{background:#E9D3A0;color:#0A1229}
+/* buttons: navy and gold by day, champagne by night */
+${H} .btn.primary,${R} .btn.primary{background:linear-gradient(180deg,#1C2D5A,#0C1633)!important;color:#FBF8F1!important;border-color:transparent!important;box-shadow:inset 0 0 0 1px rgba(233,211,160,.55),0 8px 18px -10px rgba(10,18,41,.7)!important}
+${D} .btn.primary{background:linear-gradient(180deg,#F0DFB4,#CFAC66)!important;color:#0A1229!important;box-shadow:0 8px 20px -10px rgba(201,164,92,.6)!important}
+${H} .btn.primary:hover{filter:brightness(1.08)}
+${H} input:focus,${H} select:focus,${H} textarea:focus{border-color:#C9A45C;box-shadow:0 0 0 3px rgba(201,164,92,.22)}
+${H} #modal .box{border-top:2px solid #C9A45C}
+/* top bar: a gold line that fills as the old year completes */
+.ny-line{display:none}${H} .topbar{position:relative}
+${H} .ny-line{display:block;position:absolute;left:0;right:0;bottom:-1px;height:2px;pointer-events:none;background:rgba(201,164,92,.22);z-index:2;overflow:hidden}
+${H} .ny-line i{position:absolute;inset:0;background:linear-gradient(90deg,#A98237,#E9D3A0);transform-origin:0 50%;transform:scaleX(var(--ny-p,1))}
+.ny-chip{display:none}
+${H} .ny-chip{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 13px 0 11px;border-radius:999px;border:0;background:#0C1633;color:#FBF8F1;box-shadow:inset 0 0 0 1px rgba(233,211,160,.5);font:600 12px/1 Inter,system-ui,sans-serif;white-space:nowrap;cursor:pointer;flex-shrink:0}
+${H} .ny-chip svg{width:11px;height:11px;color:#E9D3A0}${H} .ny-chip b{font-weight:600;color:#E9D3A0;font-variant-numeric:tabular-nums}
+${H} .ny-chip:focus-visible{outline:2px solid #C9A45C;outline-offset:2px}
+@media (max-width:1600px){${H} .ny-chip .ns{display:none}}@media (max-width:1180px) and (min-width:1000px),(max-width:700px){${H} .ny-chip .nl{display:none}}@media (max-width:760px){${H} .ny-chip{height:30px;padding:0 10px;font-size:11.5px;gap:6px}}@media (max-width:420px){${H} .ny-chip svg{display:none}}
+${H} .topbar:has(.ny-chip) .xm-btn{display:none!important}${H} .xm-btn svg{color:#8A6A24!important}${H} .xm-row input{accent-color:#A98237!important}${D} .xm-btn svg{color:#E9D3A0!important}
+/* the clock */
+.ny-dial{display:block}.ny-dial .d-rim{fill:rgba(5,9,22,.55);stroke:#E9D3A0;stroke-width:1.2}.ny-dial .d-rim2{fill:none;stroke:#E9D3A0;stroke-width:.4;opacity:.6}.ny-dial .d-tk{stroke:#E9D3A0}
+.ny-dial .d-h{stroke:#FBF8F1;stroke-width:3;stroke-linecap:round}.ny-dial .d-m{stroke:#FBF8F1;stroke-width:1.8;stroke-linecap:round}.ny-dial .d-s{stroke:#D9B566;stroke-width:.9}.ny-dial .d-c{fill:#E9D3A0}
+/* home */
+.ny-hero{position:relative;overflow:hidden;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:26px;margin:0 0 18px;padding:24px 30px;border-radius:var(--r,18px);color:#FBF8F1;isolation:isolate;
+  background:radial-gradient(560px 260px at 50% 118%,rgba(201,164,92,.34),transparent 70%),linear-gradient(115deg,#17264D 0%,#0C1633 52%,#070D20 100%);box-shadow:inset 0 0 0 1px rgba(233,211,160,.42),0 24px 46px -30px rgba(7,13,32,.9)}
+.ny-hero::before{content:"";position:absolute;inset:0;z-index:-1;background:url("${NY_RAYS}") center bottom/cover no-repeat}
+.ny-hero .ny-dial{width:112px;height:112px}
+.ny-hero h2{margin:0;font:500 clamp(23px,2.300vw,32px)/1.16 var(--ny-face);letter-spacing:-.005em;color:#FBF8F1;text-wrap:balance}
+.ny-hero p{margin:8px 0 0;font:400 13.5px/1.55 Inter,system-ui,sans-serif;color:rgba(251,248,241,.8);max-width:52ch;text-wrap:pretty}
+.ny-hero .ny-x{position:absolute;top:8px;right:10px;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:rgba(251,248,241,.65);font-size:17px;line-height:1;cursor:pointer}.ny-hero .ny-x:hover{background:rgba(255,255,255,.12);color:#fff}
+.ny-hero .ny-x:focus-visible{outline:2px solid #E9D3A0}
+.ny-cd{display:flex;align-items:flex-start;padding-right:14px}
+.ny-cd > span{display:block;text-align:center;min-width:64px;padding:0 9px}.ny-cd > span + span{border-left:1px solid rgba(233,211,160,.3)}
+.ny-cd b{display:block;font:500 40px/1 var(--ny-face);font-variant-numeric:lining-nums tabular-nums;color:#F0DFB4}
+.ny-cd small{display:block;margin-top:8px;font:500 11.5px/1 Inter,system-ui,sans-serif;color:rgba(251,248,241,.72)}
+.ny-big{font:500 64px/1 var(--ny-face);font-variant-numeric:lining-nums;color:#F0DFB4;padding-right:22px;letter-spacing:-.02em}
+@media (max-width:1180px){.ny-hero{grid-template-columns:auto minmax(0,1fr)}.ny-hero .ny-cd{grid-column:1/-1;justify-content:space-between;padding:16px 0 0;border-top:1px solid rgba(233,211,160,.24)}.ny-hero .ny-cd > span{flex:1}.ny-hero .ny-big{display:none}}
+@media (max-width:640px){.ny-hero{padding:20px 18px;gap:16px}.ny-hero .ny-dial{width:78px;height:78px}.ny-hero h2{font-size:22px;padding-right:18px}.ny-hero p{grid-column:1/-1;font-size:13px}.ny-cd > span{min-width:0;padding:0 4px}.ny-cd b{font-size:32px}}
+/* sign-in */
+.ny-login{display:none}
+${H} .login{background:radial-gradient(ellipse 70% 46% at 50% 104%,rgba(201,164,92,.42),transparent 70%),radial-gradient(ellipse 60% 50% at 12% 0%,rgba(52,78,150,.5),transparent 70%),linear-gradient(170deg,#0A1229 0%,#0C1633 50%,#050912 100%)!important}
+${H} .login::before{content:"";position:absolute;inset:auto 0 0 0;height:80%;background:url("${NY_RAYS}") center bottom/cover no-repeat;opacity:.6;pointer-events:none;z-index:1;-webkit-mask-image:linear-gradient(0deg,#000 12%,transparent 96%);mask-image:linear-gradient(0deg,#000 12%,transparent 96%)}
+${H} .login .login-center{position:relative;z-index:2}
+${H} .ny-login{display:block;margin:0 0 18px;text-align:center;color:#FBF8F1}
+${H} .ny-login .nt{font:500 21px/1.2 var(--ny-face);color:#FBF8F1;margin-bottom:12px}
+${H} .ny-login .ny-cd{justify-content:center;padding:0}${H} .ny-login .ny-cd b{font-size:30px}${H} .ny-login .ny-cd > span{min-width:58px}
+${H} .ny-login .ny-big{padding:0;font-size:58px}
+${H} .login .card{border-top:2px solid #C9A45C!important;background:#FBFAF6!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+@media (max-height:720px){${H} .ny-login .nt{margin-bottom:8px;font-size:18px}${H} .ny-login .ny-cd b{font-size:24px}${H} .ny-login{margin-bottom:12px}}
+/* the greeting at midnight */
+.ny-pop{--ny-face:'Bodoni Moda','Playfair Display',Didot,Georgia,serif;position:fixed;inset:0;z-index:9500;display:grid;place-items:center;overflow:auto;padding:20px;color:#FBF8F1;background:radial-gradient(ellipse 80% 50% at 50% 108%,rgba(201,164,92,.42),transparent 70%),linear-gradient(180deg,#050912 0%,#0C1633 62%,#17264D 100%)}
+.ny-pop::before{content:"";position:fixed;inset:auto 0 0 0;height:80%;background:url("${NY_RAYS}") center bottom/cover no-repeat;opacity:.6;pointer-events:none;-webkit-mask-image:linear-gradient(0deg,#000 12%,transparent 96%);mask-image:linear-gradient(0deg,#000 12%,transparent 96%)}
+.ny-pop canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+.ny-in{position:relative;width:min(640px,100%);text-align:center;padding:8px 0}
+.ny-in .ny-dial{width:96px;height:96px;margin:0 auto 18px}
+.ny-in .yr{font:500 clamp(96px,21vw,190px)/.86 var(--ny-face);letter-spacing:-.035em;font-variant-numeric:lining-nums;background:linear-gradient(180deg,#FFF7E0 0%,#E9D3A0 45%,#B98F42 100%);-webkit-background-clip:text;background-clip:text;color:transparent;padding:0 .06em .06em}
+.ny-in h2{margin:20px 0 0;font:500 clamp(25px,4.600vw,36px)/1.18 var(--ny-face);color:#FBF8F1;text-wrap:balance}
+.ny-in p{margin:14px auto 0;max-width:50ch;font:400 15.5px/1.65 Inter,system-ui,sans-serif;color:rgba(251,248,241,.88);text-wrap:pretty}
+.ny-in .sg{margin-top:20px;font:italic 500 19px/1.4 var(--ny-face);color:#E9D3A0}.ny-in .sg span{display:block;font:400 13.5px/1.5 Inter,system-ui,sans-serif;color:rgba(251,248,241,.72)}
+.ny-in button{margin-top:24px;min-height:46px;padding:0 30px;border:0;border-radius:999px;background:linear-gradient(180deg,#F4E6C3,#CFAC66);color:#0A1229;font:600 14.5px/1 Inter,system-ui,sans-serif;cursor:pointer}
+.ny-in button:hover{filter:brightness(1.06)}.ny-in button:focus-visible{outline:2px solid #FBF8F1;outline-offset:3px}
+@media (max-height:700px){.ny-in .ny-dial{display:none}.ny-in .yr{font-size:clamp(80px,24vh,150px)}.ny-in p{font-size:14.5px;margin-top:10px}.ny-in h2{margin-top:12px}.ny-in .sg{margin-top:12px}.ny-in button{margin-top:16px}}
+@media (prefers-reduced-motion:no-preference){html:not(.cc-smooth) .ny-pop{animation:nyFade .5s ease both}html:not(.cc-smooth) .ny-pop .yr{animation:nyRise 1.1s cubic-bezier(.16,.84,.3,1) both}}
+html.newyear:not([data-theme="dark"]) body.mx2 #v-chat#v-chat#v-chat .chat-item.on{background:linear-gradient(90deg,#F5ECD6,#FCF8EE)}
+html.newyear[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .chat-item.on{background:rgba(201,164,92,.22)}
+html.newyear:not([data-theme="dark"]) .chat-item.mx2-picked{background:#F5ECD6!important}
+html.newyear .mx2-compose:hover{background:#0C1633}
+html.newyear:not([data-theme="dark"]) body.mx2 #v-chat#v-chat#v-chat .chat-pane{background:linear-gradient(170deg,#FFFFFF 0%,#FCF8F1 46%,#F4F5F8 100%)!important}
+html.newyear body.mx2 #v-chat#v-chat#v-chat .msg.mine .bubble,html.newyear body.mx2 #v-chat#v-chat#v-chat #thrPane .msg.mine .bubble{box-shadow:0 6px 16px -12px rgba(70,96,168,.35)!important}
+html.newyear:not([data-theme="dark"]) body.mx2 #v-chat#v-chat#v-chat .reacts .react.mine{background:#F5ECD6;border-color:#DEC894}
+html.newyear body.mx2 #v-chat#v-chat#v-chat .chat-input.msx-input #chatSend,html.newyear body.mx2 #v-chat#v-chat#v-chat #chatSend{background:linear-gradient(135deg,#1B2C5A,#2C4483)!important}
+html.newyear body.mx2 #v-chat#v-chat#v-chat .chat-input.msx-input #chatSend:hover{background:linear-gradient(135deg,#0C1633,#223770)!important}
+html.newyear .mx2-mck{accent-color:#1B2C5A}
+html.newyear:not([data-theme="dark"]) .mx2-picked{background:#F5ECD6}
+html.newyear .mx2-mbai-n{background:#1B2C5A}
+html.newyear:not([data-theme="dark"]) .mx2-prev{background:linear-gradient(170deg,#FFFFFF 0%,#FCF8F1 46%,#F4F5F8 100%)}
+html.newyear .mx2-sc-b.mx2-sure{background:#1B2C5A!important;border-color:#1B2C5A!important}
+html.newyear .mx2-td-hot > b{color:#1B2C5A}
+html.newyear .mx2-d-out{color:#1B2C5A}
+html.newyear:not([data-theme="dark"]) body.mx2 #v-chat#v-chat#v-chat .chat-item.on{box-shadow:inset 4px 0 0 var(--mx2-crimson),0 0 0 1.5px #DEC894,0 6px 16px -8px rgba(201,164,92,.35)!important}
+html.newyear .mx2-airow-u{background:#1B2C5A}
+html.newyear[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .chat-pane{background:linear-gradient(170deg,#0A1122 0%,#0D1529 60%,#121A2E 100%)!important}html.newyear[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat #chatHead{background:#0F1628}html.newyear[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .reacts .react{background:#1A2440}
+html.newyear[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .msg:not(.mine):not(.sys-msg):not(.call-msg) .bubble,html.newyear[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat #thrPane .msg:not(.mine) .bubble{background:#1A2440!important;color:#F4F1E8!important}html.newyear[data-theme="dark"] body.mx2 #v-chat#v-chat#v-chat .chat-item.on{background:#1C2745!important}
+html.newyear.newyear.newyear body:not(.x-shell) .sidebar .sidebar-foot .btn.btn,html.newyear.newyear.newyear body:not(.x-shell) .sidebar .sidebar-foot #signOutBtn#signOutBtn,html.newyear.newyear.newyear body:not(.x-shell) .sidebar .nav-toggle.nav-toggle{background:rgba(255,255,255,.07)!important;color:#FBF8F1!important;border-color:rgba(233,211,160,.28)!important;text-shadow:none!important;box-shadow:none!important}
+html.newyear .cp-today small{color:rgba(10,18,41,.82)!important}html.newyear .cp-today b{color:#0A1229!important}
+html.newyear .ny-chip.tight .nl{display:none!important}html.newyear .ny-chip.none{display:none!important}html.newyear .topbar:has(.ny-chip.none) .xm-btn{display:inline-grid!important}
+html.newyear #rmLaunch{background:#0C1633!important;color:#FBF8F1!important;box-shadow:inset 0 0 0 1px rgba(233,211,160,.45)!important}
+@keyframes nyFade{from{opacity:0}}@keyframes nyRise{from{opacity:0;transform:translateY(34px)}}`;
+  document.head.appendChild(st); })();
+/* the numerals' typeface is only downloaded in the season */
+function nyFont(){ if(document.getElementById('nyFont')) return; const l = document.createElement('link'); l.id = 'nyFont'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;1,6..96,500&display=swap'; document.head.appendChild(l); }
+
+/* ---------- countdown ---------- */
+const nyP2 = n => String(n).padStart(2, '0');
+function nyLeft(){ const s = Math.max(0, Math.ceil((nyTarget() - nyNow())/1000)); return {s, d:Math.floor(s/86400), h:Math.floor(s/3600)%24, m:Math.floor(s/60)%60, x:s%60}; }
+const nyCd = () => { const l = nyLeft(); return `<div class="ny-cd" role="timer" aria-live="off" aria-label="Time left until ${nyYear()}">${[['d',l.d,'Days'],['h',l.h,'Hours'],['m',l.m,'Minutes'],['x',l.x,'Seconds']].map(([k,v,t])=>`<span><b data-ny="${k}">${k==='d'?v:nyP2(v)}</b><small>${t}</small></span>`).join('')}</div>`; };
+const nyShort = () => { const l = nyLeft(); return (l.d ? l.d + 'd ' : '') + nyP2(l.h) + ':' + nyP2(l.m); };
+const nySet = (n, v) => { v = String(v); const t = n.firstChild; if(!t) n.textContent = v; else if(t.data!==v) t.data = v; };
+function nyDraw(){ const l = nyLeft(), dt = new Date(nyClient() ? nyNow() - new Date().getTimezoneOffset()*60e3 : nyNow() + 8*3600e3), S0 = dt.getUTCSeconds(), M0 = dt.getUTCMinutes() + S0/60, H0 = dt.getUTCHours()%12 + M0/60;
+  document.querySelectorAll('[data-ny]').forEach(n=>{ const k = n.dataset.ny; nySet(n, k==='d' ? l.d : k==='s' ? nyShort() : k==='ss' ? ':' + nyP2(l.x) : nyP2(l[k])); });
+  document.querySelectorAll('.ny-dial:not(.noon)').forEach(d=>{ const r = (c, a) => d.querySelector(c)?.setAttribute('transform', `rotate(${a.toFixed(2)} 60 60)`); r('.d-h', H0*30); r('.d-m', M0*6); r('.d-s', S0*6); });
+  const p = nyArrived() ? 1 : 1 - (nyTarget() - nyNow())/(365*864e5); document.documentElement.style.setProperty('--ny-p', Math.max(0, Math.min(1, p)).toFixed(4)); }
+function nyTick(){ const now = nyNow(), was = NY.last; NY.last = now; if(document.hidden && !(was < nyTarget() && now >= nyTarget())) return;
+  if(was && was < nyTarget() && now >= nyTarget()){ nyMidnight(); }
+  if(nyArrived()){ if(document.querySelector('[data-ny]')) nyApply(); }
+  nyDraw(); if(now % 5000 < 1000 || NY.want) nyCheckPop(); }
+
+/* ---------- pieces ---------- */
+const nyName = () => { try{ return PEOPLE[PERSON] ? first(PERSON) : ''; }catch(e){ return ''; } };
+function nyHeroHTML(){ const y = nyYear(), nm = esc(nyName()), who = typeof ROLE!=='undefined' ? ROLE : '', l = nyLeft();
+  if(nyArrived()) return `<section class="ny-hero" data-k="in" role="note" aria-label="Happy New Year">${nyDial()}<div><h2>Happy New Year${nm ? ', ' + nm : ''}</h2><p>${who==='client' ? `Thank you for your trust. We look forward to a strong ${y} for you and your business.` : who==='applicant' ? `We wish you a year of good health and good opportunities.` : `A new year to build together. Thank you for being part of Cross Core.`}</p></div><div class="ny-big" aria-hidden="true">${y}</div><button type="button" class="ny-x" title="Hide for today" aria-label="Hide the greeting for today" onclick="nyHide()">×</button></section>`;
+  return `<section class="ny-hero" data-k="cd" role="note" aria-label="Countdown to ${y}">${nyDial()}<div><h2>${l.d >= 1 ? `${y} is almost here${nm ? ', ' + nm : ''}` : `The last hours of ${y-1}${nm ? ', ' + nm : ''}`}</h2><p>${who==='client' ? `Thank you for trusting Cross Core with your business in ${y-1}.` : who==='applicant' ? `Thank you for taking this step with Cross Core. We wish you a bright new year.` : `Thank you for everything you gave Cross Core in ${y-1}. Celebrate safely with the people you love.`}</p></div>${nyCd()}<button type="button" class="ny-x" title="Hide for today" aria-label="Hide the countdown for today" onclick="nyHide()">×</button></section>`; }
+function nyHide(){ xmLS('cc-ny-hide', nyDate() + (nyArrived() ? '+' : '')); document.querySelectorAll('.ny-hero').forEach(x=>x.remove()); }
+function nyHero(){ document.querySelectorAll('.view:not(.active) .ny-hero').forEach(x=>x.remove()); const v = document.querySelector('.view.active'); if(!v) return;
+  const id = (v.id||'').replace(/^v-/, ''), k = nyArrived() ? 'in' : 'cd', want = nyActive() && xmHomeIds().includes(id) && xmLS('cc-ny-hide')!==nyDate() + (nyArrived() ? '+' : ''); let cur = v.querySelector('.ny-hero');
+  if(cur && (!want || cur.dataset.k!==k || cur.dataset.p!==String(PERSON))){ cur.remove(); cur = null; } if(!want || cur) return;
+  const h = nyHeroHTML(), at = id==='dashboard' ? v.querySelector('#xHome > .xh-head') : v.querySelector(':scope > .page-head');
+  if(at) at.insertAdjacentHTML('afterend', h); else if(id==='dashboard') return; else v.insertAdjacentHTML('afterbegin', h);
+  const n = v.querySelector('.ny-hero'); if(n) n.dataset.p = String(PERSON); nyDraw(); }
+function nyBar(){ document.querySelectorAll('.topbar').forEach(tb=>{ if(!tb.querySelector(':scope > .ny-line')) tb.insertAdjacentHTML('beforeend', '<div class="ny-line" aria-hidden="true"><i></i></div>');
+    const th = tb.querySelector('.icon-btn[onclick*="toggleTheme"]'); let c = tb.querySelector('.ny-chip'); const k = nyArrived() ? 'in' : 'cd'; if(c && c.dataset.k!==k){ c.remove(); c = null; }
+    if(th && !c){ (tb.querySelector('.xm-btn')||th).insertAdjacentHTML('beforebegin', k==='cd' ? `<button type="button" class="ny-chip" data-k="cd" title="Countdown to ${nyYear()} — New Year look settings" onclick="xmMenu()">${NY_STAR}<span class="nl">${nyYear()} in</span><b><span data-ny="s">${nyShort()}</span><span class="ns" data-ny="ss">:00</span></b></button>`
+      : `<button type="button" class="ny-chip" data-k="in" title="Happy New Year — settings" onclick="xmMenu()">${NY_STAR}<span class="nl">Happy New Year</span><b>${nyYear()}</b></button>`); } });
+  document.querySelectorAll('.xm-btn').forEach(b=>{ if(b.dataset.i!=='ny'){ b.dataset.i = 'ny'; b.innerHTML = NY_STAR; b.title = 'New Year look'; b.setAttribute('aria-label', 'New Year look settings'); } }); }
+/* never push the bell or the profile off the top bar: shorten the chip, then leave it out */
+function nyFit(){ const tb = document.querySelector('.topbar'), c = tb && tb.querySelector('.ny-chip'); if(!c || !tb.clientWidth) return; const k = innerWidth + '|' + tb.clientWidth + '|' + c.dataset.k + '|' + tb.children.length + '|' + (el('syncTxt')?.textContent||'').length; if(NY.fit===k && c.dataset.f) return;
+  NY.fit = k; c.dataset.f = '1'; c.classList.remove('tight', 'none'); const over = () => { const R = tb.getBoundingClientRect().right; return [...tb.children].some(x=>x!==c && !x.classList.contains('ny-line') && x.offsetWidth && x.getBoundingClientRect().right > R + 1); };
+  if(over()){ c.classList.add('tight'); if(over()) c.classList.add('none'); } }
+addEventListener('resize', ()=>{ clearTimeout(NY.rs); NY.rs = setTimeout(()=>{ try{ if(NY.t) nyFit(); }catch(e){} }, 200); });
+function nyLogin(){ const c = document.querySelector('.login .login-center'), card = c && c.querySelector('.card'); if(!card) return; const k = nyArrived() ? 'in' : 'cd'; let n = c.querySelector('.ny-login'); if(n && n.dataset.k!==k){ n.remove(); n = null; }
+  if(!n) card.insertAdjacentHTML('beforebegin', `<div class="ny-login" data-k="${k}">${k==='cd' ? `<div class="nt">Counting down to ${nyYear()}</div>${nyCd()}` : `<div class="nt">Happy New Year</div><div class="ny-big">${nyYear()}</div>`}</div>`); }
+function nyClean(){ document.querySelectorAll('.ny-hero,.ny-chip,.ny-line,.ny-login').forEach(x=>x.remove()); document.querySelectorAll('.xm-btn[data-i="ny"]').forEach(b=>{ delete b.dataset.i; b.innerHTML = XM_FLAKE_BTN; b.title = 'Christmas look'; b.setAttribute('aria-label', 'Christmas look and snowfall settings'); }); }
+function nyApply(){ const on = nyActive(), was = document.documentElement.classList.contains('newyear'); document.documentElement.classList.toggle('newyear', on);
+  if(nySeason()){ document.querySelectorAll('.xm-hat,.xm-hat-lg,.xm-hat-sb,.xm-login-greet,.xm-garland,.xm-hero').forEach(x=>x.remove());
+    document.querySelectorAll('.xm-btn').forEach(b=>b.classList.toggle('show', xmCompany()!=='off' || nyPreview())); }
+  if(on){ nyFont(); nyBar(); nyFit(); nyLogin(); nyHero(); } else if(was || document.querySelector('.ny-chip,.ny-login')) nyClean();
+  /* someone who switched the look off for themselves still gets the greeting */
+  if(on || (nyWindow() && xmCompany()!=='off')){ if(!NY.t){ NY.last = nyNow(); NY.t = setInterval(()=>{ try{ nyTick(); }catch(e){} }, 1000); if(on) nyDraw(); } } else if(NY.t){ clearInterval(NY.t); NY.t = null; } }
+{ const _xa = xmApply; xmApply = function(){ const r = _xa.apply(this, arguments); try{ nyApply(); }catch(e){ console.warn('new year', e); } return r; }; }
+{ const _xh = xmHero; xmHero = function(){ const r = _xh.apply(this, arguments); try{ if(nyActive()) nyHero(); }catch(e){} return r; }; }
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && NY.t) try{ nyTick(); }catch(e){} });
+
+/* ---------- 12:00 AM ---------- */
+function nyMidnight(){ NY.want = true; nyApply(); if(NY.pre) return nyPop({preview:true});
+  /* the database job writes the bell notice and the announcement; if it isn't set up, the first portal open does it */
+  setTimeout(nyServer, 4000 + Math.random()*16000); }
+async function nyServer(){ if(NY.pre || NY.asked || nyClient() || BACKEND?.mode!=='live' || !PEOPLE[PERSON] || ROLE==='applicant') return; NY.asked = true;
+  const y = nyYear(); try{ if(!ANNOUNCEMENTS.some(a=>a.id==='ANN-NY-'+y)){ const {error} = await BACKEND.sb.rpc('cc_newyear_run'); if(error) throw error; } }catch(e){ console.warn('new year notice:', e.message); }
+  /* phones and closed browsers: the push service only sends for a signed-in company head — their open portal does it, and the server never sends the same one twice */
+  if(ROLE!=='head' || nyDate().slice(5)!=='01-01' || xmLS('cc-ny-push')===String(y)) return;
+  try{ await sleep(3000); const items = Object.keys(PEOPLE).filter(k=>k!==PERSON && !['client','applicant'].includes(PEOPLE[k].role) && !pushIsActive(k)).map(k=>({kind:'notif', id:'NY-'+y+'-'+k})).slice(0, 190); if(items.length) await aiInvoke({action:'push_dispatch', items, fromName:'CrossCore Management'}); xmLS('cc-ny-push', String(y)); }catch(e){ console.warn('new year push:', e.message); } }
+const nySeenKey = () => 'cc-ny-seen-' + PERSON;
+const nySeen = () => { const y = nyYear(); try{ if(PREFS.find(x=>x.id===PERSON)?.nyear===y) return true; }catch(e){} return xmLS(nySeenKey())===String(y); };
+function nyMark(){ const y = nyYear(); xmLS(nySeenKey(), String(y)); try{ const p = myPrefs(); if(p.nyear!==y){ p.nyear = y; recordChange(); } }catch(e){} }
+let NY_KEY = 0; document.addEventListener('keydown', ()=>{ NY_KEY = Date.now(); }, true);
+function nyBusy(){ try{ if(typeof CALL!=='undefined' && CALL) return true; if(CURRENT==='appassess') return true; }catch(e){}
+  if(document.getElementById('callRing') || document.querySelector('.urgent-gate:not([style*="none"]),.bd-pop')) return true; return Date.now() - NY_KEY < 4000; }
+function nyCheckPop(){ if(!nyWindow() || xmCompany()==='off' || !nyArrived() || NY.pre || document.querySelector('.ny-pop') || document.hidden) return; if(el('login').style.display!=='none' || !PEOPLE[PERSON] || (BACKEND?.mode==='live' && !SYNC.ready)) return;
+  if(nySeen()){ NY.want = false; return; } if(nyBusy()) return; NY.want = false; nyPop({}); if(!NY.asked) setTimeout(nyServer, 5000 + Math.random()*10000); }
+const nyText = () => { const y = nyYear(), who = typeof ROLE!=='undefined' ? ROLE : '';
+  return who==='client' ? `Thank you for trusting us with your business in ${y-1}. May ${y} bring you and your team good health, steady growth and good news. We are ready to work with you again.`
+    : who==='applicant' ? `Thank you for the time and effort you have put into your application. May ${y} bring you and your family good health, peace and the right opportunities.`
+    : `Thank you for your hard work, your patience and the care you gave our clients and each other in ${y-1}. May ${y} bring you and your family good health, peace and many reasons to be proud. We are glad to start it with you.`; };
+let NY_FOCUS = null;
+function nyPop(o){ nyPopClose(true); nyFont(); const y = nyYear(), nm = esc(nyName()), d = document.createElement('div'); d.className = 'ny-pop'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'nyPopH');
+  d.innerHTML = `<div class="ny-in">${nyDial('noon')}<div class="yr" aria-hidden="true">${y}</div><h2 id="nyPopH">Happy New Year${nm ? ', ' + nm : ''}!</h2><p>${nyText()}</p><div class="sg"><span>With gratitude,</span>CrossCore Management</div><button type="button" onclick="nyPopClose()">Welcome ${y}</button></div>`;
+  d.addEventListener('keydown', e=>{ if(e.key==='Escape'){ e.preventDefault(); nyPopClose(); } if(e.key==='Tab'){ e.preventDefault(); d.querySelector('button').focus(); } });
+  d.dataset.keep = o?.preview || o?.again ? '' : '1'; NY_FOCUS = document.activeElement; document.body.appendChild(d); setTimeout(()=>d.querySelector('button')?.focus({preventScroll:true}), 60); if(!nyCalm()) nyFire(d); }
+function nyPopClose(quiet){ const d = document.querySelector('.ny-pop'); if(!d) return; cancelAnimationFrame(NY.raf); if(d.dataset.keep && !quiet) nyMark(); d.remove();
+  if(!quiet){ try{ NY_FOCUS?.focus?.({preventScroll:true}); }catch(e){} if(NY.pre){ NY.pre = 0; NY.want = false; NY.last = nyNow(); nyApply(); nyDraw(); } } }
+/* a short fireworks display in champagne, ivory and a little blue; it ends by itself after ten seconds */
+function nyFire(host){ const c = document.createElement('canvas'); c.setAttribute('aria-hidden', 'true'); host.prepend(c); const W = innerWidth, H = innerHeight, r = Math.min(devicePixelRatio||1, 1.5); c.width = W*r; c.height = H*r; const g = c.getContext('2d'); g.scale(r, r); g.lineCap = 'round';
+  const COL = ['233,211,160','251,248,241','201,164,92','150,176,235'], P = [], small = W < 700; let next = 0, t0 = 0, last = 0;
+  const burst = () => { const x = W*(.08 + Math.random()*.84), y = H*(.08 + Math.random()*.32), n = small ? 34 : 60, col = COL[Math.floor(Math.random()*COL.length)], v = (small ? 95 : 150)*(.75 + Math.random()*.5); for(let i=0;i<n;i++){ const a = i/n*6.283, s = v*(i%3===0 ? .3 + Math.random()*.4 : .74 + Math.random()*.32); P.push({x, y, vx:Math.cos(a)*s, vy:Math.sin(a)*s, l:0, m:1.5 + Math.random()*.9, col}); } };
+  const step = t => { if(!host.isConnected) return; if(!t0){ t0 = last = t; } const dt = Math.min(.05, (t - last)/1000); last = t; const age = (t - t0)/1000; if(age < 8.500 && age >= next){ burst(); next = age + .38 + Math.random()*.45; }
+    g.clearRect(0, 0, W, H); const k = Math.pow(.28, dt); for(let i=P.length-1;i>=0;i--){ const p = P[i]; p.l += dt; if(p.l > p.m){ P.splice(i, 1); continue; } p.vx *= k; p.vy = p.vy*k + 46*dt; p.x += p.vx*dt; p.y += p.vy*dt; const f = 1 - p.l/p.m; g.strokeStyle = `rgba(${p.col},${(f*.95).toFixed(2)})`; g.lineWidth = 1.7; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - p.vx*.075, p.y - p.vy*.075); g.stroke(); }
+    if(age < 8.500 || P.length) NY.raf = requestAnimationFrame(step); else c.remove(); }; NY.raf = requestAnimationFrame(step); }
+
+/* ---------- settings and preview ---------- */
+function nyRun(){ closeModal(); xmLS('cc-ny-hide', null); try{ sessionStorage.setItem('cc-ny-preview', '1'); }catch(e){} NY.pre = 0; const y = nyYear(); NY.pre = Date.parse(y + '-01-01T00:00:00+08:00') - 10500 - Date.now(); if(nyClient()) NY.pre = new Date(y,0,1).getTime() - 10500 - Date.now();
+  NY.last = nyNow(); xmApply(); if(!nyClient()) go('dashboard'); }
+function nyPreviewSet(on){ try{ on ? sessionStorage.setItem('cc-ny-preview', '1') : sessionStorage.removeItem('cc-ny-preview'); }catch(e){} NY.pre = 0; closeModal(); xmApply(); nyApply(); if(on) toast('New Year look — preview, only on this tab'); }
+const nyPrevHTML = () => xmCanCompany() ? `<div style="padding-top:14px"><b>Preview New Year ${nyYear()}</b><div class="hint" style="margin-bottom:8px">Only on this tab. Nobody else sees it and nothing is sent.</div><div style="display:flex;gap:6px;flex-wrap:wrap">
+    ${nyWindow() ? '' : `<button type="button" class="btn" onclick="nyPreviewSet(${!nyPreview()})">${nyPreview() ? 'Close the preview' : 'See the New Year look'}</button>`}<button type="button" class="btn" onclick="nyRun()">Play the last 10 seconds</button></div></div>` : '';
+{ const _xm = xmMenu; xmMenu = function(){ const r = _xm.apply(this, arguments); try{ const mb = el('modalBody'); if(!mb) return r;
+    if(nySeason()){ const t = document.querySelector('#modal h3, #modalTitle'); if(t) t.textContent = 'New Year look';
+      mb.querySelectorAll('.xm-row').forEach(w=>{ const b = w.querySelector('b'), h = w.querySelector('.hint'); if(b?.textContent==='Snowfall') w.remove(); else if(b?.textContent==='Christmas look'){ b.textContent = 'New Year look'; h.textContent = 'Colours, countdown and the home greeting — just for you'; } });
+      mb.querySelectorAll('.hint').forEach(x=>{ if(/Nov 15/.test(x.textContent)) x.textContent = 'Automatic: Christmas until Dec 25, New Year from Dec 26 to Jan 6.'; }); }
+    if(nyActive() && nyArrived()) mb.insertAdjacentHTML('beforeend', '<div style="padding-top:14px"><button type="button" class="btn" onclick="closeModal();nyPop({again:true})">Read the New Year greeting again</button></div>');
+    mb.insertAdjacentHTML('beforeend', nyPrevHTML()); }catch(e){} return r; }; }
+setTimeout(()=>{ try{ xmApply(); }catch(e){} }, 0);
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-25 · 1', id:'newyear-2027', type:'improvement', modules:['t100_newyear.js'], tour:'newyear',
+  title:'New Year look and countdown', audience:{groups:['all']},
+  text:'From December 26 every portal changes by itself from Christmas to a midnight-navy and champagne-gold New Year look, with a live countdown on your home page, on the sign-in page and in the top bar. At 12:00 AM on January 1 a greeting from CrossCore Management opens on your screen. The look ends after January 6.',
+  portals:['All portals'], depts:[], steps:['Refresh the portal once.']}]);
+window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {newyear:{steps:[
+  {id:'ny-home', as:'kiara', run:"xmLS('cc-ny-hide',null); try{sessionStorage.setItem('cc-ny-preview','1');}catch(e){} closeModal(); go('dashboard'); xmApply()", wait:1200, focus:'#xHome .ny-hero', title:'The New Year countdown', say:'Your home page counts down to the New Year in days, hours, minutes and seconds.'},
+  {id:'ny-chip', run:"closeModal(); xmApply()", wait:600, focus:'.topbar .ny-chip', title:'The countdown on every page', say:'The same countdown stays in the top bar on every page.'}]}});
 
 /* <<< OCT24 MODULES <<< */
 </script>

@@ -4386,7 +4386,7 @@ async function liveBackground(prof, n0){
   cs.sort((a,b)=>((order.indexOf(a)+1)||99)-((order.indexOf(b)+1)||99));
   let empty = !n0;
   try{
-    await BACKEND.loadSet(cs, (c, d)=>{ empty = false; SYNC.mergeBulk(c, d); }, ()=>{ LIVE_BG.done++; liveBgUI(); scheduleRender(); }, 4);
+    await BACKEND.loadSet(cs, (c, d)=>{ empty = false; SYNC.mergeBulk(c, d); }, ()=>{ LIVE_BG.done++; liveBgUI(); if(!LIVE_BG.t) LIVE_BG.t = setTimeout(()=>{ LIVE_BG.t = null; scheduleRender(); }, LIVE_BG.done < 3 ? 60 : 1500); }, 4);
   }catch(e){ console.warn('Background load incomplete — will retry', e); setTimeout(()=>SYNC.resync(), 8000); }
   LIVE_BG.on = false; liveBgUI();
   SYNC.saveCache(true);
@@ -12152,7 +12152,7 @@ function faceFor(id){
   return {bg:pick(['#E8E3FB','#FDE2E4','#DDEFFD','#FFF1C9','#E2F5EC']), skin:pick(['#F1C27D','#E0AC69','#C68642','#8D5524','#FFDBAC']), hair:pick(['#2b1d14','#5A3825','#101010','#8a5a2b']),
     style:pick(['bob','long','short','curly','bun']), shirt:pick(['#6C3BC9','#2D63C8','#B53E58','#0F766E','#B58A2E']), acc:[pick(['earrings','glasses','band',''])]};
 }
-const FACE_URI = {}; const faceURI = id => FACE_URI[id] || (FACE_URI[id] = svgURI(faceSVG(faceFor(id))));
+const FACE_URI = {}; const faceURI = id => { const u = FACE_URI[id] || (FACE_URI[id] = svgURI(faceSVG(faceFor(id)))); return typeof ccPicOn!=='undefined' && ccPicOn ? ccPic(u) : u; }; var ccPicOn = false;
 
 /* ---------- the assistants ---------- */
 const DEFAULT_PM_ASSISTANTS = [{id:'pa-tricia', pm:'tricia', name:"Tricia's Assistant", face:'tricia'}, {id:'pa-yam', pm:'yam', name:"Yam's Assistant", face:'yam'}];
@@ -14464,7 +14464,7 @@ function drawThread(focusId){
   let t = el('thrPane'); const inp = el('thrMsg'); const val = inp?.value || '', had = inp && document.activeElement===inp;
   const sc0 = el('thrScroll'); const stick = !sc0 || sc0.dataset.stick!=='0'; const top0 = sc0?.scrollTop||0;
   if(!t){ t = document.createElement('aside'); t.className='thr-pane'; t.id='thrPane'; t.setAttribute('aria-label','Thread'); pane.appendChild(t); }
-  t.innerHTML = threadHTML(root);
+  if(t.firstChild && t.dataset.root===root.id && typeof tbDraw==='function') tbDraw(t, threadHTML(root)); else t.innerHTML = threadHTML(root); t.dataset.root = root.id;
   const i2 = el('thrMsg'); if(i2){ i2.value = val; if(had) i2.focus(); }
   const sc = el('thrScroll'); hydrateChatMedia(t);
   if(focusId && el('tr-'+focusId)){ const n = el('tr-'+focusId); n.scrollIntoView({block:'center'}); n.classList.add('flash'); setTimeout(()=>n.classList.remove('flash'), 2200); sc.dataset.stick='0'; }
@@ -20948,7 +20948,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-28 · 2';
+const BUILD_ID = '2026-12-28 · 3';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -25211,7 +25211,7 @@ function verTeamDraw(){ const box = el('verTeam'); if(!box) return; const R = ve
     ${old.length?`<button class="btn primary" style="margin-bottom:10px" onclick="verPush(${JSON.stringify(old.map(x=>x.k)).replace(/"/g,'&quot;')})">Update everyone on an older version (${old.length})</button>`:''}
     <div style="max-height:48vh;overflow:auto"><table class="tbl"><thead><tr><th>Person</th><th>Version</th><th>Device</th><th>Reported</th><th></th></tr></thead><tbody>
     ${R.map(({k, r})=>{ const cur = r?.build===BUILD_ID; const pend = r?.updateReq && r.updateReq.done!==BUILD_ID && r.build!==BUILD_ID;
-      return `<tr><td>${esc(pname(k))}</td><td>${r?`<span class="badge ${cur?'b-approved':'b-pending'}">${esc(r.build)}</span>`:'<span class="hint">—</span>'}</td><td class="hint">${esc(r?.device||'')}</td><td class="hint">${r?.at?esc(shortWhen(r.at)):''}</td>
+      return `<tr><td>${esc(pname(k))}</td><td>${r?`<span class="badge ${cur?'b-approved':'b-pending'}">${esc(r.build)}</span>`:'<span class="hint">—</span>'}</td><td class="hint">${esc(r?.device||'')}${r?.crash?` <b style="color:var(--bad)">· page closed by the device ${r.crash.n}× (24 h)</b>`:''}</td><td class="hint">${r?.at?esc(shortWhen(r.at)):''}</td>
         <td>${!cur && k!==PERSON ? (pend ? '<span class="hint">update sent…</span>' : `<button class="btn" style="padding:4px 10px;font-size:12px" onclick="verPush(['${k}'])">Push update</button>`) : ''}</td></tr>`; }).join('')}</tbody></table></div>`; }
 function verTeamModal(){ if(!verCanSee()) return; openModal('Team versions', `<div id="verTeam"></div>`, true); verTeamDraw(); }
 function verPush(keys){ if(!verCanSee()) return; keys.forEach(k=>{ let r = CLIENTVER.find(x=>x.id===k); if(!r){ r = {id:k}; CLIENTVER.push(r); }
@@ -44655,7 +44655,7 @@ function wspSave(){ const h = +el('wspReset').value; wsSet({resetH:WS_RESET_OPTS
 
 const MX = {info:null, tab:'members', loading:{}, done:{}, err:{}, keepWin:false, newN:0, dt:null};
 const CHAT_WIN = {};
-const MX_WIN = 100, MX_STEP = 100;
+let MX_WIN = 100, MX_STEP = 100, MX_OPEN = 200;
 const MXI = {
   phone:'<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
   video:'<path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/>',
@@ -45113,7 +45113,7 @@ document.addEventListener('click', e=>{ if(!mxCoarse()) return; const b = e.targ
         if(!MX.keepWin) delete CHAT_WIN[target]; MX.newN = 0; if(MX.info && MX.info!==target) MX.info = null;
         lr = chatLastRead(target); unread = unreadIn(target);
         if(unread && !MX.keepWin){ const M = mainMsgs(target); const i = M.findIndex(m=>m.by!==PERSON && (m.at||'') > lr);
-          if(i>=0 && M.length - i > MX_WIN - 5) CHAT_WIN[target] = {from: M[Math.max(0, i-5, M.length-500)].at}; }
+          if(i>=0 && M.length - i > MX_WIN - 5) CHAT_WIN[target] = {from: M[Math.max(0, i-5, M.length-MX_OPEN)].at}; }
       }catch(e){ mxLog('open', target, e); } }
     MX.keepWin = false;
     const r = _rc.apply(this, arguments);
@@ -57503,7 +57503,7 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-18 · 1', 
    3. A video that scrolls away (and isn't playing) is let go again.
    4. No falling snow over Messages; on tablets, phones and low-memory computers the garland lights stand still. */
 const CM = {io:new Map(), thumbs:new Map(), q:[], busy:0, MAX:120, W:900, BIG:350*1024};
-const cmLite = () => { try{ return (navigator.deviceMemory||8) <= 4 || matchMedia('(pointer: coarse)').matches; }catch(e){ return false; } };
+const cmLite = () => { try{ return (navigator.deviceMemory||8) <= 4 || matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); }catch(e){ return false; } };
 const cmSel = 'img.chat-img:not([src]),video.chat-video:not([src]),audio.chat-audio:not([src])';
 const cmFile = n => { try{ return JSON.parse(n.dataset.f); }catch(e){ return null; } };
 const cmKey = f => f.path || f.idb || f.url || (f.data||'').length + (f.data||'').slice(0, 80) + (f.data||'').slice(-40);
@@ -58078,6 +58078,103 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-28 · 2', 
   title:'Messages stay in sync on every device', audience:{groups:['all']},
   text:'If a device’s clock was wrong, the portal kept downloading the same updates and re-connecting, which made it slow and Messages late. It now uses the correct time on every device, and each new message takes much less work to show.',
   portals:['All portals'], depts:[], steps:['Refresh the portal once.']}]);
+
+/* ===== t103_tablet.js — build 2026-12-28 · 3: Messages stays open on tablets, no flicker on computers =====
+   Seen on Tricia's Android tablet: the tab was stopped by the device ("Aw, Snap!") again and again, only in Messages.
+   1. PROFILE PHOTOS. Every message and list row carried a full copy of the sender's photo inside the page (3 MB of text per
+      redraw of one conversation). Each photo is now kept once and only pointed to.
+   2. THE COPY ON THE DEVICE. The offline copy was one block with every record, copied three times in memory — and while people
+      kept chatting it was postponed for ever, so the next opening downloaded everything again ("Loading…"). It is now saved in
+      parts, only what changed, on time.
+   3. ONLY WHAT YOU NEED ON SCREEN. A busy conversation could hold 500+ messages with photos. Fewer are drawn; scrolling up
+      still loads the older ones. New messages are not affected.
+   4. While a live update is drawn, the menu is only rebuilt when a number on it changed.
+   5. If a device still closes the tab, the portal notices at the next opening, uses a lighter Messages there and tells the COO. */
+
+/* ---------- 1. one copy of each photo ---------- */
+const PIC = new Map();
+function ccPic(u){ if(typeof u!=='string' || u.length < 1500 || u.slice(0, 5)!=='data:') return u; let b = PIC.get(u); if(b) return b;
+  try{ const i = u.indexOf(','), head = u.slice(5, i), body = u.slice(i+1); let part; if(/;base64/i.test(head)){ const s = atob(body), a = new Uint8Array(s.length); for(let n = 0; n < s.length; n++) a[n] = s.charCodeAt(n); part = a; } else part = decodeURIComponent(body);
+    b = URL.createObjectURL(new Blob([part], {type:head.split(';')[0] || 'image/jpeg'})); }catch(e){ b = u; }
+  PIC.set(u, b); return b; }
+ccPicOn = true;
+{ const _a = avatarImg; avatarImg = function(k){ return ccPic(_a(k)); }; const _p = asstPhoto; asstPhoto = function(k){ return ccPic(_p(k)); }; const _f = asstProfileImg; asstProfileImg = function(k){ return ccPic(_f(k)); }; const _g = gaImg; gaImg = function(){ return ccPic(_g.apply(this, arguments)); }; }
+
+/* ---------- 2. the copy on this device, in parts ---------- */
+const PC = {dirty:new Set(), t:null, due:0, run:false, id:Math.random().toString(36).slice(2), N:16, ok:false, writes:0};
+const pcPart = (c, id) => { if(c!=='messages') return c; let h = 0; const s = String(id); for(let i = 0; i < s.length; i++) h = (h*31 + s.charCodeAt(i)) | 0; return c + '#' + ((h >>> 0) % PC.N); };
+const pcMark = (c, id) => { PC.dirty.add(pcPart(c, id)); };
+const pcAll = () => Object.keys(COLL).forEach(c=>{ if(c==='messages') for(let i = 0; i < PC.N; i++) PC.dirty.add(c + '#' + i); else PC.dirty.add(c); });
+const pcRange = k => IDBKeyRange.bound(k + '|p|', k + '|p|\uffff');
+async function pcRead(k){ try{ const db = await CCIDB.open(); return await new Promise(res=>{ const st = db.transaction('kv').objectStore('kv'), out = {}; const a = st.get(k); a.onsuccess = ()=>{ out.meta = a.result; }; const b = st.getAll(pcRange(k)); b.onsuccess = ()=>{ out.parts = b.result; res(out); }; a.onerror = b.onerror = ()=>res(null); }); }catch(e){ return null; } }
+async function pcPut(k, v){ const db = await CCIDB.open(); return new Promise((ok, no)=>{ const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ()=>ok(); t.onerror = t.onabort = ()=>no(t.error); }); }
+/* the rows are stored as the text that the sync already keeps, so nothing is copied or rebuilt */
+function pcBuild(p){ const [c] = p.split('#'), L = SYNC.last[c], ids = [], js = []; for(const o of COLL[c].get()||[]){ if(!o || o.id==null) continue; const id = String(o.id); if(c==='messages' && pcPart(c, id)!==p) continue; let j = L?.get(id); if(j===undefined) j = JSON.stringify(o); ids.push(id); js.push(j); } return {c, ids, js}; }
+async function pcSave(){ if(PC.run){ PC.again = true; return; } if(BACKEND?.mode!=='live' || !PERSON || !SYNC.ready) return; PC.run = true; clearTimeout(PC.t); PC.t = null; PC.due = 0; const k = SYNC.cacheKey();
+  try{ const since = CU.since||0, okAt = VSYNC.okAt||0; const was = await CCIDB.get(k); if(!was?.parts || was.w!==PC.id) pcAll();   /* first time, or another tab wrote it: write every part once */
+    if(was && !(was.parts && was.w===PC.id)) await pcPut(k, {parts:0, at:was.at||0, w:'', since:was.since||0, okAt:was.okAt||0, wip:1, rows:was.parts ? undefined : was.rows}).catch(()=>{});
+    const D = [...PC.dirty]; for(const p of D){ if(!COLL[p.split('#')[0]]) { PC.dirty.delete(p); continue; } PC.dirty.delete(p); try{ await pcPut(k + '|p|' + p, pcBuild(p)); PC.writes++; }catch(e){ PC.dirty.add(p); throw e; } if(!document.hidden) await new Promise(r=>setTimeout(r, 12)); if(SYNC.cacheKey()!==k) return; }
+    await pcPut(k, {parts:1, at:ccNow(), since, okAt, w:PC.id}); PC.ok = true; }
+  catch(e){ console.warn('offline copy', e?.message||e); }
+  finally{ PC.run = false; if(PC.again){ PC.again = false; SYNC.saveCache(); } } }
+const pcIdle = () => { PC.t = null; if(window.requestIdleCallback && !document.hidden) requestIdleCallback(()=>pcSave(), {timeout:3000}); else pcSave(); };
+/* never postponed: a change is on the device within 20 s, however busy the chats are */
+SYNC.saveCache = function(now){ if(BACKEND?.mode!=='live' || !PERSON) return; const due = Date.now() + (now ? 60 : cmLite() ? 30000 : 20000); if(PC.t && PC.due <= due) return; clearTimeout(PC.t); PC.due = due; PC.t = setTimeout(pcIdle, due - Date.now()); };
+{ const _rc = SYNC.readCache; SYNC.readCache = async function(){ const o = await pcRead(this.cacheKey()); const m = o?.meta;
+    if(m && (m.parts || (m.wip && !m.rows)) && o.parts?.length){ const rows = []; o.parts.forEach(p=>{ for(let i = 0; i < p.ids.length; i++) try{ rows.push({collection:p.c, id:p.ids[i], data:JSON.parse(p.js[i])}); }catch(e){} });
+      if(rows.length){ VSYNC.cacheAt = m.at||0; VSYNC.cacheSince = m.since||0; VSYNC.okAt = m.okAt||0; return {at:m.at, since:m.since, okAt:m.okAt, rows}; } }
+    return _rc.apply(this, arguments); }; }
+{ const _ore = onRemoteEvent; onRemoteEvent = function(ev){ if(ev?.coll) pcMark(ev.coll, ev.deleted || ev.obj?.id); return _ore.apply(this, arguments); }; }
+{ const _mb = SYNC.mergeBulk; SYNC.mergeBulk = function(c, rows){ if(c==='messages') (rows||[]).forEach(r=>pcMark(c, r.id)); else if(rows?.length) PC.dirty.add(c); return _mb.apply(this, arguments); }; }
+{ const _pd = SYNC.diff; SYNC.diff = function(){ const n = _pd.apply(this, arguments); if(n){ this.pending.forEach(p=>pcMark(p.c, p.id)); this.saveCache(); } return n; }; }
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden && PC.dirty.size) pcSave(); });
+
+/* ---------- 3. how much of a conversation is on screen ---------- */
+const TB = {beat:'cc-beat', calm:'cc-calm', at:0};
+const tbCalm = () => { try{ return Date.now() - (+localStorage.getItem(TB.calm)||0) < 7*864e5; }catch(e){ return false; } };
+function tbSet(){ const c = tbCalm(), l = cmLite(); MX_WIN = c ? 25 : l ? 40 : 80; MX_STEP = c ? 25 : l ? 40 : 80; MX_OPEN = c ? 40 : l ? 80 : 200; CM.MAX = c ? 16 : l ? 40 : 120; CM.W = c ? 420 : l ? 640 : 900; CM.BIG = l || c ? 90*1024 : 350*1024; document.documentElement.classList.toggle('cc-lite', l || c); }
+tbSet();
+/* reading the newest messages: the ones far above are taken off the screen (not deleted) */
+function tbTrim(){ if(CURRENT!=='chat' || !CHAT_OPEN) return; const sc = el('chatScroll'), id = CHAT_OPEN; if(!sc || sc.dataset.chat!==id || MX.loading[id] || !CHAT_WIN[id]?.from || Date.now() - TB.at < 8000 || sc.scrollHeight - sc.scrollTop - sc.clientHeight > 60) return;
+  const n = chatWinList(id).length; if(n <= MX_WIN + 25) return; const c = CHATS.find(x=>x.id===id); if(!c) return; delete CHAT_WIN[id]; updateMessages(c); mxTop(); sc.scrollTop = sc.scrollHeight; }
+if(typeof mxEnsure==='function'){ const _e = mxEnsure; mxEnsure = function(){ TB.at = Date.now(); return _e.apply(this, arguments); }; }
+setInterval(()=>{ try{ if(!document.hidden) tbTrim(); }catch(e){} }, 4000);
+
+/* ---------- 4. live updates in Messages: the menu through its own gate ---------- */
+{ const _rd = rrDraw; rrDraw = function(){ const live = CURRENT==='chat' && !RR.all && !!RR.colls; if(!live) return _rd.apply(this, arguments); RR.inRemote = (RR.inRemote||0) + 1; try{ return _rd.apply(this, arguments); } finally{ RR.inRemote--; } }; }
+
+/* the conversation list, the header and an open thread change in place: only the line that changed is touched, so nothing blinks,
+   a highlight doesn't start over and pictures stay */
+const tbKey = n => n.nodeType!==1 ? '' : n.id || n.dataset.chat || n.dataset.sec && n.className.split(' ')[0] + n.dataset.sec || '';
+function tbMorph(A, B){ const old = [...A.childNodes], by = new Map(); old.forEach(n=>{ const k = tbKey(n); if(k && !by.has(k)) by.set(k, n); }); const free = old.filter(n=>!tbKey(n)), used = new Set(); let at = A.firstChild;
+  [...B.childNodes].forEach(n=>{ const k = tbKey(n); let o = k ? by.get(k) : null; if(!k){ const i = free.findIndex(x=>x.nodeName===n.nodeName && (n.nodeType!==1 || x.className===n.className)); const j = i >= 0 ? i : free.findIndex(x=>x.nodeName===n.nodeName); if(j >= 0) o = free.splice(j, 1)[0]; }
+    if(o && (used.has(o) || o.nodeName!==n.nodeName)) o = null;
+    if(!o){ A.insertBefore(n, at); used.add(n); return; }
+    used.add(o); if(o!==at) A.insertBefore(o, at); else at = at.nextSibling; while(at && used.has(at)) at = at.nextSibling;
+    if(o.isEqualNode(n)) return; if(o.nodeType!==1){ if(o.data!==n.data) o.data = n.data; return; }
+    if(o.namespaceURI!=='http://www.w3.org/1999/xhtml' || ['VIDEO','AUDIO'].includes(o.nodeName)){ o.replaceWith(n); used.add(n); return; }
+    for(const a of [...n.attributes]) if(o.getAttribute(a.name)!==a.value) o.setAttribute(a.name, a.value);
+    for(const a of [...o.attributes]) if(!n.hasAttribute(a.name) && !a.name.startsWith('data-') && !(a.name==='src' && n.dataset.f)) o.removeAttribute(a.name);
+    if(o.nodeName!=='TEXTAREA') tbMorph(o, n); });
+  old.forEach(n=>{ if(!used.has(n)) n.remove(); }); }
+function tbDraw(box, html){ const t = document.createElement('template'); t.innerHTML = html; tbMorph(box, t.content); }
+{ const _h = lvHTML; lvHTML = function(box, html){ if(box && (box.id==='chatList' || box.id==='chatHead') && box.firstChild) try{ return tbDraw(box, html); }catch(e){ console.warn('in place', e); } return _h.apply(this, arguments); }; }
+
+{ const _j = mxJumpBtn; mxJumpBtn = function(){ rrSame('mxJump'); return _j.apply(this, arguments); }; }
+
+/* ---------- 5. a tab that the device closed ---------- */
+function tbBeat(){ try{ if(PEOPLE[PERSON] && !document.hidden) localStorage.setItem(TB.beat, JSON.stringify({at:Date.now(), view:CURRENT, who:PERSON, build:BUILD_ID})); else localStorage.removeItem(TB.beat); }catch(e){} }
+const tbEnd = () => { try{ localStorage.removeItem(TB.beat); }catch(e){} };
+TB.prev = (()=>{ try{ const b = JSON.parse(localStorage.getItem(TB.beat)||'null'); localStorage.removeItem(TB.beat); return b && b.build===BUILD_ID && Date.now() - b.at < 5*60e3 && !(navigator.locks && window.opener) ? b : null; }catch(e){ return null; } })();
+if(TB.prev){ try{ const L = JSON.parse(localStorage.getItem('cc-crash')||'[]').filter(x=>Date.now() - x.at < 864e5); L.push({at:TB.prev.at, view:TB.prev.view}); localStorage.setItem('cc-crash', JSON.stringify(L.slice(-20))); if(TB.prev.view==='chat' && L.filter(x=>x.view==='chat').length >= 2){ localStorage.setItem(TB.calm, String(Date.now())); tbSet(); } }catch(e){} }
+window.addEventListener('pagehide', tbEnd); window.addEventListener('beforeunload', tbEnd); window.addEventListener('pageshow', tbBeat); document.addEventListener('visibilitychange', tbBeat); setInterval(tbBeat, 4000);
+{ const _vr = verReport; verReport = function(){ const r0 = _vr.apply(this, arguments); try{ if(!PEOPLE[PERSON] || ROLE==='client' || !SYNC?.ready) return r0; const L = JSON.parse(localStorage.getItem('cc-crash')||'[]').filter(x=>Date.now() - x.at < 864e5), r = CLIENTVER.find(x=>x.id===PERSON); if(!r) return r0;
+    const s = L.length ? {n:L.length, view:L[L.length-1].view, at:new Date(L[L.length-1].at).toISOString()} : null; if(JSON.stringify(r.crash||null)!==JSON.stringify(s)){ r.crash = s; recordChange(); } }catch(e){} return r0; }; }
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-28 · 3', id:'tablet-messages', type:'fix', modules:['t103_tablet.js'],
+  title:'Messages is much lighter, above all on tablets and phones', audience:{groups:['all']},
+  text:'Messages uses far less memory, so a tablet or phone no longer has to close the page. Conversations open with the newest messages; scroll up for older ones. The portal keeps its copy on your device up to date, so it opens without loading everything again.',
+  portals:['All portals'], depts:[], steps:['Close the portal completely once, then open it again.']}]);
 
 /* <<< OCT24 MODULES <<< */
 </script>

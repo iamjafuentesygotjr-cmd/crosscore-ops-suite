@@ -3593,8 +3593,9 @@ const pname = k => P(k).name || '—';
 const first = k => (typeof isAssistantKey==='function' && isAssistantKey(k)) ? pname(k) : pname(k).split(' ')[0];
 const emp = id => EMPLOYEES.find(e=>e.id===id) || (PEOPLE[id] ? {...PEOPLE[id], id, role:PEOPLE[id].sub, clients:[], work:[], dept:'Leadership', tier:'—', assigned:0, done:0, overdue:0, score:'—', resp:'—'} : null);
 const uid = (p='X') => p+'-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-var CC_SKEW = 0; const nowISO = () => new Date(Date.now() + CC_SKEW).toISOString();
-const manilaDate = (d=new Date()) => new Date(d.getTime()+8*3600e3).toISOString().slice(0,10);
+var CC_SKEW = 0; try{ const k = JSON.parse(localStorage.getItem('cc-skew')||'null'); if(k && Math.abs(Date.now() + k.s - k.at) < 12*36e5) CC_SKEW = k.s; }catch(e){}
+const ccNow = () => Date.now() + CC_SKEW; const nowISO = () => new Date(ccNow()).toISOString();
+const manilaDate = (d=new Date(ccNow())) => new Date(d.getTime()+8*3600e3).toISOString().slice(0,10);
 const ccFmt = (loc, o) => { const f = new Intl.DateTimeFormat(loc, o), M = new Map(); return v => { let r = M.get(v); if(r===undefined){ const d = new Date(v); r = isNaN(d) ? 'Invalid Date' : f.format(d); if(typeof v==='string'){ if(M.size > 20000) M.clear(); M.set(v, r); } } return r; }; };
 const ccClock = ccFmt('en-US',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Manila'}), ccDstr = ccFmt('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'Asia/Manila'}), ccDt = ccFmt('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Manila'}), ccFd = ccFmt('en-PH',{month:'short',day:'numeric'});
 const clock = iso => iso ? ccClock(iso) : '—';
@@ -3825,22 +3826,35 @@ function globalFilter(q){
 const RENDER = {};
 let RERENDER_T = null;
 let RERENDER_AT = 0;
-function scheduleRender(){ clearTimeout(RERENDER_T); const now_ = Date.now(); if(!RERENDER_AT || now_ - RERENDER_AT > 3000) RERENDER_AT = now_; RERENDER_T = setTimeout(()=>{ RERENDER_AT = 0;
+const RR = {colls:null, all:false, last:0, sel:null, selAt:0, down:0, wait:false, bg:false, skipped:0, drawn:0, raw:new Map(), quietAt:0};
+const RR_LIGHT = new Set(['lastseen','chatreads','prefs','notifs','messages','annreads','relacks','clientver','pushsubs','agentruns','docreads']);
+const RR_LIVE = new Set(['chat','dashboard','pa','cportal','cchat','apphome','clientws','aicmd','support','announce','mydocs']);   /* pages that show those */
+const RR_SKIP = {};
+class RRSame extends Error {}
+/* --- while a list is open or a button is being pressed, nothing is redrawn --- */
+function rrHeld(){ const n = Date.now(); if(RR.sel && (!RR.sel.isConnected || n - RR.selAt > 45000)) RR.sel = null; if(RR.sel) return 'list'; if(RR.down && n - RR.down < 1500) return 'press'; return ''; }
+function rrFree(){ RR.sel = null; if(RR.wait){ RR.wait = false; setTimeout(()=>{ if(rrHeld()){ RR.wait = true; return; } scheduleRender(); }, 60); } }
+function scheduleRender(){ RR.all = RR.all || !scheduleRender.remote; clearTimeout(RERENDER_T); const now_ = Date.now(); if(!RERENDER_AT || now_ - RERENDER_AT > 3000) RERENDER_AT = now_;
+  RERENDER_T = setTimeout(rrRun, Math.max(0, Math.min(140, 400 - (now_ - RERENDER_AT)))); }
+function rrRun(){ RERENDER_AT = 0;
   if(!PEOPLE[PERSON]) return;
+  if(rrHeld()){ RR.wait = true; return; }                       /* an open list or a button being pressed: drawn right after */
   if(el('modal').classList.contains('open') && MODAL_CTX?.refresh){ try{ MODAL_CTX.refresh(); }catch(e){} }
   /* live updates never wait for the person to stop typing: the page is redrawn with whatever they were in the middle of
      (text, choices, cursor position) put back exactly where it was. Only an on-screen keyboard composition (e.g. Japanese
      input) or a field without a stable id holds the redraw until they leave the field. */
-  const view = el('v-'+CURRENT); const ae = document.activeElement; const inView = ae && view?.contains(ae);
+  const navNow = RR.all || !RR.colls || [...RR.colls].some(c=>!RR_LIGHT.has(c)); const later = rrPlan();
+  if(later){ clearTimeout(RR.lt); RR.lt = setTimeout(rrRun, later); }
+  else{ const view = el('v-'+CURRENT); const ae = document.activeElement; const inView = ae && view?.contains(ae);
   const texty = inView && (ae.tagName==='TEXTAREA' || ae.isContentEditable || (ae.tagName==='INPUT' && /^(text|search|email|url|tel|number|password|)$/.test(ae.type||'')));
   if(CURRENT==='chat' || !texty || (ae.id && !CC_COMPOSING && !ae.isContentEditable)){
     const keep = view ? ccKeepFields(view) : null; const sel = texty && ae.id ? {id:ae.id, s:ae.selectionStart, e:ae.selectionEnd, top:ae.scrollTop} : null;
-    try{ RENDER[CURRENT]?.(); }catch(e){ console.error(e); }
+    try{ rrDraw(()=>RENDER[CURRENT]?.()); }catch(e){ console.error(e); }
     if(keep && CURRENT!=='chat') ccRestoreFields(keep, sel);
   }
-  else if(!ae._ccRerender){ ae._ccRerender = true; ae.addEventListener('blur', ()=>{ ae._ccRerender = false; scheduleRender(); }, {once:true}); }
-  buildNav(); renderNotifs(); checkUrgentAnns(); checkIncomingCalls();
-}, Math.max(0, Math.min(140, 400 - (now_ - RERENDER_AT)))); }
+  else if(!ae._ccRerender){ ae._ccRerender = true; ae.addEventListener('blur', ()=>{ ae._ccRerender = false; scheduleRender(); }, {once:true}); } }
+  if(typeof rrNav==='function') rrNav(navNow); else buildNav(); renderNotifs(); checkUrgentAnns(); checkIncomingCalls();
+}
 let CC_COMPOSING = false;
 document.addEventListener('compositionstart', ()=>{ CC_COMPOSING = true; }, true); document.addEventListener('compositionend', ()=>{ CC_COMPOSING = false; }, true);
 /* fields the person has changed but not saved yet (by id) */
@@ -4166,7 +4180,7 @@ const SYNC = {
     this.saveCache();
     /* last-active timestamps only refresh the presence views, not the whole page */
     if(events.every(e=>e.coll==='lastseen') && typeof presChanged==='function'){ presChanged(); return; }
-    scheduleRender();
+    RR.colls = RR.colls || new Set(); events.forEach(e=>RR.colls.add(e.coll)); scheduleRender.remote = true; try{ scheduleRender(); }finally{ scheduleRender.remote = false; }
   },
   /* quiet bulk merge for the background load (no pop-ups or sounds for old records) */
   mergeBulk(c, rows){
@@ -8128,7 +8142,7 @@ const shiftDate = (d,n) => { const x=new Date(d+'T00:00:00Z'); x.setUTCDate(x.ge
    yesterday — night shifts past midnight), otherwise today's record */
 const ATT_OPEN_H = 16;
 const attSessions = r => !r?.in ? [] : (r.sessions?.length ? r.sessions : [{in:r.in, out:r.out}]);
-function attOpenRec(p){ const cut = Date.now() - ATT_OPEN_H*3600e3;
+function attOpenRec(p){ const cut = ccNow() - ATT_OPEN_H*3600e3;
   return ATTLOG.filter(r=>r.person===p && r.in && !r.out).map(r=>({r, s:toMs(attSessions(r).slice(-1)[0]?.in||r.in)||0})).filter(x=>x.s>cut).sort((a,b)=>b.s-a.s)[0]?.r || null; }
 const ATT_IX = {arr:null, len:-1, m:new Map()};
 function attById(id){ const A = ATTLOG; if(ATT_IX.arr!==A || ATT_IX.len!==A.length){ ATT_IX.m = new Map(); A.forEach((r,i)=>{ if(r && r.id!=null) ATT_IX.m.set(r.id, i); }); ATT_IX.arr = A; ATT_IX.len = A.length; }
@@ -8139,14 +8153,14 @@ function manilaMins(v){ if(!v) return null; if(/^\d{4}-/.test(v)){ const d=new D
   const m = String(v).match(/(\d+):(\d+)\s*(AM|PM)/i); if(!m) return null; let h=+m[1]%12; if(/pm/i.test(m[3])) h+=12; return h*60+ +m[2]; }
 const showT = v => !v ? '—' : /^\d{4}-/.test(v) ? clock(v) : v;
 const lateMins = () => manilaMins(S().lateAfter||'9:15 AM');
-function breakMins(r){ return (r?.breaks||[]).reduce((a,b)=>{ const s=toMs(b.s), e=b.e?toMs(b.e):(r.out?null:Date.now()); return a + (s&&e? Math.max(0,(e-s)/60000) : 0); },0); }
+function breakMins(r){ return (r?.breaks||[]).reduce((a,b)=>{ const s=toMs(b.s), e=b.e?toMs(b.e):(r.out?null:ccNow()); return a + (s&&e? Math.max(0,(e-s)/60000) : 0); },0); }
 function workedMins(r){
   if(!r?.in) return 0;
   const S_ = attSessions(r);
   if(S_.every(x=>toMs(x.in))){ let t = 0;
-    S_.forEach(x=>{ const a = toMs(x.in), b = x.out ? toMs(x.out) : (!r.out && Date.now()-a < ATT_OPEN_H*3600e3 ? Date.now() : null); if(a && b) t += Math.max(0, (b-a)/60000); });
+    S_.forEach(x=>{ const a = toMs(x.in), b = x.out ? toMs(x.out) : (!r.out && ccNow()-a < ATT_OPEN_H*3600e3 ? ccNow() : null); if(a && b) t += Math.max(0, (b-a)/60000); });
     return Math.max(0, t - breakMins(r)); }
-  const a=toMs(r.in), b=r.out?toMs(r.out):(r.date===manilaDate()?Date.now():null);
+  const a=toMs(r.in), b=r.out?toMs(r.out):(r.date===manilaDate()?ccNow():null);
   if(a && b) return Math.max(0,(b-a)/60000 - breakMins(r));
   const mi=manilaMins(r.in), mo=manilaMins(r.out); return (mi!=null&&mo!=null)? Math.max(0,mo-mi-breakMins(r)) : 0;
 }
@@ -8170,7 +8184,7 @@ function attAssigned(k=PERSON){ const e = EMPLOYEES.find(x=>x.id===k); const ids
 function attPickClient(opts){ if(opts && 'client' in opts) return opts.client||''; const s = el('attClient'); if(s) return s.value||'';
   const r = attRec(PERSON); if(r?.client) return r.client; const a = attAssigned(); return a.length===1 ? a[0].id : ''; }
 function attAct(kind, opts={}){
-  const t0 = Date.now(); if(ATT_LAST[kind] && t0-ATT_LAST[kind] < 800) return;   /* double click */
+  const t0 = ccNow(); if(ATT_LAST[kind] && t0-ATT_LAST[kind] < 800) return;   /* double click */
   ATT_LAST[kind] = t0;
   document.querySelectorAll('[data-att]').forEach(b=>b.disabled = true);
   let changed = false;
@@ -8180,7 +8194,7 @@ function attAct(kind, opts={}){
 function attDo(kind, opts){
   const d = manilaDate(); let r = attRec(PERSON);
   const cl = attPickClient(opts); const pj = (opts.project ?? el('attProject')?.value ?? '').trim();
-  const now = nowISO(); const me = esc(first(PERSON));
+  let now = nowISO(); { const L = typeof attLastT==='function' && r ? attLastT(r) : ''; if(L && L >= now && Date.parse(L) - Date.parse(now) < 6e5) now = new Date(Date.parse(L) + 1000).toISOString(); } const me = esc(first(PERSON));
   const open = r && r.in && !r.out;
   if(kind==='in'){
     if(open) { toast('You are already timed in since '+showT(attSessions(r).slice(-1)[0]?.in||r.in)); return false; }
@@ -8276,7 +8290,7 @@ function attExceptions(date){
     if(isToday && !r?.in && nowM > manilaMins(S().notInBy||'10:00 AM')) out.push({k, kind:'No time in yet', text:`after ${S().notInBy||'10:00 AM'}`, sev:'bad'});
     if(r && breakMins(r) > (S().breakLimit||60)) out.push({k, kind:'Long break', text:`${Math.round(breakMins(r))} min total`, sev:'warn'});
     if(r?.in && !r.out && !isToday) out.push({k, kind:'Missing time out', text:`timed in ${showT(r.in)}`, sev:'bad'});
-    if(isToday && r && (r.breaks||[]).some(b=>!b.e && (Date.now()-toMs(b.s))/60000 > (S().breakLimit||60))) out.push({k, kind:'Still on break', text:'over the break limit', sev:'bad'});
+    if(isToday && r && (r.breaks||[]).some(b=>!b.e && (ccNow()-toMs(b.s))/60000 > (S().breakLimit||60))) out.push({k, kind:'Still on break', text:'over the break limit', sev:'bad'});
   });
   return out;
 }
@@ -11108,7 +11122,7 @@ function lgExtList(cid){
     <div class="card"><div style="overflow-x:auto"><table class="tbl lgx-tbl"><thead><tr><th>Prospect</th><th>${p.type==='tracker'?'Category':'List'}</th><th>LinkedIn</th><th>Status</th><th>Connection note</th><th>Added</th></tr></thead><tbody>
       ${shown.map(l=>`<tr>
         <td style="min-width:200px"><b>${esc(l.name||'(no name)')}</b>${m.pending.includes(l)?' <span class="badge b-pending" style="font-size:10px">Needs PM review</span>':''}<div class="hint">${esc([l.title, l.company].filter(Boolean).join(' · '))}</div>${l.context?`<div class="hint" style="font-size:11px">${esc(l.context).slice(0,120)}</div>`:''}${l.notes?`<div class="hint" style="font-size:11px">📝 ${esc(l.notes).slice(0,120)}</div>`:''}</td>
-        <td class="hint">${esc(l.listName)}</td>
+        <td class="hint">${canEdit && p.type==='tracker' && lists.length>1 ? `<select class="lc-cat" aria-label="Category of ${esc(l.name||'')}" onchange="lcExt('${cid}','${l.extId}',this)" data-was="${esc(l.list||'')}">${lists.some(x=>x.id===l.list) ? '' : `<option value="" selected>${esc(l.listName||'No category')}</option>`}${lists.map(x=>`<option value="${esc(x.id)}" ${x.id===l.list?'selected':''}>${esc(x.name)}</option>`).join('')}</select>` : esc(l.listName)}</td>
         <td style="white-space:nowrap">${l.linkedin?`<button class="btn li" style="padding:5px 10px;font-size:12px" onclick="lgOpenLI('${cid}','${l.id}')">${/linkedin\.com\/in\//i.test(l.linkedin)?'Profile ↗':'Open ↗'}</button>`:`<a class="btn" style="padding:5px 10px;font-size:12px" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent('"'+l.name+'" '+(l.company||'')+' site:linkedin.com/in')}">Find ↗</a>`}</td>
         <td>${canEdit?`<select class="lgx-st st-${esc(String(l.stage).replace(/\W+/g,''))}" onchange="lgSetStatus('${cid}','${l.id}',this.value)">${st.map(s=>`<option value="${esc(s.k)}" ${s.k===l.status?'selected':''}>${esc(s.v)}</option>`).join('')}</select>`:`<span class="badge ${STD_CLASS[l.stage]}">${esc(l.statusLabel)}</span>`}</td>
         <td style="min-width:220px;max-width:320px"><div class="lgx-note" title="${esc(l.note)}">${esc(l.note)||'<span class=hint>—</span>'}</div>
@@ -20934,7 +20948,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-25 · 1';
+const BUILD_ID = '2026-12-28 · 1';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -37829,19 +37843,19 @@ const attIsPM = k => PEOPLE[k]?.role==='manager' && /project manager/i.test(PEOP
 const attFlex = k => apSched(k)?.type==='flexible';
 
 /* ---------- 1. open sessions never disappear ---------- */
-function attSessAgeH(r){ const t = toMs(attSessions(r).slice(-1)[0]?.in || r?.in); return t ? (Date.now()-t)/3600e3 : 0; }
-attOpenRec = function(p){ const cut = Date.now() - 7*864e5;
+function attSessAgeH(r){ const t = toMs(attSessions(r).slice(-1)[0]?.in || r?.in); return t ? (ccNow()-t)/3600e3 : 0; }
+attOpenRec = function(p){ const cut = ccNow() - 7*864e5;
   let best = null, bs = cut; for(const r of ATTLOG){ if(r.out || !r.in || r.person!==p) continue; const s = toMs(attSessions(r).slice(-1)[0]?.in||r.in)||0; if(s > bs){ bs = s; best = r; } } return best; };
 workedMins = function(r){
   if(!r?.in) return 0;
   const S_ = attSessions(r);
   if(S_.every(x=>toMs(x.in))){ let t = 0;
-    S_.forEach(x=>{ const a = toMs(x.in); let b = x.out ? toMs(x.out) : (!r.out ? Date.now() : null);
+    S_.forEach(x=>{ const a = toMs(x.in); let b = x.out ? toMs(x.out) : (!r.out ? ccNow() : null);
       if(!x.out && b && (b-a) > ATT_LIVE_H*3600e3) b = null;                 /* forgotten time out: not counted until corrected */
       if(x.out && b && (b-a) > ATT_REVIEW_H*3600e3 && !r.corrected && !x.ok) b = null;   /* 20 h+ session: HR / COO confirms it first */
       if(a && b) t += Math.max(0, (b-a)/60000); });
     return Math.max(0, t - breakMins(r)); }
-  const a=toMs(r.in), b=r.out?toMs(r.out):(r.date===manilaDate()?Date.now():null);
+  const a=toMs(r.in), b=r.out?toMs(r.out):(r.date===manilaDate()?ccNow():null);
   if(a && b) return Math.max(0,(b-a)/60000 - breakMins(r));
   const mi=manilaMins(r.in), mo=manilaMins(r.out); return (mi!=null&&mo!=null)? Math.max(0,mo-mi-breakMins(r)) : 0; };
 const attLongSess = r => attSessions(r).some(x=>{ const a = toMs(x.in), b = x.out ? toMs(x.out) : null; return a && b && (b-a) > ATT_REVIEW_H*3600e3 && !x.ok; }) && !r.corrected;
@@ -56690,7 +56704,7 @@ function mx2Shift(){ if(!mx2ShiftOK()) return null;
   try{ const r = attRec(PERSON); const open = !!(r && r.in && !r.out); const ob = open ? (r.breaks||[]).find(b=>!b.e) : null;
     const mins = r ? workedMins(r) : 0; const req = (typeof apCfg==='function' && +apCfg().requiredMins) || 480;
     const sIn = open ? (attSessions(r).slice(-1)[0]?.in || r.in) : '';
-    const bm = ob ? Math.max(0, Math.round((Date.now() - (toMs(ob.s)||Date.now()))/60000)) : 0;
+    const bm = ob ? Math.max(0, Math.round((ccNow() - (toMs(ob.s)||ccNow()))/60000)) : 0;
     return {r, open, brk:!!ob, bm, mins, req, pct:Math.max(0, Math.min(1, mins/req)), since:sIn ? showT(sIn) : '', out:r?.out ? showT(r.out) : '', state: !open ? 'out' : ob ? 'break' : 'on'}; }catch(e){ mx2Log('shift', e); return null; } }
 const mx2HM = m => { m = Math.max(0, Math.round(m||0)); return Math.floor(m/60) + 'h ' + String(m%60).padStart(2,'0') + 'm'; };
 const mx2ShiftLabel = s => !s ? '' : s.state==='on' ? 'On shift' : s.state==='break' ? 'On break' : s.r?.out ? 'Timed out' : 'Not timed in';
@@ -57188,7 +57202,8 @@ document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState=
    current record, the person simply presses Time In for today, the forgotten day is never closed with today's time, and HR /
    the COO are told once so they can enter the real Time Out. */
 const ATT_STALE_H = 16;
-const rlbStale = r => !!(r && r.in && !r.out && r.date < manilaDate() && attSessAgeH(r) > ATT_STALE_H);
+const rlbStale0 = r => !!(r && r.in && !r.out && r.date < manilaDate() && attSessAgeH(r) > ATT_STALE_H); const rlbOpenBreakH = r => { const b = (r?.breaks||[]).find(x=>!x.e); return b ? (ccNow() - (toMs(b.s)||ccNow()))/36e5 : 0; };
+const rlbStale = r => rlbStale0(r) || !!(r && r.in && !r.out && r.date < manilaDate() && rlbOpenBreakH(r) >= 5);
 { const _or = attOpenRec; attOpenRec = function(p){ const r = _or.apply(this, arguments); if(!rlbStale(r)) return r;
     return ATTLOG.filter(x=>x.person===p && x.in && !x.out && !rlbStale(x)).sort((a, b)=>attLastT(b).localeCompare(attLastT(a)))[0] || null; }; }
 const RLB_TOLD = new Set();
@@ -57248,9 +57263,9 @@ const FX = {skewAt:0, cuAt:0, attTry:new Map(), reapAt:0};
 async function fxSkew(){
   if(typeof BACKEND==='undefined' || BACKEND?.mode!=='live' || !BACKEND.sb) return;
   try{ const t0 = Date.now(); const {data, error} = await BACKEND.sb.rpc('cc_now'); const t1 = Date.now(); if(error || !data) return;
-    if(t1 - t0 > 8000) return;                                           /* too slow to measure */
+    if(t1 - t0 > 8000) return; const rtt = t1 - t0;                                           /* too slow to measure */
     const srv = Date.parse(data); if(!isFinite(srv)) return; const sk = Math.round(srv - (t0 + t1)/2);
-    CC_SKEW = Math.abs(sk) > 20000 ? sk : 0; FX.skewAt = Date.now();
+    if(Math.abs(sk - CC_SKEW) > Math.max(700, rtt) || (!CC_SKEW && Math.abs(sk) > Math.max(700, rtt))) CC_SKEW = Math.abs(sk) > 700 ? sk : 0; FX.skewAt = Date.now(); try{ localStorage.setItem('cc-skew', JSON.stringify({s:CC_SKEW, at:srv})); }catch(e){}
     if(CC_SKEW && typeof CU!=='undefined' && CU.since && CU.since > Date.now() + CC_SKEW) CU.since = Date.now() + CC_SKEW - 10*60e3;
     if(Math.abs(sk) > 120000) console.warn(`This device's clock is ${Math.round(sk/60000)} min off — the portal uses the server's time`);
   }catch(e){} }
@@ -57908,6 +57923,123 @@ window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-25 · 1', 
 window.OPS_TOURS = Object.assign(window.OPS_TOURS||{}, {newyear:{steps:[
   {id:'ny-home', as:'kiara', run:"xmLS('cc-ny-hide',null); try{sessionStorage.setItem('cc-ny-preview','1');}catch(e){} closeModal(); go('dashboard'); xmApply()", wait:1200, focus:'#xHome .ny-hero', title:'The New Year countdown', say:'Your home page counts down to the New Year in days, hours, minutes and seconds.'},
   {id:'ny-chip', run:"closeModal(); xmApply()", wait:600, focus:'.topbar .ny-chip', title:'The countdown on every page', say:'The same countdown stays in the top bar on every page.'}]}});
+
+/* ===== t101_steady.js — build 2026-12-28 · 1: steady screens, right clock, messages in order (System Ops Support report, Dec 28) =====
+   TK-…7f5 (Kiara) "elements glitching, can't select from the drop-down": a live update redrew the page while the list was open,
+     so the list closed by itself; a redraw between pressing and releasing the mouse also swallowed clicks. A page is now never
+     redrawn while a drop-down is open or a button is being pressed; the update is shown right after.
+   Lag / blinking: every update redrew the whole page, also when nothing on that page had changed. Now an update that produces
+     the same page is not drawn at all; updates that belong to other pages wait until the screen is quiet (15 s at most), and
+     background redraws are at least 1.2 s apart (2 s in Smooth mode). Messages, badges and notifications stay immediate.
+   TK-…pp3 (Kiara) "Sam's reply is above my message": a device clock that was up to 20 s off was not corrected. Every device now
+     uses the server's clock to the second, and a message you send is always after the newest one you can see. A quoted reply is
+     always shown under the message it answers — also the ones already sent.
+   TK-…ghr (Tricia) "Time in is still 00:00": the punch used the server's clock but the running total used the device's clock, so
+     on a device that is behind, the total stayed 0. Both use the same clock now.
+   TK-13126-0hp (Maria Teresa) "only End Break and Log Out": a break left open from the shift before kept that shift current.
+     A shift from an earlier date with a break open for 5+ hours is now a forgotten Time Out: Time In is back, HR is told. */
+const rrSel = t => t instanceof HTMLSelectElement && !t.multiple && !(t.size > 1) ? t : null;
+document.addEventListener('pointerdown', e=>{ RR.down = Date.now(); const s = rrSel(e.target); if(s && RR.sel!==s){ RR.sel = s; RR.selAt = Date.now(); } else if(RR.sel) rrFree(); }, true);
+['pointerup','pointercancel'].forEach(k=>document.addEventListener(k, ()=>{ setTimeout(()=>{ RR.down = 0; if(!RR.sel) rrFree(); }, 40); }, true));
+document.addEventListener('keydown', e=>{ const s = rrSel(e.target); if(s){ if([' ','Enter','ArrowDown','ArrowUp','F4'].includes(e.key)){ RR.sel = s; RR.selAt = Date.now(); } else if(['Escape','Tab'].includes(e.key)) rrFree(); } }, true);
+document.addEventListener('change', e=>{ if(e.target===RR.sel) rrFree(); }, true);
+document.addEventListener('focusout', e=>{ if(e.target===RR.sel) rrFree(); }, true);
+
+/* --- is this redraw needed now? --- */
+function rrPlan(){ const all = RR.all, C = RR.colls; if(all || !C) return 0; const live = RR_LIVE.has(CURRENT);
+  if(!live && [...C].every(c=>RR_LIGHT.has(c))){ const w = 15000 - (Date.now() - RR.last); return w > 0 ? w : 0; }
+  if(CURRENT==='chat') return 0; const gap = (typeof SMO!=='undefined' && SMO.on ? 2000 : 1200) - (Date.now() - RR.last); return gap > 0 ? gap : 0; }
+/* the page's own html is compared with what is on the screen: same → nothing is touched */
+const RR_IH = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+function rrWatch(v){ if(v._rr) return v._rr; const o = v._rr = {raw:null, dirty:0, mo:null, quiet:true, t:null};
+  o.mo = new MutationObserver(()=>{ if(!o.quiet) o.dirty++; }); o.mo.observe(v, {childList:true, subtree:true});
+  Object.defineProperty(v, 'innerHTML', {configurable:true, get(){ return RR_IH.get.call(this); }, set(h){ h = String(h);
+    if(RR.bg && !o.wrote && o.raw===h && !o.dirty){ RR.skipped++; throw new RRSame('same'); }
+    o.wrote = true; o.raw = h; o.quiet = true; clearTimeout(o.t); o.t = setTimeout(()=>{ o.mo.takeRecords(); o.dirty = 0; o.quiet = false; }, 700); RR_IH.set.call(this, h); }}); return o; }
+/* open sections and inner scroll positions stay as the person left them */
+function rrKeepOpen(v){ const D = [...v.querySelectorAll('details')].map((d, i)=>[i, (d.querySelector('summary')?.textContent||'').slice(0, 24).replace(/\d+/g, '#'), d.open]);
+  const S = [...v.querySelectorAll('div,section,ul')].filter(n=>n.scrollTop > 0 || n.scrollLeft > 0).slice(0, 12).map(n=>({p:rrPath(n, v), t:n.scrollTop, l:n.scrollLeft})); return ()=>{
+    const N = [...v.querySelectorAll('details')]; if(N.length===D.length) D.forEach(([i, k, o])=>{ const d = N[i]; if(d && d.open!==o && (d.querySelector('summary')?.textContent||'').slice(0, 24).replace(/\d+/g, '#')===k) d.open = o; });
+    S.forEach(s=>{ const n = rrAt(s.p, v); if(n){ if(s.t && !n.scrollTop) n.scrollTop = s.t; if(s.l && !n.scrollLeft) n.scrollLeft = s.l; } }); }; }
+function rrPath(n, v){ const p = []; while(n && n!==v){ p.unshift([...n.parentElement.children].indexOf(n)); n = n.parentElement; } return p; }
+const rrAt = (p, v) => p.reduce((n, i)=>n && n.children[i], v);
+/* called by the page timer instead of drawing directly */
+function rrDraw(draw){ const v = el('v-'+CURRENT); if(!v) return draw(); const o = rrWatch(v); const bg = !RR.all && !!RR.colls && CURRENT!=='chat'; RR.colls = null; RR.all = false; RR.last = Date.now(); if(!bg){ o.wrote = true; draw(); o.wrote = false; RR.drawn++; return; }
+  const keep = rrKeepOpen(v); RR.bg = true; o.wrote = false;
+  try{ RENDER[CURRENT]?.(); RR.drawn++; keep(); }catch(e){ if(!(e instanceof RRSame)) console.error(e); } finally{ RR.bg = false; o.wrote = false; } }
+/* pages that redraw themselves (their own timers) also wait while a list on them is open */
+Object.keys(RENDER).forEach(id=>{ if(id==='chat') return; const _r = RENDER[id]; if(typeof _r!=='function') return; RENDER[id] = function(){ if(RR.sel && RR.sel.isConnected && id===CURRENT && el('v-'+id)?.contains(RR.sel) && rrHeld()==='list'){ RR.wait = true; return; } return _r.apply(this, arguments); }; });
+if(typeof xPanel==='function'){ const _xp = xPanel; xPanel = function(){ if(RR.sel && el('xPanel')?.contains(RR.sel) && rrHeld()==='list'){ RR.wait = true; return; } return _xp.apply(this, arguments); }; }
+if(typeof attRefresh==='function'){ const _ar = attRefresh; attRefresh = function(){ if(RR.sel && RR.sel.closest('#attQuick,#v-attendance') && rrHeld()==='list'){ RR.wait = true; return; } return _ar.apply(this, arguments); }; }
+/* the menu: at once when a count or a permission changes, otherwise with the next quiet refresh */
+const RN = {sig:'', at:0, t:null};
+function rrNav(now){ let sig = ''; try{ sig = [PERSON, ROLE, CURRENT, totalUnread(), NOTIFS2.reduce((n, x)=>n + (x.to===PERSON && !x.read ? 1 : 0), 0)].join('|'); }catch(e){} clearTimeout(RN.t);
+  const gap = Date.now() - RN.at; if((sig!==RN.sig && gap > 700) || (now && gap > 2500) || gap > 15000){ RN.sig = sig; RN.at = Date.now(); return buildNav(); } RN.t = setTimeout(()=>rrNav(now), sig!==RN.sig ? 750 - Math.min(700, gap) : now ? 2600 - Math.min(2500, gap) : 15100 - Math.min(15000, gap)); }
+/* bars that are drawn again with exactly the same content are left alone */
+function rrSame(id){ const n = el(id); if(!n || n._rs) return; n._rs = true; let raw = null; Object.defineProperty(n, 'innerHTML', {configurable:true, get(){ return RR_IH.get.call(this); }, set(h){ h = String(h); if(h===raw && this.firstChild) return; raw = h; RR_IH.set.call(this, h); }}); }
+const rrBars = () => ['xRail','xTabs','fltLaunch','rmLaunch','drawer'].forEach(rrSame); { const _bn = buildNav; buildNav = function(){ const r = _bn.apply(this, arguments); try{ rrBars(); }catch(e){} return r; }; }
+/* ---------- messages in order ---------- */
+const MO = {done:new Set()};
+/* a new message of mine is never earlier than the newest one I can see in that conversation (clock differences up to 5 minutes) */
+function moStamp(){ const A = MESSAGES; let ch = false; for(let i = A.length-1; i >= 0 && i >= A.length-4; i--){ const m = A[i]; if(!m || m.by!==PERSON || MO.done.has(m.id)) continue; MO.done.add(m.id); if(MO.done.size > 500) MO.done = new Set([...MO.done].slice(-200));
+    const t = Date.parse(m.at); if(!(Math.abs(ccNow() - t) < 8000)) continue; let top = 0; for(let j = A.length-1, n = 0; j >= 0 && n < 400; j--, n++){ const x = A[j]; if(x && x!==m && x.chat===m.chat){ const y = Date.parse(x.at); if(y > top) top = y; } }
+    if(top >= t && top - t < 300000){ const at = new Date(top + 1).toISOString(); try{ const p = myPrefs(); if(p.lastRead?.[m.chat]===m.at) p.lastRead[m.chat] = at; }catch(e){} m.at = at; ch = true; } } return ch; }
+{ const _rc = recordChange; recordChange = function(){ try{ moStamp(); }catch(e){} return _rc.apply(this, arguments); }; }
+/* a quoted reply sorts directly after the message it answers when its own time is earlier */
+function moKeys(A){ const at = new Map(), K = new Map(); A.forEach(m=>{ if(m) at.set(m.id, String(m.at||'')); });
+  A.forEach(m=>{ if(!m) return; const q = m.re?.id || m.replyTo; const a = String(m.at||''), b = q && at.get(q); if(b && b >= a && Date.parse(b) - Date.parse(a) < 36e5) K.set(m, b + '~'); }); return K; }
+lvSort = function(){ const A = MESSAGES, K = moKeys(A), k = m => K.get(m) || String(m?.at||''); for(let i = 1; i < A.length; i++) if(k(A[i-1]) > k(A[i])){ A.sort((a, b)=>{ const x = k(a), y = k(b); return x < y ? -1 : x > y ? 1 : 0; }); if(typeof MSGIX_V==='number') MSGIX_V++; return true; } return false; };
+{ const _mb = SYNC.mergeBulk; SYNC.mergeBulk = function(c){ const r = _mb.apply(this, arguments); if(c==='messages'){ clearTimeout(MO.t); MO.t = setTimeout(()=>{ try{ lvSort(); }catch(e){} }, 150); } return r; }; }
+
+/* ---------- Content Board: Request changes (TK-…6gv, Kiara) ---------- */
+let RV = {files:[], id:null, open:false};
+const rvEditor = t => { const c = t.mk?.creative || mkCreative(); return PEOPLE[c] ? c : t.assignee; };   /* the same person mkMove hands it to */
+function rvFilesHTML(){ return `<div class="rv-files">${RV.files.map((f, i)=>`<span class="file-chip"><span>${isImg?.(f) ? '🖼' : '📎'} ${esc(f.name)}</span><b class="x" role="button" aria-label="Remove ${esc(f.name)}" onclick="RV.files.splice(${i},1);rvPaint()">✕</b></span>`).join('')}</div>`; }
+function rvPaint(){ const b = el('rvFiles'); if(b) b.innerHTML = rvFilesHTML(); }
+async function rvAdd(list){ for(const f of list){ if(RV.files.length >= 8){ toast('Up to 8 files'); break; } const r = await storeFile(f); if(r) RV.files.push(r); } rvPaint(); }
+function rvExtra(t, who){ RV.files = []; RV.id = t.id;
+  return `<div class="field"><label for="rvLink">Link (optional)</label><input id="rvLink" type="url" inputmode="url" placeholder="Paste a reference link — Drive, Canva, a post…"></div>
+    <div class="field"><label>Images or files (optional)</label><button type="button" class="btn" onclick="pickFiles({multiple:true}).then(L=>{RV.files.push(...L);RV.files=RV.files.slice(0,8);rvPaint()})">📎 Add image or file</button> <span class="hint">You can also paste a screenshot in the box above.</span><div id="rvFiles"></div></div>
+    ${who && who!==PERSON ? `<label class="rv-dm"><input type="checkbox" id="rvDm" checked> <span>Also send this to <b>${esc(first(who))}</b> as a message</span></label>` : ''}`; }
+function rvTake(t, note, who){ let link = (el('rvLink')?.value||'').trim(); if(link && !/^https?:\/\//i.test(link)) link = 'https://' + link; if(link && !/^https?:\/\/[^\s"'<>]+\.[^\s"'<>]+$/i.test(link)){ toast('That link doesn’t look right — please check it'); return null; }
+  const files = RV.files.slice(), dm = !!el('rvDm')?.checked && who && who!==PERSON; const full = note + (link ? '\n🔗 ' + link : '');
+  return {link, files, dm, full, done(){ t.changes = [...(t.changes||[]), {id:uid('RV'), by:PERSON, at:nowISO(), text:note, link, files, to:who||null}].slice(-60);
+      if(dm){ const r = cpxSendPostMsg(t.id, who, '✎ Changes requested:\n' + full); if(r.ok && files.length){ const m = MESSAGES.filter(x=>x.chat===r.chat && x.by===PERSON).pop(); if(m) m.files = files; } } RV.files = []; recordChange(); }}; }
+mkRevise = function(id, byClient){ const t = TASKS.find(x=>x.id===id); if(!t) return; const who = rvEditor(t);
+  openModal(byClient ? 'Client requested changes' : 'Request changes', `<div class="field"><label for="mkRevNote">What needs to change?</label><textarea id="mkRevNote" class="rv-note" rows="4" placeholder="${byClient ? 'Paste or summarize the client feedback' : 'Be specific — slide / scene, text, visual'}"></textarea></div>${rvExtra(t, who)}
+    <button class="btn primary" style="width:100%;margin-top:12px" onclick="rvSendMk('${id}',${!!byClient})">Send back to editor</button><div class="hint" style="margin-top:6px;text-align:center">It moves to ${esc(first(who))}, who is notified.</div>`); };
+function rvSendMk(id, byClient){ const t = TASKS.find(x=>x.id===id); const n = el('mkRevNote').value.trim(); if(!t) return; if(!n) return toast('Add a short note'); const x = rvTake(t, n, rvEditor(t)); if(!x) return; x.done(); mkMove(id, 'creative', {note:(byClient ? 'Client: ' : '') + x.full, revision:true}); toast(`Sent back to ${first(rvEditor(t))}${x.dm ? ' — also as a message' : ''}`); }
+{ const _rm = reviewModal; reviewModal = function(id, act){ const r = _rm.apply(this, arguments); if(act!=='revise') return r; const t = TASKS.find(x=>x.id===id), n = el('revNote'); if(!t || !n) return r; n.classList.add('rv-note'); n.closest('.field').insertAdjacentHTML('afterend', rvExtra(t, t.assignee)); const b = [...el('modalBody').querySelectorAll('.btn.primary')].pop(); if(b){ b.textContent = 'Send back to editor'; b.style.marginTop = '12px'; } return r; }; }
+{ const _sr = submitReview; submitReview = function(id, act){ const n = el('revNote'), t = TASKS.find(x=>x.id===id); if(act!=='revise' || !t || !n || !n.value.trim() || !el('rvLink')) return _sr.apply(this, arguments); const x = rvTake(t, n.value.trim(), t.assignee); if(!x) return; n.value = x.full; x.done(); return _sr.apply(this, arguments); }; }
+document.addEventListener('paste', e=>{ if(!e.target?.classList?.contains('rv-note') && e.target?.id!=='rvCom') return; const F = [...(e.clipboardData?.files||[])]; if(F.length){ e.preventDefault(); rvAdd(F); } });
+/* change requests and comments, inside the item */
+function rvThreadHTML(t){ const L = t.changes||[]; const who = t.assignee!==PERSON ? t.assignee : (t.createdBy!==PERSON && PEOPLE[t.createdBy] ? t.createdBy : pmsOf(t.client).find(k=>k!==PERSON));
+  return `<section class="rv-thread"><div class="nav-label" style="padding:14px 0 6px">Comments and change requests${L.length ? ` (${L.length})` : ''}</div>
+    ${L.map(c=>`<div class="rv-c">${av(P(c.by))}<div><div class="hint"><b>${esc(pname(c.by))}</b> · ${esc(dtstr(c.at))}</div><div style="white-space:pre-wrap">${esc(c.text)}</div>${c.link ? `<a href="${esc(c.link)}" target="_blank" rel="noopener">${esc(c.link.slice(0, 80))}</a>` : ''}${c.files?.length ? `<div>${fileChips(c.files)}</div>` : ''}</div></div>`).join('')}
+    <textarea id="rvCom" rows="2" placeholder="Write a comment"></textarea><div id="rvFiles"></div>
+    <div class="rv-row"><button type="button" class="btn" onclick="pickFiles({multiple:true}).then(L=>{RV.files.push(...L);RV.files=RV.files.slice(0,8);rvPaint()})">📎 Attach</button>${who && PEOPLE[who] ? `<label class="rv-dm"><input type="checkbox" id="rvDm" checked> <span>Also message <b>${esc(first(who))}</b></span></label>` : ''}<button type="button" class="btn primary" onclick="rvComment('${t.id}','${who||''}')">Comment</button></div></section>`; }
+function rvComment(id, who){ const t = TASKS.find(x=>x.id===id), n = el('rvCom')?.value.trim(); if(!t || (!n && !RV.files.length)) return toast('Write a comment first'); const files = RV.files.slice(), dm = !!el('rvDm')?.checked && PEOPLE[who];
+  t.changes = [...(t.changes||[]), {id:uid('RV'), by:PERSON, at:nowISO(), text:n||'', link:'', files, to:who||null}].slice(-60);
+  if(dm){ const r = cpxSendPostMsg(id, who, n || 'Please see the attached file.'); if(r.ok && files.length){ const m = MESSAGES.filter(x=>x.chat===r.chat && x.by===PERSON).pop(); if(m) m.files = files; } } else if(who && who!==PERSON) notify(who, 'message', `${esc(first(PERSON))} commented on <b>${esc(t.title)}</b>: ${esc((n||'a file').slice(0, 90))}`, {view:'tasks', task:id});
+  RV.files = []; recordChange(); const s = document.querySelector('.rv-thread'); if(s) s.outerHTML = rvThreadHTML(t); toast(dm ? `Comment added and sent to ${first(who)}` : 'Comment added'); }
+{ const _ot = openTask; openTask = function(id){ const r = _ot.apply(this, arguments); try{ const t = TASKS.find(x=>x.id===id), b = el('modalBody'); if(t && b && ROLE!=='client' && !b.querySelector('.rv-thread')){ RV.files = []; b.insertAdjacentHTML('beforeend', rvThreadHTML(t)); } }catch(e){ console.warn('comments', e); } return r; }; }
+
+/* ---------- Leads: category on every row (TK-…zb4, Christian) ---------- */
+const lcCats = cid => uniq([...LEADS.filter(l=>l.client===cid).map(l=>String(l.category||'').trim()), 'Speaking', 'Staffing', 'Consulting'].filter(Boolean)).sort((a, b)=>a.localeCompare(b)).slice(0, 60);
+function lcSet(id, v, s){ const l = LEADS.find(x=>x.id===id); if(!l || !canEditLead(l)) return; if(v==='__new'){ s.value = l.category||''; const n = prompt('New category', ''); if(!n?.trim()) return; v = n.trim().slice(0, 60); } if(v===l.category) return; const was = l.category||'—'; l.category = v; (l.history = l.history||[]).push({at:nowISO(), by:PERSON, act:`Category: ${was} → ${v||'—'}`, note:''}); l.updatedAt = nowISO(); l.updatedBy = PERSON; recordChange(); RENDER[CURRENT]?.(); toast(`${l.name}: ${v||'no category'}`); }
+async function lcExt(cid, ext, s){ const v = s.value, was = s.dataset.was; if(!v || v===was) return; s.disabled = true; try{ await lgxOp(cid, {kind:'category', extIds:[ext], list:v}); toast('Category saved'); RENDER[CURRENT]?.(); }catch(e){ s.value = was; toast('⚠ ' + (e.message||'Not saved')); } finally{ s.disabled = false; } }
+{ const _lt = leadTable; leadTable = function(L){ const h = _lt.apply(this, arguments); try{ const t = document.createElement('template'); t.innerHTML = h; const R = [...t.content.querySelectorAll('tbody tr')], cache = new Map();
+    R.forEach((tr, i)=>{ const l = L[i]; if(!l || !tr.cells[1]) return; if(!cache.has(l.client)) cache.set(l.client, lcCats(l.client)); const C = cache.get(l.client), cur = l.category||'';
+      tr.cells[1].insertAdjacentHTML('beforeend', canEditLead(l) ? `<div><select class="lc-cat" aria-label="Category of ${esc(l.name)}" onchange="lcSet('${l.id}',this.value,this)"><option value="" ${cur?'':'selected'}>No category</option>${uniq([...C, cur].filter(Boolean)).map(c=>`<option ${c===cur?'selected':''}>${esc(c)}</option>`).join('')}<option value="__new">+ New category…</option></select></div>` : (cur ? `<div class="hint">${esc(cur)}</div>` : '')); });
+    return t.innerHTML; }catch(e){ return h; } }; }
+
+(function(){ const s = document.createElement('style'); s.id = 'rvCSS'; s.textContent = `#rvCom{width:100%;box-sizing:border-box}#modalBody .btn.primary[style*="width:100%"]{justify-content:center;text-align:center}.rv-files{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.rv-dm{display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0}.rv-dm input{width:18px;height:18px}.rv-c{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px;overflow-wrap:anywhere}.rv-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}.rv-row .btn.primary{margin-left:auto}.lc-cat{margin-top:4px;max-width:170px;padding:3px 6px;font-size:12px;min-height:28px}
+@media (max-width:760px){.rv-note,#rvCom,#rvLink,.lc-cat{font-size:16px!important}}`; document.head.appendChild(s); })();
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-28 · 1', id:'steady-dec28', type:'fix', modules:['t101_steady.js'],
+  title:'Steadier pages, drop-downs that stay open, messages in order', audience:{groups:['all']},
+  text:'Drop-downs no longer close by themselves, and pages stop blinking when nothing on them changed. Replies always appear under the message they answer, and your worked time counts correctly even if your device’s clock is wrong. If you left a break open from an earlier shift, Time In is available again. Request changes on the Content Board now takes a link, images and files, and can be sent as a message; every item has comments. Lead categories can be changed on each row.',
+  portals:['All portals'], depts:[], steps:['Refresh the portal once.']}]);
 
 /* <<< OCT24 MODULES <<< */
 </script>

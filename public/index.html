@@ -3838,7 +3838,7 @@ function scheduleRender(){ RR.all = RR.all || !scheduleRender.remote; clearTimeo
   RERENDER_T = setTimeout(rrRun, Math.max(0, Math.min(140, 400 - (now_ - RERENDER_AT)))); }
 function rrRun(){ RERENDER_AT = 0;
   if(!PEOPLE[PERSON]) return;
-  if(rrHeld()){ RR.wait = true; return; }                       /* an open list or a button being pressed: drawn right after */
+  { const H = rrHeld(); if(H && !(H==='list' && (CURRENT==='chat' || !el('v-'+CURRENT)?.contains(RR.sel) && !el('modal').contains(RR.sel) && !el('xPanel')?.contains(RR.sel)))){ RR.wait = true; if(H==='list'){ updateBadges(); renderNotifs(); } return; } }                       /* an open list or a button being pressed: drawn right after */
   if(el('modal').classList.contains('open') && MODAL_CTX?.refresh){ try{ MODAL_CTX.refresh(); }catch(e){} }
   /* live updates never wait for the person to stop typing: the page is redrawn with whatever they were in the middle of
      (text, choices, cursor position) put back exactly where it was. Only an on-screen keyboard composition (e.g. Japanese
@@ -19637,7 +19637,7 @@ async function syncCatchUp(reason){
   if(BACKEND?.mode!=='live' || !SYNC.ready || CU.busy || !navigator.onLine) return;
   CU.busy = true;
   try{
-    const since = new Date((CU.since || Date.now() - 10*60e3) - 90e3).toISOString();   /* overlap a little: clocks differ */
+    const since = new Date((CU.since || ccNow() - 10*60e3) - 90e3).toISOString();   /* overlap a little: clocks differ */
     let from = since, total = 0;
     for(let page=0; page<10; page++){
       const r = await BACKEND.sb.from('cc_records').select('collection,id,data,updated_at').gt('updated_at', from).order('updated_at', {ascending:true}).limit(1000);
@@ -19646,7 +19646,7 @@ async function syncCatchUp(reason){
       total += rows.length; from = rows[rows.length-1].updated_at; CU.since = Math.max(CU.since, Date.parse(from)||0);
       if(rows.length < 1000) break;
     }
-    if(!total && !CU.since) CU.since = Date.now();
+    if(!total && !CU.since) CU.since = ccNow();
   }catch(e){ console.warn('catch-up failed', reason, e); }
   finally{ CU.busy = false; }
 }
@@ -19654,20 +19654,20 @@ async function syncRevive(reason){
   if(BACKEND?.mode!=='live') return;
   try{
     const {data:{session}} = await BACKEND.sb.auth.getSession();
-    let s = session; if(s && s.expires_at && s.expires_at*1000 - Date.now() < 5*60e3){ const r = await BACKEND.sb.auth.refreshSession(); s = r.data?.session || s; }
+    let s = session; if(s && s.expires_at && s.expires_at*1000 - ccNow() < 5*60e3){ const r = await BACKEND.sb.auth.refreshSession(); s = r.data?.session || s; }
     if(s?.access_token && BACKEND.sb.realtime?.setAuth) BACKEND.sb.realtime.setAuth(s.access_token);   /* realtime checks access with this token */
     const st = BACKEND.channel?.state;
     if(!BACKEND.channel || ['closed','errored'].includes(st) || BACKEND.sb.realtime?.isConnected?.()===false){ BACKEND.subscribe((u,d)=>SYNC.applyRemote(u,d)); }
   }catch(e){ console.warn('revive', e); }
-  const away = CU.hiddenAt ? Date.now() - CU.hiddenAt : 0; CU.hiddenAt = 0;
+  const away = CU.hiddenAt ? ccNow() - CU.hiddenAt : 0; CU.hiddenAt = 0;
   if(away > 15*60e3) SYNC.resync(); else syncCatchUp(reason);    /* long away: full reconcile (also catches deletions) */
 }
-document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') CU.hiddenAt = Date.now(); else syncRevive('visible'); });
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') CU.hiddenAt = ccNow(); else syncRevive('visible'); });
 window.addEventListener('pageshow', e=>{ if(e.persisted) syncRevive('pageshow'); });
 window.addEventListener('focus', ()=>syncCatchUp('focus'));
 window.addEventListener('online', ()=>syncRevive('online'));
 setInterval(()=>{ if(document.visibilityState==='visible') syncCatchUp('heartbeat'); }, 45000);   /* safety net if a realtime event is ever missed */
-{ const _sp = setPerson; setPerson = function(p){ _sp(p); if(!CU.since) CU.since = Date.now() - 60e3; }; }
+{ const _sp = setPerson; setPerson = function(p){ _sp(p); if(!CU.since) CU.since = ccNow() - 60e3; }; }
 
 /* ---------- 2. message notifications point at the exact message ---------- */
 function tagMsgNotifs(beforeN, msgs){
@@ -19852,7 +19852,7 @@ const sgStale = (r, c) => {                          /* true = an older copy tha
 };
 /* 1. downloads carry updated_at and the moment they started */
 LiveBackend.loadColl = async function(c, onChunk, filter){
-  const page = 1000; let last = null; const snap = Date.now();
+  const page = 1000; let last = null; const snap = ccNow();
   for(;;){
     let data = null;
     for(let a=0;;a++){
@@ -19885,7 +19885,7 @@ LiveBackend.subscribe = function(cb){
 { const _ar = SYNC.applyRemote.bind(SYNC);
   SYNC.applyRemote = function(ups, dels){
     if(!this.ready){ SG.q.push([ups, dels]); clearTimeout(SG.qt); SG.qt = setTimeout(sgDrain, 300); return; }
-    const now = Date.now();
+    const now = ccNow();
     const U = (ups||[]).filter(r=>!sgStale(r)); U.forEach(r=>{ if(!r._snap) SG.localAt.set(sgKey(r.collection, r.id), now); });
     const D = (dels||[]).filter(r=>!(r._snap && (SG.localAt.get(sgKey(r.collection, r.id))||0) > r._snap));
     D.forEach(r=>{ if(!r._snap) SG.localAt.set(sgKey(r.collection, r.id), now); });
@@ -19894,16 +19894,16 @@ LiveBackend.subscribe = function(cb){
 function sgDrain(){ if(!SYNC.ready){ SG.qt = setTimeout(sgDrain, 300); return; } const Q = SG.q.splice(0); Q.forEach(([u,d])=>SYNC.applyRemote(u, d)); }
 { const _mb = SYNC.mergeBulk.bind(SYNC); SYNC.mergeBulk = function(c, rows){ return _mb(c, (rows||[]).filter(r=>!sgStale(r, c))); }; }
 /* our own writes count as changes made here */
-{ const _w = LiveBackend.write; LiveBackend.write = async function(ups, dels){ const now = Date.now();
+{ const _w = LiveBackend.write; LiveBackend.write = async function(ups, dels){ const now = ccNow();
     (ups||[]).forEach(r=>SG.localAt.set(sgKey(r.collection, r.id), now)); (dels||[]).forEach(r=>SG.localAt.set(sgKey(r.collection, r.id), now));
     return _w.apply(this, arguments); }; }
-{ const _dw = DemoBackend.write; if(_dw) DemoBackend.write = async function(ups, dels){ const now = Date.now();
+{ const _dw = DemoBackend.write; if(_dw) DemoBackend.write = async function(ups, dels){ const now = ccNow();
     (ups||[]).forEach(r=>SG.localAt.set(sgKey(r.collection, r.id), now)); (dels||[]).forEach(r=>SG.localAt.set(sgKey(r.collection, r.id), now));
     return _dw.apply(this, arguments); }; }
 /* 4. the full reconcile never deletes or rolls back what changed while it was downloading */
 SYNC.resync = async function(){
   if(this._resyncing) { this._resyncAgain = true; return; }
-  this._resyncing = true; const t0 = Date.now();
+  this._resyncing = true; const t0 = ccNow();
   try{
     const rows = await BACKEND.loadAll(); if(!rows) return;
     rows.forEach(r=>{ if(!r._snap) r._snap = t0; });
@@ -20948,7 +20948,7 @@ async function cooPostFromModal(){ const ch = CHATS.find(c=>c.id===el('paPostC')
    The footer shows which build is running ("Build 2026-10-07 · 1"), and every open portal checks every few minutes
    (and whenever it comes back to the foreground) whether a newer build has been published. If so it shows
    "New version available — Update now" instead of quietly running old code. */
-const BUILD_ID = '2026-12-28 · 1';
+const BUILD_ID = '2026-12-28 · 2';
 function verStamp(){ const f = el('footNote'); if(f && !f.dataset.v){ f.dataset.v = 1; f.textContent = `Cross Core Ops Suite v8 · Build ${BUILD_ID}`; } }
 async function verCheck(){
   if(!/^https?:/.test(location.protocol)) return;
@@ -21874,7 +21874,7 @@ function rtStatus(topic, st, err){
   RT.st[topic] = st;
   if(st==='SUBSCRIBED'){
     if(!RT.chans.every(ch=>RT.st[ch.topic.replace(/^realtime:/,'')]==='SUBSCRIBED')) return;
-    const wasOff = !BACKEND.online || SYNC.needResync; BACKEND.online = true; RT.backoff = 0; RT.joinedAt = Date.now(); syncUI();
+    const wasOff = !BACKEND.online || SYNC.needResync; BACKEND.online = true; RT.backoff = 0; RT.joinedAt = ccNow(); syncUI();
     if(wasOff || RT.needCatch){ RT.needCatch = false; SYNC.needResync = false; if(typeof syncCatchUp==='function') syncCatchUp('reconnect'); }
     SYNC.flush(); return;
   }
@@ -21888,7 +21888,7 @@ function rtStatus(topic, st, err){
 function rtRetry(){ clearTimeout(RT.retryT); const wait = Math.min(30000, 800 * Math.pow(2, RT.backoff++)) + Math.random()*400;
   RT.retryT = setTimeout(()=>{ if(BACKEND?.mode==='live' && navigator.onLine) rtConnect(); }, wait); }
 /* batch incoming changes; newest version per record wins; big records are fetched */
-function rtQueue(p){ if(!p || !p.c || !COLL[p.c]) return; RT.stats.evt++; RT.lastEvt = Date.now();
+function rtQueue(p){ if(!p || !p.c || !COLL[p.c]) return; RT.stats.evt++; RT.lastEvt = ccNow();
   const k = p.c+'|'+p.id; const cur = RT.q.get(k);
   if(!cur || p.op==='D' || !cur.at || !p.at || p.at >= cur.at) RT.q.set(k, p);
   if(!RT.qt) RT.qt = setTimeout(rtFlushQ, 40); }
@@ -21916,7 +21916,7 @@ window.addEventListener('focus', ()=>rtCheck('focus'));
 setInterval(()=>{ if(document.visibilityState==='visible') rtCheck('heartbeat'); }, 30000);
 /* ---------- restore the hooks that the write path lost (ordering guard + push after commit) ---------- */
 { const _w = LiveBackend.write; LiveBackend.write = async function(ups, dels){
-    const now = Date.now(); (ups||[]).forEach(r=>SG.localAt.set(sgKey(r.collection, r.id), now)); (dels||[]).forEach(r=>SG.localAt.set(sgKey(r.collection, r.id), now));
+    const now = ccNow(); (ups||[]).forEach(r=>SG.localAt.set(sgKey(r.collection, r.id), now)); (dels||[]).forEach(r=>SG.localAt.set(sgKey(r.collection, r.id), now));
     const r = await _w.apply(this, arguments);
     /* reaching here means the server accepted the batch (refused messages are listed by the delivery guard) */
     try{ const ok = (ups||[]).filter(x=>!(x.collection==='messages' && DELIVERY.refused.has(x.id)) && !(x.collection==='notifs' && DELIVERY.refused.has(notifMsgId(x))));
@@ -21926,7 +21926,7 @@ setInterval(()=>{ if(document.visibilityState==='visible') rtCheck('heartbeat');
 /* ---------- the local copy for instant opening is written when the portal is idle ---------- */
 SYNC.saveCache = function(now){ if(BACKEND?.mode!=='live' || !PERSON) return;
   clearTimeout(this._ct); const run = () => { try{ const rows = []; Object.keys(COLL).forEach(c=>(COLL[c].get()||[]).forEach(o=>rows.push({collection:c, id:String(o.id), data:o})));
-      CCIDB.set(this.cacheKey(), {at:Date.now(), rows:JSON.parse(JSON.stringify(rows))}); }catch(e){} };
+      CCIDB.set(this.cacheKey(), {at:ccNow(), rows:JSON.parse(JSON.stringify(rows))}); }catch(e){} };
   this._ct = setTimeout(()=>{ if(window.requestIdleCallback) requestIdleCallback(run, {timeout:4000}); else run(); }, now ? 50 : 4000); };
 
 /* ---------- Content Board: an open card follows changes made by others ---------- */
@@ -25082,7 +25082,7 @@ function patchOf(baseJ, data){
     let refused = null;
     for(const [r, k, b] of P){
       const pt = patchOf(b, r.data); if(!pt){ R.push(r); continue; }
-      if(typeof SG!=='undefined') SG.localAt.set(sgKey(r.collection, r.id), Date.now());
+      if(typeof SG!=='undefined') SG.localAt.set(sgKey(r.collection, r.id), ccNow());
       if(!Object.keys(pt.set).length && !pt.del.length && !Object.keys(pt.app).length){ SYNC.base.set(k, JSON.stringify(r.data)); continue; }
       const {data, error} = await this.sb.rpc('cc_patch', {p_coll:r.collection, p_id:String(r.id), p_set:pt.set, p_del:pt.del, p_append:pt.app, p_aud:r.audience, p_scope:r.scope, p_full:r.data});
       if(error){
@@ -25675,16 +25675,16 @@ function fbTicketUpdates2(){ if(!SYNC.ready || PERSON!==cooKey() || S().fbFix2) 
 const RG = {seen:new Map(), counted:new Set(), applying:false, lossyUntil:0, misses:0, armedAt:0, lastOk:0, lastTry:0, fail:0, tomb:true, timer:null, joinFails:0, joinT:null, mute:false, stats:{checks:0, found:0, missed:0, switches:0}};
 const rgKey = (c, id) => c+'|'+id;
 /* everything that arrives NOT through the catch-up came through the live channel (or our own save) */
-{ const _ar = SYNC.applyRemote; SYNC.applyRemote = function(ups, dels){ if(!RG.applying){ const now = Date.now(); (ups||[]).forEach(r=>RG.seen.set(rgKey(r.collection, r.id), Math.max(Date.parse(r.updated_at)||now, RG.seen.get(rgKey(r.collection, r.id))||0))); }
+{ const _ar = SYNC.applyRemote; SYNC.applyRemote = function(ups, dels){ if(!RG.applying){ const now = ccNow(); (ups||[]).forEach(r=>RG.seen.set(rgKey(r.collection, r.id), Math.max(Date.parse(r.updated_at)||now, RG.seen.get(rgKey(r.collection, r.id))||0))); }
     return _ar.apply(this, arguments); }; }
 /* the live channel joined → from now on it is expected to deliver */
 { const _rs = rtStatus; rtStatus = function(topic, st, err){ const r = _rs.apply(this, arguments);
-    if(st==='SUBSCRIBED' && rtAlive()){ RG.armedAt = Date.now(); RG.joinFails = 0; clearTimeout(RG.joinT); }
+    if(st==='SUBSCRIBED' && rtAlive()){ RG.armedAt = ccNow(); RG.joinFails = 0; clearTimeout(RG.joinT); }
     if(['CHANNEL_ERROR','TIMED_OUT'].includes(st)){ RG.joinFails++; if(RG.joinFails >= 2 && RT.mode==='bc'){ RG.joinFails = 0; rgSwitch('direct delivery could not join'); } }
     return r; }; }
 /* a join that never completes (blocked socket) counts as a failure too */
 { const _rc = rtConnect; rtConnect = async function(){ const r = await _rc.apply(this, arguments); clearTimeout(RG.joinT);
-    RG.joinT = setTimeout(()=>{ if(BACKEND?.mode==='live' && navigator.onLine && !rtAlive()){ RG.joinFails++; RG.lossyUntil = Math.max(RG.lossyUntil, Date.now() + 60e3);
+    RG.joinT = setTimeout(()=>{ if(BACKEND?.mode==='live' && navigator.onLine && !rtAlive()){ RG.joinFails++; RG.lossyUntil = Math.max(RG.lossyUntil, ccNow() + 60e3);
       if(RG.joinFails >= 2){ RG.joinFails = 0; rgSwitch('live connection did not join'); } else rtConnect(); } }, 10000);
     return r; }; }
 function rgSwitch(why){ RG.stats.switches++; RT.info = {broadcast: RT.mode!=='bc'}; RG.armedAt = 0; console.info('Live updates: switching to', RT.info.broadcast ? 'direct delivery' : 'table listener', '—', why); try{ rtConnect(); }catch(e){} }
@@ -25693,15 +25693,15 @@ function rgSwitch(why){ RG.stats.switches++; RT.info = {broadcast: RT.mode!=='bc
 syncCatchUp = async function(reason){
   if(BACKEND?.mode!=='live' || !SYNC.ready || !navigator.onLine) return;
   if(CU.busy){ CU.again = true; return; }
-  CU.busy = true; RG.lastTry = Date.now(); RG.stats.checks++; const t0 = Date.now();
+  CU.busy = true; RG.lastTry = ccNow(); RG.stats.checks++; const t0 = ccNow();
   try{
-    if(!CU.since || CU.since > Date.now() + 60e3) CU.since = Date.now() - 10*60e3;
+    if(!CU.since || CU.since > ccNow() + 60e3) CU.since = ccNow() - 10*60e3;
     const since = new Date(CU.since - 90e3).toISOString(); let from = since, missed = 0;
     for(let page=0; page<10; page++){
       const r = await BACKEND.sb.from('cc_records').select('collection,id,data,updated_at').gt('updated_at', from).order('updated_at', {ascending:true}).limit(1000);
       if(r.error) throw r.error; const rows = (r.data||[]).filter(x=>COLL[x.collection]); const all = r.data||[]; if(!all.length) break;
       rows.forEach(x=>{ const k = rgKey(x.collection, x.id); const at = Date.parse(x.updated_at)||0;
-        if(RG.armedAt && !(x.collection==='chats' && !(x.data?.members||[]).includes(PERSON)) && at > RG.armedAt + CC_SKEW + 2000 && at < t0 + CC_SKEW - 4000 && (RG.seen.get(k)||0) < at && !RG.counted.has(k+'@'+at) && !((SG.localAt.get(k)||0) > at - 3000) && !['lastseen','chatreads'].includes(x.collection)){ missed++; RG.counted.add(k+'@'+at); } });
+        if(RG.armedAt && !(x.collection==='chats' && !(x.data?.members||[]).includes(PERSON)) && at > RG.armedAt + 2000 && at < t0 - 4000 && (RG.seen.get(k)||0) < at && !RG.counted.has(k+'@'+at) && !((SG.localAt.get(k)||0) > at - 3000) && !['lastseen','chatreads'].includes(x.collection)){ missed++; RG.counted.add(k+'@'+at); } });
       RG.applying = true; try{ SYNC.applyRemote(rows.map(x=>({collection:x.collection, id:x.id, data:x.data, updated_at:x.updated_at})), []); } finally { RG.applying = false; }
       RG.stats.found += rows.length; from = all[all.length-1].updated_at; CU.since = Math.max(CU.since, Date.parse(from)||0);
       if(all.length < 1000) break;
@@ -25712,8 +25712,8 @@ syncCatchUp = async function(reason){
       if(d.error){ if(/cc_deleted|does not exist|schema cache|42P01|PGRST205/i.test((d.error.message||'')+(d.error.code||''))) RG.tomb = false; }
       else { const D = dAll.filter(x=>COLL[x.collection] && (COLL[x.collection].get()||[]).some(o=>String(o.id)===x.id) && !((SG.srvAt.get(rgKey(x.collection, x.id))||0) > Date.parse(x.deleted_at)) && !SYNC.pending.has(rgKey(x.collection, x.id)));
         if(D.length){ RG.applying = true; try{ SYNC.applyRemote([], D.map(x=>({collection:x.collection, id:x.id}))); } finally { RG.applying = false; } } } }
-    RG.lastOk = Date.now(); RG.fail = 0;
-    if(missed){ RG.stats.missed += missed; RG.misses++; RG.lossyUntil = Date.now() + 3*60e3;
+    RG.lastOk = ccNow(); RG.fail = 0;
+    if(missed){ RG.stats.missed += missed; RG.misses++; RG.lossyUntil = ccNow() + 3*60e3;
       console.info(`Live updates: ${missed} change(s) were missed by the live channel — checking every few seconds and re-joining`);
       if(RG.misses >= 2){ RG.misses = 0; rgSwitch('changes were missed twice'); } else { try{ rtConnect(); }catch(e){} } }
     if(RG.counted.size > 5000) RG.counted.clear(); if(RG.seen.size > 20000) RG.seen.clear();
@@ -25721,7 +25721,7 @@ syncCatchUp = async function(reason){
   finally{ CU.busy = false; syncUI(); if(CU.again){ CU.again = false; setTimeout(()=>syncCatchUp('again'), 250); } }
 };
 /* how often to double-check */
-const rgDegraded = () => !rtAlive() || Date.now() < RG.lossyUntil || RG.fail > 0;
+const rgDegraded = () => !rtAlive() || ccNow() < RG.lossyUntil || RG.fail > 0;
 function rgEvery(){ if(document.visibilityState==='hidden') return 30e3; return rgDegraded() ? 2500 : 5000; }
 function rgLoop(){ clearTimeout(RG.timer); RG.timer = setTimeout(async ()=>{ try{ if(BACKEND?.mode==='live' && SYNC.ready && PEOPLE[PERSON]) await syncCatchUp('check'); }catch(e){} rgLoop(); }, rgEvery()); }
 rgLoop();
@@ -27664,15 +27664,15 @@ const VSYNC_FIRST = ['employees','clients','leadcfg','chats','chatreads','prefs'
 /* the saved copy carries how far it was synced */
 SYNC.saveCache = function(now){ if(BACKEND?.mode!=='live' || !PERSON) return;
   clearTimeout(this._ct); const run = () => { try{ const rows = []; Object.keys(COLL).forEach(c=>(COLL[c].get()||[]).forEach(o=>rows.push({collection:c, id:String(o.id), data:o})));
-      CCIDB.set(this.cacheKey(), {at:Date.now(), since:CU.since||0, okAt:VSYNC.okAt||0, rows:JSON.parse(JSON.stringify(rows))}); }catch(e){} };
+      CCIDB.set(this.cacheKey(), {at:ccNow(), since:CU.since||0, okAt:VSYNC.okAt||0, rows:JSON.parse(JSON.stringify(rows))}); }catch(e){} };
   this._ct = setTimeout(()=>{ if(window.requestIdleCallback) requestIdleCallback(run, {timeout:4000}); else run(); }, now ? 50 : 4000); };
 { const _rc = SYNC.readCache.bind(SYNC); SYNC.readCache = async function(){ const c = await _rc();
     if(c?.rows?.length){ VSYNC.cacheAt = c.at||0; VSYNC.cacheSince = c.since||0; VSYNC.okAt = c.okAt||0; } return c; }; }
 /* opening from the saved copy: catch up from where it was synced, not from "10 minutes ago" */
-const vsyncStart = () => { if(!VSYNC.cacheAt) return 0; const base = VSYNC.cacheSince || (VSYNC.cacheAt - 15*60e3); return Math.max(base - 3*60e3, Date.now() - 13*864e5); };   /* deletions are kept 14 days on the server; older copies rely on the full refresh */
+const vsyncStart = () => { if(!VSYNC.cacheAt) return 0; const base = VSYNC.cacheSince || (VSYNC.cacheAt - 15*60e3); return Math.max(base - 3*60e3, ccNow() - 13*864e5); };   /* deletions are kept 14 days on the server; older copies rely on the full refresh */
 { const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); const s = vsyncStart(); if(s && (!CU.since || s < CU.since)){ CU.since = s; VSYNC.lowered = true; } return r; }; }
 { const _cu = syncCatchUp; syncCatchUp = async function(){ const s = vsyncStart(); if(s && VSYNC.cacheAt && !VSYNC.lowered && (!CU.since || s < CU.since)){ CU.since = s; VSYNC.lowered = true; }   /* once: after a partial run it continues from where it got to */
-    const r = await _cu.apply(this, arguments); if(RG.lastOk && RG.lastOk >= Date.now() - 2000) VSYNC.caught = true; return r; }; }
+    const r = await _cu.apply(this, arguments); if(RG.lastOk && RG.lastOk >= ccNow() - 2000) VSYNC.caught = true; return r; }; }
 
 /* the full refresh, one collection at a time; what fails is retried */
 async function vsyncLoad(colls, t0){
@@ -27688,13 +27688,13 @@ async function vsyncLoad(colls, t0){
 }
 { const _rs = SYNC.resync; SYNC.resync = async function(){
     if(BACKEND?.mode!=='live' || typeof BACKEND.loadColl!=='function') return _rs.apply(this, arguments);
-    if(this._resyncing){ this._resyncAgain = true; return; } this._resyncing = true; const t0 = Date.now();
+    if(this._resyncing){ this._resyncAgain = true; return; } this._resyncing = true; const t0 = ccNow();
     try{
       const all = Object.keys(COLL); const first = VSYNC_FIRST.filter(c=>COLL[c]); const rest = all.filter(c=>!first.includes(c));
       const a = await vsyncLoad(first, t0); if(a.ok.length) scheduleRender?.();
       const b = await vsyncLoad(rest, t0);
       const failed = [...a.failed, ...b.failed];
-      if(!failed.length){ VSYNC.okAt = VSYNC.fresh = Date.now(); VSYNC.tries = 0; VSYNC.failed.clear(); vsyncBanner(false); SYNC.saveCache(true); }
+      if(!failed.length){ VSYNC.okAt = VSYNC.fresh = ccNow(); VSYNC.tries = 0; VSYNC.failed.clear(); vsyncBanner(false); SYNC.saveCache(true); }
       else { failed.forEach(c=>VSYNC.failed.add(c)); vsyncRetry(); console.warn('Refresh incomplete — will retry:', failed.join(', ')); }
     } finally { this._resyncing = false; if(this._resyncAgain){ this._resyncAgain = false; setTimeout(()=>SYNC.resync(), 1000); } }
   }; }
@@ -57265,11 +57265,10 @@ async function fxSkew(){
   try{ const t0 = Date.now(); const {data, error} = await BACKEND.sb.rpc('cc_now'); const t1 = Date.now(); if(error || !data) return;
     if(t1 - t0 > 8000) return; const rtt = t1 - t0;                                           /* too slow to measure */
     const srv = Date.parse(data); if(!isFinite(srv)) return; const sk = Math.round(srv - (t0 + t1)/2);
-    if(Math.abs(sk - CC_SKEW) > Math.max(700, rtt) || (!CC_SKEW && Math.abs(sk) > Math.max(700, rtt))) CC_SKEW = Math.abs(sk) > 700 ? sk : 0; FX.skewAt = Date.now(); try{ localStorage.setItem('cc-skew', JSON.stringify({s:CC_SKEW, at:srv})); }catch(e){}
-    if(CC_SKEW && typeof CU!=='undefined' && CU.since && CU.since > Date.now() + CC_SKEW) CU.since = Date.now() + CC_SKEW - 10*60e3;
+    if(Math.abs(sk - CC_SKEW) > Math.max(700, rtt) || (!CC_SKEW && Math.abs(sk) > Math.max(700, rtt))) { const was_ = CC_SKEW; CC_SKEW = Math.abs(sk) > 700 ? sk : 0; const d_ = CC_SKEW - was_; if(Math.abs(d_) > 2000){ SG.localAt.forEach((v, k)=>SG.localAt.set(k, v + d_)); RG.seen.clear(); RG.counted.clear(); if(RG.armedAt) RG.armedAt = ccNow(); if(CU.hiddenAt) CU.hiddenAt += d_; if(CU.since > ccNow() + 60e3) CU.since = ccNow() - 5*60e3; if(FX.cuAt) FX.cuAt = Date.now(); } } FX.skewAt = Date.now(); try{ localStorage.setItem('cc-skew', JSON.stringify({s:CC_SKEW, at:srv})); }catch(e){}
     if(Math.abs(sk) > 120000) console.warn(`This device's clock is ${Math.round(sk/60000)} min off — the portal uses the server's time`);
   }catch(e){} }
-{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); setTimeout(fxSkew, 1500); return r; }; }
+{ const _sp = setPerson; setPerson = function(){ const r = _sp.apply(this, arguments); setTimeout(fxSkew, FX.skewAt ? 1500 : 50); return r; }; }
 setInterval(()=>{ if(document.visibilityState==='visible' && Date.now() - FX.skewAt > 30*60e3) fxSkew(); }, 60e3);
 window.addEventListener('online', ()=>setTimeout(fxSkew, 2000));
 
@@ -57279,7 +57278,7 @@ if(typeof BACKEND!=='undefined' && BACKEND && typeof BACKEND.write==='function')
     return Promise.race([p, new Promise((_, rej)=>setTimeout(()=>rej(new Error('The save took too long (network) — retrying')), 30000))]); }; }
 if(typeof syncCatchUp==='function'){ const _cu = syncCatchUp; syncCatchUp = function(){
     if(typeof CU!=='undefined'){ if(CU.busy && FX.cuAt && Date.now() - FX.cuAt > 30000) CU.busy = false; if(!CU.busy) FX.cuAt = Date.now();
-      if(CC_SKEW && CU.since && CU.since > Date.now() + CC_SKEW) CU.since = Date.now() + CC_SKEW - 5*60e3; }
+ }
     return _cu.apply(this, arguments); }; }
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible'){ try{ if(SYNC.pending.size) SYNC.flush(); }catch(e){} } });
 
@@ -57948,7 +57947,7 @@ document.addEventListener('focusout', e=>{ if(e.target===RR.sel) rrFree(); }, tr
 /* --- is this redraw needed now? --- */
 function rrPlan(){ const all = RR.all, C = RR.colls; if(all || !C) return 0; const live = RR_LIVE.has(CURRENT);
   if(!live && [...C].every(c=>RR_LIGHT.has(c))){ const w = 15000 - (Date.now() - RR.last); return w > 0 ? w : 0; }
-  if(CURRENT==='chat') return 0; const gap = (typeof SMO!=='undefined' && SMO.on ? 2000 : 1200) - (Date.now() - RR.last); return gap > 0 ? gap : 0; }
+  if(CURRENT==='chat'){ if(![...C].every(c=>RR_LIGHT.has(c))) return 0; const w = 1500 - (Date.now() - RR.last); return w > 0 ? w : 0; } const gap = (typeof SMO!=='undefined' && SMO.on ? 2000 : 1200) - (Date.now() - RR.last); return gap > 0 ? gap : 0; }
 /* the page's own html is compared with what is on the screen: same → nothing is touched */
 const RR_IH = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
 function rrWatch(v){ if(v._rr) return v._rr; const o = v._rr = {raw:null, dirty:0, mo:null, quiet:true, t:null};
@@ -57974,7 +57973,7 @@ if(typeof attRefresh==='function'){ const _ar = attRefresh; attRefresh = functio
 /* the menu: at once when a count or a permission changes, otherwise with the next quiet refresh */
 const RN = {sig:'', at:0, t:null};
 function rrNav(now){ let sig = ''; try{ sig = [PERSON, ROLE, CURRENT, totalUnread(), NOTIFS2.reduce((n, x)=>n + (x.to===PERSON && !x.read ? 1 : 0), 0)].join('|'); }catch(e){} clearTimeout(RN.t);
-  const gap = Date.now() - RN.at; if((sig!==RN.sig && gap > 700) || (now && gap > 2500) || gap > 15000){ RN.sig = sig; RN.at = Date.now(); return buildNav(); } RN.t = setTimeout(()=>rrNav(now), sig!==RN.sig ? 750 - Math.min(700, gap) : now ? 2600 - Math.min(2500, gap) : 15100 - Math.min(15000, gap)); }
+  const gap = Date.now() - RN.at; if((sig!==RN.sig && gap > 700) || (now && gap > 2500) || gap > 15000){ RN.sig = sig; RN.at = Date.now(); RN.run = 1; try{ return buildNav(); } finally{ RN.run = 0; } } RN.t = setTimeout(()=>rrNav(now), sig!==RN.sig ? 750 - Math.min(700, gap) : now ? 2600 - Math.min(2500, gap) : 15100 - Math.min(15000, gap)); }
 /* bars that are drawn again with exactly the same content are left alone */
 function rrSame(id){ const n = el(id); if(!n || n._rs) return; n._rs = true; let raw = null; Object.defineProperty(n, 'innerHTML', {configurable:true, get(){ return RR_IH.get.call(this); }, set(h){ h = String(h); if(h===raw && this.firstChild) return; raw = h; RR_IH.set.call(this, h); }}); }
 const rrBars = () => ['xRail','xTabs','fltLaunch','rmLaunch','drawer'].forEach(rrSame); { const _bn = buildNav; buildNav = function(){ const r = _bn.apply(this, arguments); try{ rrBars(); }catch(e){} return r; }; }
@@ -58039,6 +58038,45 @@ async function lcExt(cid, ext, s){ const v = s.value, was = s.dataset.was; if(!v
 window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-28 · 1', id:'steady-dec28', type:'fix', modules:['t101_steady.js'],
   title:'Steadier pages, drop-downs that stay open, messages in order', audience:{groups:['all']},
   text:'Drop-downs no longer close by themselves, and pages stop blinking when nothing on them changed. Replies always appear under the message they answer, and your worked time counts correctly even if your device’s clock is wrong. If you left a break open from an earlier shift, Time In is available again. Request changes on the Content Board now takes a link, images and files, and can be sent as a message; every item has comments. Lead categories can be changed on each row.',
+  portals:['All portals'], depts:[], steps:['Refresh the portal once.']}]);
+
+/* ===== t102_clock.js — build 2026-12-28 · 2: live sync on any device clock, lighter Messages =====
+   1. THE CLOCK. The live sync compared the server's times with the device's own clock. On a laptop whose clock is behind, every check
+      looked "too old": the last hours of changes were downloaded again every few seconds and the live connection was dropped
+      and re-joined — slow, blinking, late messages, sometimes a crashed tab. The whole sync now runs on the server's time.
+   2. LIGHTER MESSAGES. Per incoming message the portal re-read every record several times and drew the conversation twice. Unread
+      counts, live calls and "what changed" are remembered between checks; the full page redraw follows at most every 1.5 s
+      (the message itself is still drawn on the next frame).
+   3. A drop-down that is closed without a new choice no longer holds back updates. */
+const CK = {json:new WeakMap(), fullAt:0, partial:false, t:null, un:new Map(), unCh:null, nav:0};
+/* what changed: old records are re-read in full right after the person did something, and every 12 s */
+const CK_BIG = 900, CK_HOT = 250;
+SYNC.snap = function(c){ const m = new Map(), A = COLL[c].get()||[], n = A.length, part = CK.partial && n > CK_BIG, W = CK.json;
+  for(let i = 0; i < n; i++){ const o = A[i]; if(!o || o.id==null) continue; let j; if(part && i >= CK_HOT && i < n - CK_HOT && (j = W.get(o))!==undefined){ m.set(String(o.id), j); continue; } j = JSON.stringify(o); if(n > CK_BIG) W.set(o, j); m.set(String(o.id), j); } return m; };
+{ const _d = SYNC.diff; SYNC.diff = function(force){ const now = Date.now(); const part = force!==true && now - CK.fullAt < 12000; CK.partial = part; if(!part) CK.fullAt = now;
+    try{ return _d.call(this); } finally{ CK.partial = false; if(part && (typeof CC_ACT==='undefined' || CC_ACT > CK.fullAt) && !CK.t) CK.t = setTimeout(()=>{ CK.t = null; if(!SYNC.ready) return; CK.fullAt = 0; if(SYNC.diff(true)) SYNC.schedule(); }, 900); } }; }
+const ckFull = () => { try{ if(SYNC.ready && SYNC.diff(true)) SYNC.flush(); }catch(e){} };
+window.addEventListener('pagehide', ckFull); document.addEventListener('visibilitychange', ()=>{ if(document.hidden) ckFull(); });
+/* unread per conversation, remembered until its messages or "read up to" change */
+{ const _u = unreadIn; unreadIn = function(id){ const X = msgIx(); if(CK.unCh!==X.ch){ CK.unCh = X.ch; CK.un.clear(); } const k = id + '|' + PERSON + '|' + chatLastRead(id); let n = CK.un.get(k); if(n===undefined){ n = _u.call(this, id); CK.un.set(k, n); } return n; }; }
+liveCall = function(chatId){ const cut = new Date(ccNow() - CALL_STALE_H*3600e3).toISOString(), L = msgIx().ch.get(chatId); if(!L) return null; for(let i = L.length-1; i >= 0; i--){ const m = L[i]; if(m.at < cut) break; if(m.chat===chatId && m.kind==='call' && ['live','meet'].includes(m.status)) return m; } return null; };
+/* the "jump to latest" button measures the page once per frame, not after every step */
+{ const _j = mxJumpBtn; let q = 0; mxJumpBtn = function(){ if(q) return; q = 1; const run = () => { if(!q) return; q = 0; try{ _j(); }catch(e){} }; requestAnimationFrame(run); setTimeout(run, 120); }; }
+/* the conversation list: one redraw for a burst of messages */
+{ const _l = mpRedrawList; let t = null, at = 0; mpRedrawList = function(){ if(!RR.inRemote) return _l.apply(this, arguments); if(t) return; const w = Math.max(30, 350 - (Date.now() - at)); t = setTimeout(()=>{ t = null; at = Date.now(); try{ _l(); }catch(e){} }, w); }; }
+/* the menu: while live changes are applied, through the same gate as the page */
+{ const _b = buildNav; buildNav = function(){ if(RR.inRemote && !RN.run){ return rrNav(false); } return _b.apply(this, arguments); }; const _n = rrNav; rrNav = function(now){ if(RR.inRemote){ clearTimeout(CK.nav); CK.nav = setTimeout(()=>_n(now), 40); return; } return _n.apply(this, arguments); }; }
+{ const _ar = SYNC.applyRemote; SYNC.applyRemote = function(){ RR.inRemote = (RR.inRemote||0) + 1; try{ return _ar.apply(this, arguments); } finally{ RR.inRemote--; } }; }
+/* a list that was closed without choosing: the page receives pointer moves again → it is no longer open */
+document.addEventListener('pointermove', e=>{ if(RR.sel && !e.buttons && Date.now() - RR.selAt > 350) rrFree(); }, {capture:true, passive:true});
+document.addEventListener('wheel', ()=>{ if(RR.sel) rrFree(); }, {capture:true, passive:true});
+/* tell the person when the device's clock is far off (once a day) */
+setInterval(()=>{ try{ if(Math.abs(CC_SKEW) < 5*60e3 || !PEOPLE[PERSON] || ROLE==='client') return; const d = manilaDate(); if(localStorage.getItem('cc-clock-told')===d) return; localStorage.setItem('cc-clock-told', d);
+  const m = Math.abs(Math.round(CC_SKEW/60000)); liveToast('Your device’s clock is off', `It is about ${m >= 90 ? Math.round(m/60) + ' hours' : m + ' minutes'} ${CC_SKEW > 0 ? 'behind' : 'ahead'}. The portal uses the correct time, but please turn on “Set time automatically” in your device settings.`); }catch(e){} }, 60e3);
+
+window.OPS_RELEASE = (window.OPS_RELEASE||[]).concat([{build:'2026-12-28 · 2', id:'sync-clock', type:'fix', modules:['t102_clock.js'],
+  title:'Messages stay in sync on every device', audience:{groups:['all']},
+  text:'If a device’s clock was wrong, the portal kept downloading the same updates and re-connecting, which made it slow and Messages late. It now uses the correct time on every device, and each new message takes much less work to show.',
   portals:['All portals'], depts:[], steps:['Refresh the portal once.']}]);
 
 /* <<< OCT24 MODULES <<< */
